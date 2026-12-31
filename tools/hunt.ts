@@ -23,7 +23,7 @@ export function party(n: number, level: number, grade: number, toId: string, { s
 }
 /** 한 번 싸운 뒤 남은 병력의 비율 */
 function left(s: GameState, m: March): number {
-  s.armies = { a1: { id: 'a1', ownerId: 'player', heroId: m.heroId, fromId: 'home', toId: m.toId, troops: m.troops, departAt: 0, arriveAt: 1, rallyId: null } };
+  s.armies = { a1: { id: 'a1', ownerId: 'player', heroId: m.heroId, homeId: 'home', from: { x: 0, y: 0 }, camped: false, toId: m.toId, troops: m.troops, departAt: 0, arriveAt: 1, fightAt: 1, loot: {}, rallyId: null } };
   tick(s, CONTENT);
   return headcount(s.reports[0]!.left) / headcount(m.troops);
 }

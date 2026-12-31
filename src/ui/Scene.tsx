@@ -52,6 +52,8 @@ function backdrop(state: GameState, r: Report): string {
 }
 
 export function Scene({ state, r, onClose }: { state: GameState; r: Report; onClose: () => void }) {
+  const box = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const d = box.current!; if (!d.open) d.showModal(); }, []); // 열려 있던 창보다 위에 뜬다
   const canvas = useRef<HTMLCanvasElement>(null), clock = useRef({ from: 0, skip: false });
   const [over, setOver] = useState(false);
   const [now] = useState(() => state); // 싸운 곳과 배경은 열 때의 것을 쓴다
@@ -81,19 +83,20 @@ export function Scene({ state, r, onClose }: { state: GameState; r: Report; onCl
 
   const names: [string, string] = [r.heroes.length > 1 ? r.heroName : r.heroes[0] ? `${r.heroes[0].name} Lv.${r.heroes[0].level}` : '수비군', prey ? `${prey.name} Lv.${prey.level}` : r.rival ? `${r.rival.name} Lv.${r.rival.level}` : '수비군'];
   return (
-    <div className="scene" role="dialog" aria-modal="true" aria-label={`${r.title} 전투 장면`} onClick={() => { clock.current.skip = true; }}>
+    <dialog ref={box} className="scene" aria-label={`${r.title} 전투 장면`} onClose={onClose} onClick={() => { clock.current.skip = true; }}>
       <canvas ref={canvas} />
       <p className="scene-names"><b>{names[0]}</b><small>{r.title}{r.defend ? ' 방어' : ''}</small><b>{names[1]}</b></p>
       {!over ? <small className="scene-skip">누르면 건너뜁니다</small> : (
         <div className="scene-end">
-          <h2 className={r.won ? 'ready' : 'short'}>{r.won ? (r.defend ? '성을 지켰습니다' : '승리') : r.defend ? '성이 약탈당했습니다' : '패배'}</h2>
+          <h2 className={r.won ? 'ready' : 'short'}>{r.won ? (r.defend ? '성을 지켰습니다' : r.wall?.left === 0 ? '성을 함락했습니다' : '승리') : r.defend ? (r.wall?.left === 0 ? '성이 함락됐습니다' : '성이 약탈당했습니다') : '패배'}</h2>
           {r.won && !r.defend && Object.keys(r.loot).length > 0 && <p>{amountText(r.loot)}{r.items.length > 0 && ` · 장비 ${r.items.length}개`}</p>}
+          {r.wall && r.wall.left > 0 && <p>🧱 성의 내구도 {num(r.wall.left)}/{num(r.wall.max)}</p>}
           {!r.won && r.defend && <p>빼앗긴 자원: {amountText(r.loot)}</p>}
           <p><small>우리 병력 {num(headcount(r.sent))} → {num(headcount(r.left))}{r.xp > 0 && ` · 경험치 +${num(r.xp)}`}{r.levels > 0 && ` · 레벨 ${r.levels} 상승`}</small></p>
           <button className="primary" autoFocus onClick={onClose}>확인</button>
         </div>
       )}
-    </div>
+    </dialog>
   );
 }
 

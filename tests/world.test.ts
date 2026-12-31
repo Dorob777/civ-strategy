@@ -8,11 +8,11 @@ import { heroPower } from '../src/core/hero.ts';
 import { enhanceStep, gearSum, itemPower, optionMax, rollItem, sellPrice, type OwnedItem } from '../src/core/item.ts';
 import { realmIncome, realmLevel, realmTroops } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { allied, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, newGame, position, powers, rallyBlock, realm, researchBlock, respawnIn, resting, runClosed, SCHEMA, stock, sunPower, tick, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
+import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, newGame, position, powers, rallyBlock, realm, researchBlock, respawnIn, resting, runClosed, SCHEMA, stock, sunPower, tick, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
 import { CONTENT as OLD, put } from './help.ts';
 
 /** 다른 시험에 끼어들지 않게, 들판에 나오는 부대는 WILD로 하는 시험에서만 본다 */
-const C: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0 } }, WILD: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 100, foeRaid: 60, foeTown: 1 } };
+const C: Content = { ...REAL, rules: { ...REAL.rules, captiveChance: 0, foeChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0 } }, WILD: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 100, foeRaid: 60, foeTown: 1 } };
 const S = C.scenarios[0]!, A = 'human-attack', F = 'human-finance';
 const fresh = (seed = 1) => newGame(C, 'first', seed, 'human');
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);
@@ -62,8 +62,11 @@ test('몬스터를 사냥하면 경험치, 금화, 장비, 자재를 얻고, 시
   assert(!go(s, m(F, wild.id, 1)).ok, '쓰러진 동안에는 칠 수 없다');
   valid(s);
   run(s, time);
+  assert(hero.cityId === null && Object.values(s.armies)[0]!.camped, '이기면 들판에 머문다');
+  assert(go(s, { type: 'recall', heroId: A }).ok);
+  run(s, time);
   assert.equal(hero.cityId, 'home');
-  run(s, wild.respawn - time);
+  run(s, wild.respawn - 2 * time);
   assert(go(s, m(A, wild.id, 5)).ok);
 });
 
@@ -102,19 +105,19 @@ test('보스는 여러 성의 영웅이 연합해 함께 도착하고, 모두 �
   s.heroes[F]!.cityId = 'middle';
   for (const h of Object.values(s.heroes)) h.level = 20;
   const marches = [m(A, boss1.id, 60), m(F, boss1.id, 40, 'middle')];
-  assert(!go(s, { type: 'rally', marches: [m(A, wild.id), m(F, wild.id, 40, 'middle')] }).ok, '일반 몬스터는 연합할 수 없다');
+  assert(!go(s, { type: 'rally', marches: [m(A, wild.id), m(F, boss1.id, 40, 'middle')] }).ok, '같은 곳으로 가야 한다');
   assert(!go(s, { type: 'rally', marches: [marches[0]!, marches[0]!] }).ok);
   assert(!go(s, { type: 'rally', marches: [] }).ok);
   assert(go(s, { type: 'rally', marches }).ok);
   const armies = Object.values(s.armies);
   assert.equal(armies.length, 2);
-  assert.equal(armies[0]!.arriveAt, armies[1]!.arriveAt);
-  assert(armies.some(a => a.departAt === 0) && armies.some(a => a.departAt >= 0));
+  assert(armies.every(a => a.departAt === 0 && a.fightAt === Math.max(...armies.map(a => a.arriveAt))), '저마다 바로 떠나고, 모두 모이면 싸운다');
   valid(s);
-  run(s, armies[0]!.arriveAt);
+  run(s, armies[0]!.fightAt);
   assert.equal(s.reports.length, 1);
   assert(s.reports[0]!.won && s.reports[0]!.heroName.includes('외 1명'));
   assert(Object.values(s.heroes).every(h => h.xp === boss1.xp));
+  for (const heroId of [A, F]) assert(go(s, { type: 'recall', heroId }).ok);
   run(s, 400);
   assert.deepEqual([s.heroes[A]!.cityId, s.heroes[F]!.cityId], ['home', 'middle']);
   assert.equal(headcount(s.cities.home!.troops) + headcount(other.troops), 4200 - (200 - headcount(s.reports[0]!.left)));
@@ -215,6 +218,8 @@ test('장비는 영웅의 전투력을 올리고, 행군 중에는 바꿀 수 �
   assert(go(s, m(A, wild.id, 10)).ok);
   assert(!go(s, { type: 'equip', cityId: 'home', itemId: sword.id, heroId: null }).ok);
   assert(!go(s, { type: 'enhance', cityId: 'home', itemId: sword.id }).ok);
+  run(s, 200);
+  assert(go(s, { type: 'recall', heroId: A }).ok);
   run(s, 200);
   assert(go(s, { type: 'equip', cityId: 'home', itemId: sword.id, heroId: null }).ok);
   assert.equal(sword.heroId, null);
@@ -424,38 +429,29 @@ test('앱을 꺼 두어도 행군, 전투, 사냥, 건설, 훈련이 켜 둔 것
   assert.equal(levelOf(c, 'farm'), 2);
 });
 
-test('다른 성을 점령하면 그 레벨만큼 자란 내 도시가 된다. 지면 상대의 줄어든 병력이 잠시 이어진다', () => {
+test('다른 성을 함락하면 그 레벨만큼 자란 내 도시가 된다. 부대는 돌아가고 성은 비어 있다', () => {
   const s = fresh();
   assert(go(s, { type: 'nameRealm', realmId: 'far', name: '바위성' }).ok);
   assert(!go(s, { type: 'nameRealm', realmId: 'far', name: ' ' }).ok);
   assert(!go(s, { type: 'nameRealm', realmId: 'home', name: '하나' }).ok);
-  const full = headcount(realmTroops(s, C, realm(s, C, 'far')!));
-  assert(go(s, m(A, 'far', 10)).ok);
-  run(s, marchTime(s, C, m(A, 'far', 10)));
-  assert(!s.reports[0]!.won);
-  const hurt = headcount(realmTroops(s, C, realm(s, C, 'far')!));
-  assert(hurt < full);
-  valid(s);
-  run(s, 400);
-  s.tick += C.rules.realmHeal;
-  assert(headcount(realmTroops(s, C, realm(s, C, 'far')!)) >= full); // 그사이 자라기도 한다
   strong(s);
+  s.sieges.far = { lost: 1000, at: 0, shield: 0 };
   assert(go(s, m(A, 'far', 60)).ok);
   run(s, 400);
   const c = s.cities.far!;
-  assert.equal(c.ownerId, 'player');
-  assert.equal(c.name, '바위성');
-  assert.equal(realm(s, C, 'far'), undefined);
-  assert.equal(s.heroes[A]!.cityId, 'far');
+  assert.deepEqual([c.ownerId, c.name, realm(s, C, 'far'), s.heroes[A]!.cityId, headcount(c.troops)], ['player', '바위성', undefined, 'home', 0]);
   assert(c.buildings.town!.level > 1 && cityStats(s, C, c)['produce:food']! > 0);
   valid(s);
-  // 점령한 성에서도 똑같이 움직일 수 있다
+  // 점령한 성으로 병력을 보내 지키고, 거기서도 똑같이 움직일 수 있다
+  assert(go(s, m(A, 'far', 5)).ok);
+  run(s, 400);
   assert(go(s, { type: 'march', heroId: A, fromCityId: 'far', toId: 'home', troops: { clubman: 1 } }).ok);
   run(s, 400);
   assert.equal(s.heroes[A]!.cityId, 'home');
 });
 
 test('모든 다른 성은 점령한 뒤의 저장이 정상이다', () => {
+  const FALL: Content = { ...C, rules: { ...C.rules, wallHit: 1000, captiveChance: 100 } };
   for (const def of S.realms.filter((_, i) => i % 25 === 0)) for (const days of [0, 60]) {
     const s = fresh();
     strong(s);
@@ -466,8 +462,8 @@ test('모든 다른 성은 점령한 뒤의 저장이 정상이다', () => {
     s.factions.player!.techs = C.techs.map(x => x.id);
     assert(go(s, march).ok);
     s.tick = Object.values(s.armies)[0]!.arriveAt - 1;
-    tick(s, C);
-    assert(s.cities[def.id] || !s.reports[0]!.won);
+    tick(s, FALL);
+    assert(s.cities[def.id]?.captives.length || !s.reports[0]!.won);
     valid(s);
   }
 });
@@ -614,7 +610,8 @@ test('들판에서 적 영웅을 막아서면 영웅끼리 싸우고, 이기면 
   assert(headcount(realmTroops(s, C, def)) < before);
   assert(!go(s, m(F, f.id, 5)).ok, '이미 사라졌다');
   valid(s);
-  run(s, time + 1);
+  assert(go(s, { type: 'recall', heroId: A }).ok);
+  run(s, 400); // 움직이는 상대를 따라갔으므로 돌아오는 길이 더 멀 수 있다
   assert.equal(s.heroes[A]!.cityId, 'home');
   assert.deepEqual(s.foes, {});
   valid(s);
@@ -624,7 +621,7 @@ test('들판에서 적 영웅을 막아서면 영웅끼리 싸우고, 이기면 
   const r2 = go(s, { ...m(A, big.id), troops: { slinger: 30 } });
   assert(r2.ok, JSON.stringify(r2));
   run(s, 300);
-  assert(!s.reports[0]!.won && big.goneAt === null && headcount(big.troops) < 300);
+  assert(!s.reports[0]!.won && big.goneAt === null && headcount(big.troops) < 300 && headcount(s.reports[0]!.left) === 0);
   valid(s);
 });
 
@@ -636,14 +633,15 @@ test('막지 못한 부대는 내 성을 공격한다. 져도 성은 잃지 않�
   run(s, 10);
   const [r] = s.reports;
   assert(r!.defend && !r!.won && c.ownerId === 'player');
-  assert.deepEqual([r!.loot.gold, c.resources.gold], [80, 920]);
+  assert.deepEqual([r!.loot.gold, c.resources.gold], [150, 850]);
   assert.deepEqual(s.foes, {});
   valid(s);
+  s.sieges = {}; // 보호막은 siege.test.ts에서 본다
   c.troops = { clubman: 50, slinger: 50 };
   const total = () => Object.values(s.heroes).reduce((n, h) => n + h.level * 1000 + h.xp, 0), xp = total();
   foe(s, { arriveAt: s.tick + 1 });
   run(s, 1);
-  assert(s.reports[0]!.won && s.reports[0]!.defend && c.resources.gold === 920 && headcount(c.troops) > 50);
+  assert(s.reports[0]!.won && s.reports[0]!.defend && c.resources.gold === 850 && headcount(c.troops) > 50);
   assert(total() > xp, '성을 지킨 영웅도 경험치를 얻는다');
   valid(s);
   // 오는 동안 동맹이 되면 공격하지 않는다
@@ -660,9 +658,9 @@ test('밖에 나간 영웅은 회군시키면 온 만큼의 시간으로 돌아�
   assert(!go(s, { type: 'recall', heroId: A }).ok, '성에 있다');
   assert(go(s, m(A, 'far', 10)).ok);
   run(s, 20);
-  const before = position(s, C, 'home'), a = () => Object.values(s.armies)[0]!, part = () => (s.tick - a().departAt) / (a().arriveAt - a().departAt), gone = part();
+  const a = () => Object.values(s.armies)[0]!, before = armyAt(s, C, a());
   assert(go(s, { type: 'recall', heroId: A }).ok);
-  assert(Math.abs(part() - (1 - gone)) < 1e-9 && a().toId === 'home' && before, '제자리에서 돌아선다');
+  assert.deepEqual([armyAt(s, C, a()), a().toId], [before, 'home'], '제자리에서 돌아선다');
   valid(s);
   assert(!go(s, { type: 'recall', heroId: A }).ok, '이미 돌아오고 있다');
   run(s, 19);
@@ -682,9 +680,12 @@ test('버전 6 저장에 들판의 부대와 전투 장면의 내용이 더해�
   go(s, m(A, wild.id, 10));
   run(s, 200);
   delete s.foes;
+  delete s.sieges;
+  for (const c of Object.values<any>(s.cities)) delete c.captives;
+  for (const a of Object.values<any>(s.armies)) { a.fromId = wild.id; delete a.homeId; delete a.from; delete a.camped; delete a.fightAt; delete a.loot; }
   delete s.epoch;
   delete s.world;
-  for (const r of s.reports) for (const k of ['defend', 'title', 'heroes', 'rival']) delete r[k];
+  for (const r of s.reports) for (const k of ['defend', 'title', 'heroes', 'rival', 'wall']) delete r[k];
   const d = decode(JSON.stringify({ seq: 1, savedAt: 1, state: { ...s, schemaVersion: 6 } }), C);
   assert(d.ok, (d as any).error);
   assert.equal(d.file.state.schemaVersion, SCHEMA);

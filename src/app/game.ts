@@ -61,7 +61,7 @@ export function createGame(content: Content, store: Store, now: () => number, se
 
   /** 시간을 보내고(run) 그동안 끝난 내 작업을 알려 줄 말로 돌려준다. 취소되거나 성을 잃은 것은 뺀다 */
   function finished(s: GameState, run: (s: GameState) => void, kinds?: Task['kind'][]): string {
-    const mine = (t: Task) => s.cities[t.cityId]!.ownerId === s.playerFactionId;
+    const mine = (t: Task) => s.cities[t.cityId]?.ownerId === s.playerFactionId;
     const tasks = Object.values(s.tasks).filter(t => mine(t) && (!kinds || kinds.includes(t.kind)));
     run(s);
     const done = tasks.filter(t => !Object.hasOwn(s.tasks, t.id) && mine(t));
@@ -83,6 +83,7 @@ export function createGame(content: Content, store: Store, now: () => number, se
       done,
       fought.length ? `전투 ${fought.length}번: 승리 ${fought.filter(r => r.won).length}번, 패배 ${fought.filter(r => !r.won).length}번` : '',
       raided ? `성이 ${raided}번 약탈당함` : '',
+      ...fought.filter(r => r.defend && r.wall?.left === 0).map(r => `${r.title} 함락됨`),
     ].filter(Boolean).join('. ');
   }
 

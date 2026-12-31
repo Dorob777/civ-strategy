@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { Amounts, Effect, Requirement, Step } from '../core/content.ts';
-import { cityStats, meets, slotPrice, stock, taskName, taskTime, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
+import { castleBonus, cityStats, defence, meets, siege, slotPrice, stock, taskName, taskTime, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
 
 export const num = (n: number) => n.toLocaleString('ko');
 /** 1000이 넘으면 1.2K, 3.4M처럼 줄인다. 가진 것보다 많아 보이지 않게 버림한다 */
@@ -61,6 +61,12 @@ export const Troops = ({ troops }: { troops: Amounts }) => {
   const list = CONTENT.units.filter(u => troops[u.id]);
   return list.length ? <ul className="troops">{list.map(u => <li key={u.id}><b>{num(troops[u.id]!)}</b><span aria-hidden="true">{u.icon}</span><small>{u.name}</small></li>)}</ul> : <p>병력이 없습니다.</p>;
 };
+/** 성의 내구도와 보호막 */
+export function Wall({ state, id }: { state: GameState; id: string }) {
+  const { left, max, shield } = siege(state, CONTENT, id);
+  const power = defence(state, CONTENT, id);
+  return <div className="wall"><div className="amount"><span>🧱 내구도</span><b>{num(left)}/{num(max)}</b><progress max={max} value={left} aria-label="성의 내구도" /></div><p>방어 전투력 <b>공격 {num(power.attack)} · 방어 {num(power.defense)}</b><br /><small>성 안의 모든 영웅과 병력에 성 보너스 +{castleBonus(state, CONTENT, id)}%(성 레벨과 시대)를 더한 값입니다.</small></p>{shield > 0 && <p className="can">🛡️ 보호막 {duration(shield)} 남음. 그동안 아무도 공격할 수 없습니다.</p>}</div>;
+}
 /** 건물의 그림. 중앙성은 종족마다 모양이 다르다. 파일은 public에 있다 */
 export const art = (id: string, raceId: string) => id === 'town' ? `c-${raceId}.webp` : `b-${id}.webp`;
 export const Pic = ({ src }: { src: string }) => <img className="pic" src={src} alt="" />;

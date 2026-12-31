@@ -10,7 +10,7 @@ import { cityStats, cityTasks, execute, headcount, newGame, runClosed, tick, tro
 const C: Content = structuredClone(CONTENT);
 for (const x of [...C.races, ...C.classes]) x.effects = [];
 C.grades.forEach((g, i) => { g.points = 4 + i; g.perLevel = 1 + i; }); // 병력의 규칙을 보는 시험이라 영웅의 전투력은 아주 작게 둔다. 영웅은 hero.test.ts에서 본다
-Object.assign(C.rules, { trainQueue: 2, cityDefense: 0, retreat: 0.3, captureKeep: 0.5, heroXp: 10, heroMaxLevel: 5, heroRatio: 0, startPopulation: 80 });
+Object.assign(C.rules, { trainQueue: 2, castleLevel: 0, castleAge: 0, retreat: 0.3, captureKeep: 0.5, heroXp: 10, heroMaxLevel: 5, heroRatio: 0, startPopulation: 80 });
 Object.assign(C.units[0]!, { attack: 2, defense: 0, hp: 10, speed: 60, cost: { food: 10 }, time: 5, population: 1 });
 Object.assign(C.units[1]!, { attack: 4, defense: 0, hp: 5, speed: 120, cost: { food: 10, wood: 10 }, time: 5, population: 1 });
 Object.assign(C.roles.find(r => r.id === 'attack')!, { troopCap: { base: 50, perLevel: 10 }, effects: { attack: { base: 10, perLevel: 5 } } });
@@ -78,7 +78,7 @@ test('출정할 수 없으면 상태가 그대로다', () => {
   assert(!march(s, A, 'middle', { clubman: 1 }).ok, '이미 나간 영웅');
 });
 
-test('이기면 성을 빼앗아 바로 운영하고, 영웅과 남은 병력이 주둔한다', () => {
+test('성을 함락하면 바로 운영하고, 영웅과 남은 병력은 제 성으로 돌아간다', () => {
   const s = fresh(), wood = s.cities.middle!.resources.wood!;
   assert(march(s, A, 'middle', { clubman: 30, slinger: 20 }).ok);
   assert.deepEqual(s.cities.home!.troops, { clubman: 10 });
@@ -87,29 +87,31 @@ test('이기면 성을 빼앗아 바로 운영하고, 영웅과 남은 병력이
   run(s, 1);
   const c = s.cities.middle!, r = s.reports[0]!;
   assert.equal(c.ownerId, 'player');
-  assert.equal(s.heroes[A]!.cityId, 'middle');
+  assert.deepEqual([s.heroes[A]!.cityId, Object.values(s.armies)[0]!.toId], [null, 'home']);
   assert(r.won && r.xp === 10 && r.levels === 1);
-  assert.deepEqual(c.troops, r.left);
+  assert.deepEqual([c.troops, Object.values(s.armies)[0]!.troops], [{}, r.left]);
   assert(Math.abs(c.resources.wood! - wood / 2) <= 5); // 행군하는 동안의 생산이 조금 더해진다
   assert.equal(troopCap(s, C, s.heroes[A]!), 60);
   assert(raise(s, C, 'middle', 'farm').ok);
   assert(go(s, { type: 'train', cityId: 'middle', unitId: 'clubman', count: 5 }).ok);
+  run(s, 50);
+  assert.deepEqual([s.heroes[A]!.cityId, headcount(s.cities.home!.troops)], ['home', 10 + headcount(r.left)]);
   assert.deepEqual(checkState(s, C), []);
 });
 
-test('지면 살아남은 병력만 돌아오고, 수비군의 피해는 남는다', () => {
+test('지면 영웅만 돌아오고, 이긴 수비군도 전투력에 견준 만큼 잃는다', () => {
   const s = fresh();
   assert(march(s, A, 'far', { clubman: 40 }).ok);
   run(s, 100);
   const r = s.reports[0]!, back = Object.values(s.armies)[0]!;
   assert(!r.won && s.cities.far!.ownerId === 'rival');
   assert.deepEqual(s.cities.far!.troops, r.enemyLeft);
-  assert(headcount(r.enemyLeft) < 100 && headcount(back.troops) < 40);
+  assert(headcount(r.enemyLeft) < 100 && headcount(r.enemyLeft) > 70 && headcount(back.troops) === 0);
   assert.equal(back.arriveAt - s.tick, 100);
   run(s, 100);
   assert.deepEqual(s.armies, {});
   assert.equal(s.heroes[A]!.cityId, 'home');
-  assert.equal(s.cities.home!.troops.clubman, headcount(r.left));
+  assert.equal(s.cities.home!.troops.clubman ?? 0, 0);
 });
 
 test('나중에 도착한 부대는 이미 내 것이 된 성에 주둔한다', () => {
@@ -117,7 +119,7 @@ test('나중에 도착한 부대는 이미 내 것이 된 성에 주둔한다', 
   assert(march(s, A, 'middle', { clubman: 30 }).ok && march(s, F, 'middle', { clubman: 10 }).ok);
   run(s, 50);
   assert.equal(s.reports.length, 1);
-  assert.equal(s.cities.middle!.troops.clubman, s.reports[0]!.left.clubman! + 10);
+  assert.equal(s.cities.middle!.troops.clubman, 10);
   assert.equal(s.heroes[F]!.cityId, 'middle');
 });
 
@@ -152,7 +154,7 @@ test('꺼 둔 동안에도 행군, 전투, 훈련이 끝난다', () => {
   run(s, 20);
   runClosed(s, C, 24 * 3600);
   assert.equal(s.reports.length, 1);
-  assert.equal(s.cities.home!.troops.clubman, 20);
+  assert.equal(s.cities.home!.troops.clubman, 20 + s.reports[0]!.left.clubman!);
   assert.equal(s.cities.middle!.ownerId, 'player');
 });
 
@@ -184,7 +186,7 @@ test('영웅, 부대, 병력이 어긋난 저장을 거절한다', () => {
   for (const breakIt of [
     (s: any) => { s.cities.home.troops.clubman = -1; }, (s: any) => { s.cities.home.troops.ghost = 1; }, (s: any) => { delete s.cities.home.troops; },
     (s: any) => { s.heroes[A].cityId = 'home'; }, (s: any) => { s.heroes[F].cityId = null; }, (s: any) => { s.heroes[F].cityId = 'far'; }, (s: any) => { s.heroes[F].level = 0; }, (s: any) => { s.heroes[F].level = 99; },
-    (s: any) => { s.armies = {}; }, (s: any) => { s.armies.a1.heroId = F; }, (s: any) => { s.armies.a1.toId = 'x'; }, (s: any) => { s.armies.a1.troops.clubman = 0.5; }, (s: any) => { s.armies.a1.arriveAt = null; },
+    (s: any) => { s.armies = {}; }, (s: any) => { s.armies.a1.heroId = F; }, (s: any) => { s.armies.a1.toId = 'x'; }, (s: any) => { s.armies.a1.homeId = 'far'; }, (s: any) => { s.armies.a1.camped = true; }, (s: any) => { delete s.armies.a1.from; }, (s: any) => { s.sieges = { x: { lost: 1, at: 0, shield: 0 } }; }, (s: any) => { delete s.cities.home.captives; }, (s: any) => { s.armies.a1.troops.clubman = 0.5; }, (s: any) => { s.armies.a1.arriveAt = null; },
     (s: any) => { s.armies.a9 = { ...s.armies.a1, id: 'a9' }; }, (s: any) => { s.tasks.t2.count = 0; }, (s: any) => { s.tasks.t2.unitId = 'ghost'; }, (s: any) => { s.reports = [{}]; }, (s: any) => { s.reports = null; },
   ]) {
     const s = fresh();

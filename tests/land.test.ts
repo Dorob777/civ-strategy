@@ -10,7 +10,7 @@ import { CONTENT, put, toV3 } from './help.ts';
 // 실제 균형이 바뀌어도 깨지지 않게 종족의 효과를 없앤 자료를 쓴다
 const C: Content = structuredClone(CONTENT);
 for (const r of C.races) r.effects = [];
-Object.assign(C.rules, { retreat: 0, cityDefense: 0 });
+Object.assign(C.rules, { retreat: 0, castleLevel: 0, castleAge: 0 });
 const RICH = 1e7;
 const fresh = (c = C, race?: string) => {
   const s = newGame(c, 'first', 1, race);
@@ -25,6 +25,8 @@ const take = (s: GameState, toId: string, c = C) => {
   s.sites[toId]!.troops = {};
   const heroId = Object.keys(s.heroes)[0]!;
   assert(go(s, { type: 'march', fromCityId: 'home', toId, heroId, troops: { slinger: 1 } }, c).ok);
+  run(s, 400, c);
+  assert(go(s, { type: 'recall', heroId }, c).ok, '이기면 그 자리에 머문다');
   run(s, 400, c);
   assert.equal(s.heroes[heroId]!.cityId, 'home');
 };
@@ -130,13 +132,14 @@ test('적의 자원지를 빼앗으면 제재소는 다시 지어야 하고, 인
   assert(reload(s).ok);
 });
 
-test('자원지에서 지면 주인이 그대로이고 살아남은 병력만 돌아온다', () => {
+test('자원지에서 지면 주인이 그대로이고 영웅만 돌아온다', () => {
   const s = fresh();
   s.sites['home-quarry']!.troops = { clubman: 500 };
   assert(go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: 'human-attack', troops: { clubman: 5 } }).ok);
   run(s, 200);
   assert.equal(s.sites['home-quarry']!.cityId, null);
   assert(!s.reports[0]!.won && s.heroes['human-attack']!.cityId === 'home');
+  assert.deepEqual(s.reports[0]!.left, {});
 });
 
 test('성을 빼앗으면 딸린 자원지는 주인 없는 땅이 된다', () => {
@@ -187,7 +190,7 @@ test('언데드는 전사자 일부가 돌아오고, 승패는 바뀌지 않는�
     assert(go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: `${race}-attack`, troops: { clubman: 40 } }, c).ok);
     run(s, 200, c);
     const r = s.reports[0]!;
-    assert.equal(s.cities.home!.troops.clubman, 2 + r.left.clubman!);
+    assert.deepEqual(Object.values(s.armies)[0]!.troops, r.left);
     return { won: r.won, n: headcount(r.sent) - headcount(r.left) };
   };
   const human = lost('human'), undead = lost('undead');

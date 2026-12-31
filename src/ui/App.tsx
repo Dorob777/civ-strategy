@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { cityAge, meets, stock, type CityState, type GameState, type Report } from '../core/sim.ts';
+import { Prisoners } from './Captives.tsx';
 import { City } from './City.tsx';
 import { ageName, art, Ask, effectText, Pic, Sheet, short, sunText } from './parts.tsx';
 import { Word } from './Diplomacy.tsx';
@@ -45,6 +46,7 @@ export function App({ game }: { game: Game }) {
         {game.notice && <p className="alert" role="status">{game.notice} <button onClick={game.dismiss}>확인</button></p>}
       </header>
       {scene ? <Scene key={scene.id} state={s} r={scene} onClose={() => setScene(null)} /> : <Word state={s} game={game} />}
+      <Prisoners state={s} game={game} busy={!!scene} />
       {menu && <Sheet title="메뉴" onClose={() => setMenu(false)}><Menu game={game} city={city} onDone={() => setMenu(false)} /></Sheet>}
     </main>
   );

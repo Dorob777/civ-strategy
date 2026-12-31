@@ -3,12 +3,15 @@ import type { Amounts, UnitDef } from './content.ts';
 
 export type BattleUnit = Pick<UnitDef, 'id' | 'row' | 'attack' | 'defense' | 'hp'>;
 /** attack, defense: 부대 전체의 보너스(%). rows: 한 줄에만 더하는 보너스(%).
-    hero: 이끄는 영웅의 전투력. 병력의 전투력에 (영웅의 전투력 x ratio)%만큼 곱하고, 영웅의 몫을 따로 더한다 */
-export interface Side { troops: Amounts; attack: number; defense: number; rows?: Record<UnitDef['row'], { attack: number; defense: number }>; hero?: { attack: number; defense: number; ratio: number } }
+    boost: 성 보너스(%). 병력과 영웅의 공격과 방어 모두에 곱한다.
+    hero: 이끄는 영웅의 전투력. 여럿이 함께 지키면 더한 값이다. 병력의 전투력에 (영웅의 전투력 x ratio)%만큼 곱하고, 영웅의 몫을 따로 더한다 */
+export interface Side { troops: Amounts; attack: number; defense: number; rows?: Record<UnitDef['row'], { attack: number; defense: number }>; hero?: { attack: number; defense: number; ratio: number }; boost?: number }
 /** rounds: 라운드마다 남은 [공격군, 수비군]. parties: 함께 공격한 부대마다 남은 병력. health: 수비군에게 남은 체력의 비율(0~1) */
 export interface BattleResult { won: boolean; attacker: Amounts; parties: Amounts[]; defender: Amounts; health: number; rounds: [number, number][]; rng: number }
 
 const MAX_ROUNDS = 50;
+const boosted = (s: Side) => 1 + (s.boost ?? 0) / 100;
+const heroes = (sides: Side[], key: 'attack' | 'defense') => sides.reduce((n, s) => n + (s.hero?.[key] ?? 0) * boosted(s), 0);
 
 /** 0 이상 1 미만의 값과 다음 난수 상태(mulberry32) */
 export function nextRandom(rng: number): [value: number, rng: number] {
@@ -23,12 +26,12 @@ const GUARD = 3;
 
 /** 여러 부대가 연합하면 영웅들의 몫을 모두 더하고, 병력은 저마다 자기 영웅의 도움을 받는다 */
 function army(units: BattleUnit[], sides: Side[]) {
-  const sum = (key: 'attack' | 'defense') => sides.reduce((n, s) => n + (s.hero?.[key] ?? 0), 0), heroAttack = sum('attack'), heroDefense = sum('defense');
+  const heroAttack = heroes(sides, 'attack'), heroDefense = heroes(sides, 'defense');
   let guard = heroDefense * GUARD; // 다 닳으면 병력이 다친다
   const groups = sides.flatMap((side, party) => { const { attack: heroAttack, defense: heroDefense, ratio } = side.hero ?? { attack: 0, defense: 0, ratio: 0 }; return units.map(({ id, row, attack, hp, defense }) => ({
-    id, row, party, attack: attack * (100 + side.attack + (side.rows?.[row].attack ?? 0)) * (1 + heroAttack * ratio / 100),
+    id, row, party, attack: attack * (100 + side.attack + (side.rows?.[row].attack ?? 0)) * (1 + heroAttack * ratio / 100) * boosted(side),
     count: Object.hasOwn(side.troops, id) ? side.troops[id]! : 0,
-    health: hp * (100 + defense + side.defense + (side.rows?.[row].defense ?? 0)) / 100 * (1 + heroDefense * ratio / 100),
+    health: hp * (100 + defense + side.defense + (side.rows?.[row].defense ?? 0)) / 100 * (1 + heroDefense * ratio / 100) * boosted(side),
     wounds: 0, // 한 명을 쓰러뜨리지 못하고 남은 피해. 다음 라운드로 이어진다
   })); });
   const rows = ['front', 'back'].map(row => groups.filter(g => g.row === row));
@@ -58,6 +61,7 @@ function army(units: BattleUnit[], sides: Side[]) {
 
   return {
     hit,
+    guarded: () => guard > 1e-9,
     size: () => groups.reduce((sum, g) => sum + g.count, 0),
     troops: (): Amounts[] => sides.map((_, i) => Object.fromEntries(groups.filter(g => g.count && g.party === i).map(g => [g.id, g.count]))),
     health: () => groups.reduce((sum, g) => sum + (g.count ? g.count * g.health - g.wounds : 0), 0),
@@ -69,11 +73,11 @@ function army(units: BattleUnit[], sides: Side[]) {
 export interface Power { attack: number; defense: number; hero: { attack: number; defense: number } }
 export const armyPower = (units: BattleUnit[], one: Side | Side[]): Power => {
   const sides = [one].flat();
-  const { attack, defense } = army(units, sides).power, sum = (key: 'attack' | 'defense') => sides.reduce((n, s) => n + (s.hero?.[key] ?? 0), 0);
-  return { attack: Math.round(attack), defense: Math.round(defense), hero: { attack: sum('attack'), defense: sum('defense') * GUARD } };
+  const { attack, defense } = army(units, sides).power;
+  return { attack: Math.round(attack), defense: Math.round(defense), hero: { attack: Math.round(heroes(sides, 'attack')), defense: Math.round(heroes(sides, 'defense') * GUARD) } };
 };
 
-/** 양쪽이 동시에 때린다. 공격군이 처음의 retreat 비율 이하로 줄면 물러난다. 둘 다 전멸하면 성을 지킨 것이다 */
+/** 양쪽이 동시에 때린다. 공격군이 처음의 retreat 비율 이하로 줄면 물러난다. 둘 다 전멸하면 성을 지킨 것이다. 병력이 없는 성은 영웅들만으로 버틴다 */
 export function resolveBattle(units: BattleUnit[], attackers: Side | Side[], defender: Side, retreat: number, rng: number): BattleResult {
   const a = army(units, [attackers].flat()), d = army(units, [defender]);
   const full = d.health();
@@ -81,7 +85,7 @@ export function resolveBattle(units: BattleUnit[], attackers: Side | Side[], def
   let left = a.size(), right = d.size();
   const threshold = left * retreat;
 
-  while (left && right && rounds.length < MAX_ROUNDS) {
+  while (left && (right || d.guarded()) && rounds.length < MAX_ROUNDS) {
     const [attackRoll, seed] = nextRandom(rng);
     const [defenseRoll, next] = nextRandom(seed);
     rng = next;
@@ -95,5 +99,5 @@ export function resolveBattle(units: BattleUnit[], attackers: Side | Side[], def
   }
   const parties = a.troops(), attacker: Amounts = {};
   for (const p of parties) for (const [id, n] of Object.entries(p)) attacker[id] = (attacker[id] ?? 0) + n;
-  return { won: left > 0 && right === 0, attacker, parties, defender: d.troops()[0]!, health: full ? d.health() / full : 0, rounds, rng };
+  return { won: left > 0 && right === 0 && !d.guarded(), attacker, parties, defender: d.troops()[0]!, health: full ? d.health() / full : Number(d.guarded()), rounds, rng };
 }

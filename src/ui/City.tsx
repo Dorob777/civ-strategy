@@ -3,9 +3,9 @@ import { useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { BuildingDef } from '../core/content.ts';
-import { baseOf, buildBlock, cityStats, cityTasks, landPrice, levelOf, meets, onSite, stock, workers, type CityState, type GameState } from '../core/sim.ts';
+import { buildBlock, cityStats, cityTasks, landPrice, levelOf, meets, onSite, stock, workers, type CityState, type GameState } from '../core/sim.ts';
 import { Roster } from './Heroes.tsx';
-import { art, num, Pic, Sheet, short, Slots, Tasks, Troops } from './parts.tsx';
+import { art, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
 import { Train } from './Train.tsx';
 import { Building, Land, startGhost, Village, type Ghost } from './Village.tsx';
@@ -85,13 +85,14 @@ function Build({ state, city, game, onPlace }: Props & { onPlace: (id: string) =
 /** 이 성의 병력과, 훈련소마다의 훈련 */
 function Army({ state, city, game }: Props) {
   const camps = CONTENT.buildings.filter(b => CONTENT.units.some(u => u.buildingId === b.id)), ready = camps.filter(b => levelOf(city, b.id));
-  const out = Object.values(state.armies).filter(a => a.ownerId === city.ownerId && baseOf(state, a) === city.id);
+  const out = Object.values(state.armies).filter(a => a.ownerId === city.ownerId && a.homeId === city.id);
   const [camp, setCamp] = useState(ready[0]?.id), now = ready.find(b => b.id === camp) ?? ready[0];
   return (
     <>
+      <Wall state={state} id={city.id} />
       <h3>성의 병력</h3>
       <Troops troops={city.troops} />
-      {out.map(a => <div key={a.id}><h3>{state.heroes[a.heroId]!.name}의 부대 <small>파견 중</small></h3><Troops troops={a.troops} /></div>)}
+      {out.map(a => <div key={a.id}><h3>{state.heroes[a.heroId]!.name}의 부대 <small>{a.camped ? '들판에서 대기 중' : a.toId === a.homeId ? '돌아오는 중' : '파견 중'}</small></h3><Troops troops={a.troops} /></div>)}
       {ready.length > 1 && <div className="pick" role="group" aria-label="훈련소">{ready.map(b => <button key={b.id} aria-pressed={b === now} onClick={() => setCamp(b.id)}>{b.name}</button>)}</div>}
       {now ? <><h3>{now.name}</h3><Train key={now.id} state={state} city={city} game={game} buildingId={now.id} /></> : <p>건설 탭에서 보병 훈련소를 지으면 병력을 훈련할 수 있습니다.</p>}
     </>

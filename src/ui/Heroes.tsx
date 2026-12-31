@@ -4,7 +4,8 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { STATS } from '../core/content.ts';
 import { classOf, gradeOdds, gradeOf, heroPower, heroStats, roleOf, roleStat, type HeroState, type Recruit } from '../core/hero.ts';
-import { baseOf, cityHeroes, cityStats, gear, housed, stock, troopCap, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
+import { cityHeroes, cityStats, gear, housed, stock, troopCap, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
+import { Captives, Cinema, type Moment } from './Captives.tsx';
 import { Gear } from './Items.tsx';
 import { Confirm, duration, effectText, num, Sheet, Troops } from './parts.tsx';
 import { heroDoing } from './World.tsx';
@@ -54,7 +55,8 @@ function Vital({ state, hero }: { state: GameState; hero: HeroState }) {
 /** 이 성에 속한 영웅들. 밖에 나가 있어도 떠나온 성에 속한다 */
 export function Roster({ state, city, game }: { state: GameState; city: CityState; game: Game }) {
   const [open, setOpen] = useState<string | null>(null);
-  const heroes = Object.values(state.heroes).filter(h => h.ownerId === city.ownerId && (h.cityId ?? baseOf(state, Object.values(state.armies).find(a => a.heroId === h.id)!)) === city.id);
+  const [moment, setMoment] = useState<Moment | null>(null);
+  const heroes = Object.values(state.heroes).filter(h => h.ownerId === city.ownerId && (h.cityId ?? Object.values(state.armies).find(a => a.heroId === h.id)!.homeId) === city.id);
   const hero = heroes.find(h => h.id === open);
   return (
     <>
@@ -67,6 +69,8 @@ export function Roster({ state, city, game }: { state: GameState; city: CityStat
           </button></li>
         ))}
       </ul>
+      {city.captives.length > 0 && <><h3>사로잡은 영웅</h3><Captives state={state} city={city} game={game} onMoment={setMoment} /></>}
+      {moment && <Cinema {...moment} onClose={() => setMoment(null)} />}
       {hero && <Sheet title={hero.name} onClose={() => setOpen(null)}><HeroDetail key={hero.id} state={state} hero={hero} game={game} /></Sheet>}
     </>
   );
@@ -74,6 +78,7 @@ export function Roster({ state, city, game }: { state: GameState; city: CityStat
 
 export function Tavern({ state, city, game }: { state: GameState; city: CityState; game: Game }) {
   const [error, setError] = useState('');
+  const [moment, setMoment] = useState<Moment | null>(null);
   const mine = cityHeroes(state, city.id), max = CONTENT.rules.heroesPerCity, count = housed(state, city.id), full = count >= max;
   const held = stock(state, city);
   const odds = gradeOdds(CONTENT, cityStats(state, CONTENT, city).heroLuck ?? 0);
@@ -90,13 +95,14 @@ export function Tavern({ state, city, game }: { state: GameState; city: CityStat
           const { cost } = gradeOf(CONTENT, h), short = CONTENT.resources.filter(r => (held[r.id] ?? 0) < (cost[r.id] ?? 0));
           return (
             <Hero key={h.id} state={state} hero={h}>
-              <button className="primary" disabled={full || short.length > 0} onClick={() => { const r = game.command({ type: 'hire', cityId: city.id, heroId: h.id }); setError(r.ok ? '' : r.reason); }}>
+              <button className="primary" disabled={full || short.length > 0} onClick={() => { const r = game.command({ type: 'hire', cityId: city.id, heroId: h.id }); setError(r.ok ? '' : r.reason); if (r.ok) setMoment({ kind: 'join', hero: h, city: city.name }); }}>
                 {CONTENT.resources.filter(r => cost[r.id]).map(r => `${r.name} ${num(cost[r.id]!)}`).join(', ')}{short.length ? ' (부족)' : '으로 고용'}
               </button>
             </Hero>
           );
         })}
       </ul>
+      {moment && <Cinema {...moment} onClose={() => setMoment(null)} />}
       {city.tavern && !city.tavern.offers.length && <p>모두 고용했습니다.</p>}
       <p className="short" role="status">{error}</p>
       <p><small>등급이 올 확률: {CONTENT.grades.map((g, i) => `${g.name} ${odds[i]!.toFixed(1)}%`).join(' · ')}</small></p>

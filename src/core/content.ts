@@ -36,7 +36,8 @@ export interface Rules {
   researchQueue: number; // 도시마다 처음에 동시에 할 수 있는 연구
   slotPrices: Record<'build' | 'research', Amounts[]>; // 한 칸씩 늘리는 값. 다 사면 더 늘릴 수 없다
   trainQueue: number; // 훈련소마다 진행 중인 것을 포함한 훈련 대기열 길이
-  cityDefense: number; // 성을 지키는 쪽의 방어 보너스(%)
+  castleLevel: number; // 성 보너스(%): 성의 레벨 x castleLevel + 몇 번째 시대인지 x castleAge. 성을 지키는 영웅과 병력 모두의 공격과 방어에 곱한다
+  castleAge: number;
   retreat: number; // 공격군이 처음의 이 비율 이하로 줄면 물러난다
   captureKeep: number; // 점령한 성의 자원과 취소된 작업의 비용 가운데 점령자가 갖는 비율
   heroXp: number; // Lv.n에서 다음 레벨까지 필요한 경험치는 이 값 x n
@@ -66,7 +67,14 @@ export interface Rules {
   foeRaid: number; // 나온 부대가 내 성을 노릴 확률(%). 나머지는 이웃 성으로 간다
   foeTown: number; // 중앙성이 이 레벨이 된 성부터 노린다
   foeShare: number; // 데리고 나오는 병력의 비율
-  raidLoss: number; // 막지 못했을 때 그 성에서 빼앗기는 자원(%). 성은 빼앗기지 않는다
+  raidLoss: number; // 진 성에서 빼앗기는 자원(%)
+  wallBase: number; // 성의 내구도: 이 값 + 성의 레벨 x wallLevel
+  wallLevel: number;
+  wallHit: number; // 성이 한 번 질 때마다 깎이는 내구도. 0이 되면 함락된다
+  wallHeal: number; // 한 시간마다 회복하는 내구도
+  shieldSeconds: number; // 진 성을 아무도 공격할 수 없는 시간(초)
+  lossShare: number; // 이긴 쪽이 잃는 병력의 비율: 이 값 x (상대 전투력 / 내 전투력). 진 쪽은 병력을 모두 잃는다
+  captiveChance: number; // 성을 함락했을 때 지키던 영웅마다 사로잡을 확률(%)
   realmWars: number; // 한 시간마다 다른 성끼리 전쟁이 일어날 수 있는 횟수
   realmWarChance: number; // 그때마다 정말 싸울 확률(%)
   realmPactChance: number; // 한 시간마다 다른 성끼리 동맹을 맺을 확률(%)
@@ -240,11 +248,11 @@ export function checkContent(c: Content): string[] {
     if (x.raceId && !c.races.some(r => r.id === x.raceId)) errors.push(`${x.id}: 없는 종족 "${x.raceId}"`);
   }
   const rules = c.rules;
-  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['cityDefense', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['giftFavor', 1], ['giftSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
+  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['giftFavor', 1], ['giftSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
     if (!integer(rules[key], min)) errors.push(`규칙: 잘못된 ${key}`);
   for (const [name, prices] of [['영지', rules.landPrices], ['건설 칸', rules.slotPrices.build], ['연구 칸', rules.slotPrices.research]] as const)
     for (const [i, price] of prices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 ${name} 값 ${i + 1}`);
-  for (const key of ['refundStarted', 'retreat', 'captureKeep', 'sellRate', 'leagueAid'] as const)
+  for (const key of ['refundStarted', 'retreat', 'captureKeep', 'sellRate', 'leagueAid', 'lossShare'] as const)
     if (!(rules[key] >= 0 && rules[key] <= 1)) errors.push(`규칙: 잘못된 ${key}`);
 
   const units = ids('병종', c.units);

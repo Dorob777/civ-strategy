@@ -51,8 +51,8 @@ export function startHeroes(content: Content, raceId: string): Recruit[] {
   return [make('attack', race.classes[0]!, 'm'), make('finance', race.classes.at(-1)!, 'f')];
 }
 
-/** 선술집에 온 영웅 한 명. 같은 유형과 직업이어도 능력치가 다르다. taken: 되도록 피할 이름 */
-export function recruit(content: Content, raceId: string, luck: number, id: string, taken: string[], rng: number): [Recruit, rng: number] {
+/** 선술집에 온 영웅 한 명. 같은 유형과 직업이어도 능력치가 다르다. taken: 되도록 피할 이름. like: 정해진 모습 */
+export function recruit(content: Content, raceId: string, luck: number, id: string, taken: string[], rng: number, like: Partial<Pick<Recruit, 'name' | 'sex' | 'classId' | 'level'>> = {}): [Recruit, rng: number] {
   const random = () => { const [v, next] = nextRandom(rng); rng = next; return v; };
   const pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]!;
   const race = content.races.find(r => r.id === raceId)!;
@@ -60,12 +60,12 @@ export function recruit(content: Content, raceId: string, luck: number, id: stri
   const odds = gradeOdds(content, luck);
   let grade = odds.findIndex(o => (roll -= o) < 0) + 1;
   if (!grade) grade = 1; // 소수의 오차로 끝까지 남은 경우
-  const sex = pick(['m', 'f'] as const), roleId = pick(content.roles).id, classId = pick(race.classes);
+  const sex = like.sex ?? pick(['m', 'f'] as const), roleId = pick(content.roles).id, classId = like.classId ?? pick(race.classes);
   const { stats } = content.classes.find(c => c.id === classId)!;
   // 총점은 등급의 ±10%, 능력치마다 직업의 비율에서 ±25% 흔든다
   const shares = STATS.map(s => stats[s] * (0.75 + random() * 0.5)), sum = shares.reduce((a, b) => a + b, 0);
   const points = content.grades[grade - 1]!.points * (0.9 + random() * 0.2);
   const base = Object.fromEntries(STATS.map((s, i) => [s, Math.max(1, Math.round(points * shares[i]! / sum))])) as Record<Stat, number>;
   const names = race.names[sex], free = names.filter(n => !taken.includes(n));
-  return [{ id, raceId, sex, name: pick(free.length ? free : names), roleId, classId, grade, base, level: 1, xp: 0 }, rng];
+  return [{ id, raceId, sex, name: like.name ?? pick(free.length ? free : names), roleId, classId, grade, base, level: like.level ?? 1, xp: 0 }, rng];
 }

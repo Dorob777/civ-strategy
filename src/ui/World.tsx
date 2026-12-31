@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { CONTENT } from '../content/index.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmAge, realmLevel, realmState } from '../core/realm.ts';
-import { baseOf, foeHome, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, siteKind, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
+import { armyAt, foeHome, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, siege, siteKind, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
 import { ageName, art, duration, num, Pic } from './parts.tsx';
 
@@ -18,16 +18,13 @@ const landOf = (state: GameState, p: Point): string => p.x >= state.origin.x && 
 export const landAt = (state: GameState, id: string): string => landOf(state, position(state, CONTENT, id));
 
 /** 영웅이 지금 있는 자리 */
-export function heroSpot(state: GameState, h: HeroState): Point {
-  if (h.cityId !== null) return position(state, CONTENT, h.cityId);
-  const a = Object.values(state.armies).find(a => a.heroId === h.id)!, p = Math.max(0, Math.min(1, (state.tick - a.departAt) / (a.arriveAt - a.departAt)));
-  const from = position(state, CONTENT, a.fromId), to = position(state, CONTENT, a.toId);
-  return { x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p };
-}
+export const heroSpot = (state: GameState, h: HeroState): Point => h.cityId !== null ? position(state, CONTENT, h.cityId) : armyAt(state, CONTENT, Object.values(state.armies).find(a => a.heroId === h.id)!);
 export function heroDoing(state: GameState, h: HeroState): string {
   if (h.cityId !== null) return '성 주둔 중';
-  const a = Object.values(state.armies).find(a => a.heroId === h.id)!, to = placeName(state, CONTENT, a.toId);
-  return a.departAt > state.tick ? `${duration(a.departAt - state.tick)} 뒤 출발` : `${baseOf(state, a) === a.toId ? '돌아오는 중' : '파견 중'} · ${to}까지 ${duration(a.arriveAt - state.tick)}`;
+  const a = Object.values(state.armies).find(a => a.heroId === h.id)!;
+  if (a.camped) return '들판에서 대기 중';
+  if (a.arriveAt <= state.tick) return `${placeName(state, CONTENT, a.toId)} 앞에서 연합을 기다리는 중 · ${duration(a.fightAt - state.tick)} 뒤 공격`;
+  return `${a.homeId === a.toId ? '돌아오는 중' : '파견 중'} · ${placeName(state, CONTENT, a.toId)}까지 ${duration(a.arriveAt - state.tick)}`;
 }
 
 /** 마지막으로 보여 준 영웅의 레벨. 다른 화면에 있는 동안 오른 레벨도 월드맵에 오면 알려 준다 */
@@ -63,6 +60,7 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
   const seen = (p: Point, more = 90) => left(p.x) > view.left - more && left(p.x) < view.left + view.width + more && top(p.y) > view.top - more && top(p.y) < view.top + view.height + more;
   const at = (id: string) => position(state, CONTENT, id);
   const spot = (p: Point) => ({ left: left(p.x), top: top(p.y), zIndex: Math.round(p.y) + 1 });
+  const shield = (id: string) => siege(state, CONTENT, id).shield ? '🛡️ ' : '';
   const button = (id: string, className: string, src: string, name: string, about: string, width = 62) => {
     const p = at(id);
     return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px` } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}><Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
@@ -86,11 +84,11 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           {tiles.map(t => tile(`${t.key}s`, t.src, t.x, t.y, true))}
           {tile('home', 'map.jpg', state.origin.x, state.origin.y, true)}
           {night && <div className="dark" />}
-          {realms.filter(r => !state.cities[r.id]).map(r => {
+          {realms.filter(r => !state.cities[r.id] && seen(at(r.id))).map(r => {
             const { ally } = realmState(state, r.id);
-            return button(r.id, `city ${ally ? 'ally' : ''}`, art('town', r.raceId), placeName(state, CONTENT, r.id), `${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(' 시대', '')} Lv.${realmLevel(state, r)}${ally ? (state.league ? ' 연합' : ' 동맹') : ''}`, 72);
+            return button(r.id, `city ${ally ? 'ally' : ''}`, art('town', r.raceId), placeName(state, CONTENT, r.id), `${shield(r.id)}${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(' 시대', '')} Lv.${realmLevel(state, r)}${ally ? (state.league ? ' 연합' : ' 동맹') : ''}`, 72);
           })}
-          {Object.values(state.cities).map(c => button(c.id, `city ${c.ownerId === me ? 'mine' : 'enemy'}`, art('town', c.ownerId ? state.factions[c.ownerId]!.raceId : 'human'), c.name, `${c.ownerId === me ? '내 성' : '적'} · ${num(headcount(c.troops))}명`, 88))}
+          {Object.values(state.cities).map(c => button(c.id, `city ${c.ownerId === me ? 'mine' : 'enemy'}`, art('town', c.ownerId ? state.factions[c.ownerId]!.raceId : 'human'), c.name, `${shield(c.id)}${c.ownerId === me ? '내 성' : '적'} · ${num(headcount(c.troops))}명`, 88))}
           {sites.map(d => {
             if (!seen(at(d.id))) return null;
             const x = state.sites[d.id]!, kind = siteKind(state, CONTENT, d.id), mine = ownerOf(state, d.id) === me;
@@ -118,7 +116,7 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
             <button className={`g${h.grade}`} aria-pressed={h.id === heroId} aria-label={`${h.name} 레벨 ${h.level}, ${heroDoing(state, h)}`} onClick={() => onHero(h, false)}>
               {flash[h.id] && <i className="burst" />}<img src={face(h)} alt="" /><b>{h.level}</b>
               <progress max={xpNeeded(CONTENT, h.level)} value={h.level >= CONTENT.rules.heroMaxLevel ? xpNeeded(CONTENT, h.level) : h.xp} aria-hidden="true" />
-              <small>{h.cityId !== null ? h.name : '파견'}</small>
+              <small>{h.cityId !== null ? h.name : Object.values(state.armies).some(a => a.heroId === h.id && a.camped) ? '대기' : '파견'}</small>
             </button>
           </li>
         ))}

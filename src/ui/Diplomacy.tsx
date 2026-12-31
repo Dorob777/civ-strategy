@@ -4,8 +4,8 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { RealmDef } from '../core/content.ts';
 import { bloc, giftCost, realmAge, realmLevel, realmState, realmTroops } from '../core/realm.ts';
-import { allied, leagueBlock, leagueIncome, placeName, proposeBlock, realm, stock, type Command, type GameState } from '../core/sim.ts';
-import { ageName, amountText, art, Confirm, duration, effectText, num, Pic, Sheet, sunText, troopText } from './parts.tsx';
+import { allied, leagueBlock, leagueIncome, placeName, proposeBlock, realm, realmHeroes, siege, stock, type Command, type GameState } from '../core/sim.ts';
+import { ageName, amountText, art, Confirm, duration, effectText, num, Pic, Sheet, sunText, troopText, Wall } from './parts.tsx';
 
 const R = CONTENT.rules;
 const raceOf = (def: RealmDef) => CONTENT.races.find(r => r.id === def.raceId)!;
@@ -16,6 +16,7 @@ export function Realm({ state, def, game, onGo }: { state: GameState; def: Realm
   const [name, setName] = useState(placeName(state, CONTENT, def.id));
   const race = raceOf(def), r = realmState(state, def.id), wait = r.giftAt - state.tick, { lords } = state.world, lord = lords[def.id], held = Object.keys(lords).filter(id => lords[id] === def.id), friends = bloc(state, def.id);
   const home = Object.values(state.cities).find(c => c.ownerId === state.playerFactionId)!, cost = giftCost(state, def).gold!, poor = (stock(state, home).gold ?? 0) < cost, block = proposeBlock(state, CONTENT, def.id);
+  const { shield } = siege(state, CONTENT, def.id);
   const run = (cmd: Command, done: () => string) => { const x = game.command(cmd); setMessage(x.ok ? done() : x.reason); };
   return (
     <>
@@ -23,7 +24,8 @@ export function Realm({ state, def, game, onGo }: { state: GameState; def: Realm
       {lord && <p>{placeName(state, CONTENT, lord)}에 점령되어 있습니다.</p>}
       {held.length > 0 && <p>차지한 성: {held.map(id => placeName(state, CONTENT, id)).join(', ')}</p>}
       {friends.length > 0 && <p>{friends.length + 1 >= R.leagueMin ? '연합' : '동맹'}: {friends.map(id => placeName(state, CONTENT, id)).join(', ')}</p>}
-      <p>수비군: {troopText(realmTroops(state, CONTENT, def))}{r.hurt && r.hurt.until > state.tick && <small className="ready"> · 지난 싸움으로 줄었습니다. {duration(r.hurt.until - state.tick)} 뒤에 회복합니다.</small>}</p>
+      <p>수비군: 영웅 {realmHeroes(realmLevel(state, def))}명, 병력 {troopText(realmTroops(state, CONTENT, def))}{r.hurt && r.hurt.until > state.tick && <small className="ready"> · 지난 싸움으로 줄었습니다. {duration(r.hurt.until - state.tick)} 뒤까지 조금씩 회복합니다.</small>}</p>
+      <Wall state={state} id={def.id} />
       <h3>외교</h3>
       <div className="amount"><span>친밀도</span><b>{r.favor}/100</b><progress max={100} value={r.favor} aria-label="친밀도" /></div>
       <button disabled={wait > 0 || r.favor >= 100 || poor} onClick={() => run({ type: 'gift', cityId: home.id, realmId: def.id }, () => `친밀도가 ${R.giftFavor} 올랐습니다.`)}>금화 {num(cost)} 선물하기 (친밀도 +{R.giftFavor}){wait > 0 ? ` · ${duration(wait)} 뒤` : poor ? ' · 금화 부족' : ''}</button>
@@ -32,8 +34,9 @@ export function Realm({ state, def, game, onGo }: { state: GameState; def: Realm
         : <button className="primary" disabled={!!block} onClick={() => run({ type: 'propose', realmId: def.id }, () => game.state!.realms[def.id]!.ally ? '제안을 받아들였습니다. 이제 동맹입니다.' : `제안을 거절했습니다. 친밀도가 ${R.refuseFavor} 내려갔습니다.`)}>동맹 제안하기 · {block ?? `받아들일 확률 ${r.favor}%`}</button>}
       <p role="status">{message}</p>
       <p><small>동맹끼리는 공격할 수 없습니다. 친밀도가 {R.offerFavor}이 되면 상대가 먼저 제안하기도 합니다. 제안을 거절하면 친밀도가 {R.refuseFavor} 내려갑니다. 동맹의 친밀도는 {duration(R.fadeSeconds)}마다 1씩 식고, {R.breakFavor}보다 낮으면 상대가 동맹을 깰 수 있습니다.</small></p>
-      <h3>점령</h3>
-      <button disabled={r.ally} onClick={onGo}>{r.ally ? '동맹은 공격할 수 없습니다' : '이곳으로 출정'}</button>
+      <h3>공격</h3>
+      <p><small>이길 때마다 내구도가 {R.wallHit} 깎이고 자원의 {R.raidLoss}%를 빼앗습니다. 내구도가 0이 되면 함락됩니다. 내구도는 한 시간에 {R.wallHeal}씩 회복합니다. 성을 친 부대는 바로 돌아오고, 빼앗은 자원은 그 부대가 닿을 때 성에 들어갑니다.</small></p>
+      <button disabled={r.ally || shield > 0} onClick={onGo}>{r.ally ? '동맹은 공격할 수 없습니다' : shield ? '보호막이 있습니다' : '이곳으로 출정'}</button>
       <form onSubmit={e => { e.preventDefault(); run({ type: 'nameRealm', realmId: def.id, name }, () => '이름을 바꿨습니다.'); }}><label htmlFor="realm-name">성 이름</label><input id="realm-name" value={name} onChange={e => setName(e.target.value)} /><button>바꾸기</button></form>
     </>
   );
