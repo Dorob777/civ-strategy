@@ -11305,6 +11305,11 @@ function checkContent(c) {
 		["heroesPerCity", 2],
 		["tavernOffers", 1],
 		["tavernSeconds", 1],
+		["rerollFree", 0],
+		["rerollGold", 1],
+		["marketSeconds", 1],
+		["marketSwing", 0],
+		["marketFee", 0],
 		["foreignSpeed", 0],
 		["pleaChance", 0],
 		["pleaMax", 0],
@@ -11895,7 +11900,7 @@ function newGame(content, scenarioId, seed, raceId) {
 	const usual = s.factions.find((f) => f.id === s.playerFactionId).raceId, race = raceId ?? usual;
 	const [right, rng] = nextRandom(seed), [down] = nextRandom(rng), room = (n, v) => Math.floor(v * (n - s.world.size + 1));
 	return {
-		schemaVersion: 13,
+		schemaVersion: 14,
 		contentVersion: content.version,
 		tick: 0,
 		epoch: 0,
@@ -11941,11 +11946,9 @@ function newGame(content, scenarioId, seed, raceId) {
 			at: null
 		}])),
 		tasks: {},
-		heroes: Object.fromEntries(startHeroes(content, race).map((h) => [h.id, {
-			...h,
-			ownerId: s.playerFactionId,
-			cityId: s.cities.find((c) => c.ownerId === s.playerFactionId).id
-		}])),
+		heroes: {},
+		freeHire: true,
+		freeRerolls: content.rules.rerollFree,
 		armies: {},
 		items: {},
 		slain: {},
@@ -12295,9 +12298,40 @@ function tradeBlock(state, content, city, def, give, take) {
 	const goods = tradeGoods(state, content, city, def);
 	if (give === take || !own(goods, give) || !own(goods, take)) return "바꿀 수 없는 자원입니다";
 	if (realmState(state, def.id).giftAt > state.tick) return "조금 뒤에 다시 무역할 수 있습니다";
-	const room = content.resources.find((r) => r.id === take).unlimited ? 1e400 : allies(state, city).reduce((n, c) => n + Math.max(0, (cityStats(state, content, c).store ?? 0) - (c.resources[take] ?? 0)), 0);
-	return shortage(state, content, city, { [give]: goods[give] }) ?? (room < goods[take] ? "받을 자원을 담을 창고 자리가 부족합니다" : null);
+	return swapBlock(state, content, city, { [give]: goods[give] }, take, goods[take]);
 }
+/** 자원이 모자라거나, 받을 자원을 담을 자리가 없는 이유 */
+function swapBlock(state, content, city, cost, take, n) {
+	const room = content.resources.find((r) => r.id === take).unlimited ? 1e400 : allies(state, city).reduce((n, c) => n + Math.max(0, (cityStats(state, content, c).store ?? 0) - (c.resources[take] ?? 0)), 0);
+	return shortage(state, content, city, cost) ?? (room < n ? "받을 자원을 담을 창고 자리가 부족합니다" : null);
+}
+/** 시장에서 바꿀 수 있는 자원 */
+var marketGoods = (state, content, city) => content.resources.filter((r) => r.realm && meets(state, content, city, {
+	type: "age",
+	id: r.ageId
+}));
+/** 시장의 비율이 바뀔 때까지 남은 시간(초) */
+var marketLeft = (state, content) => content.rules.marketSeconds - (state.epoch + state.tick) % content.rules.marketSeconds;
+/** give 100을 내면 받는 take의 양. 금화 1은 다른 자원 4와 같은 값에서 시작해, 정해진 시간마다 자원의 값이 저마다 오르내린다. 수수료를 뺀 값이다 */
+function marketRate(state, content, give, take) {
+	const { marketSeconds, marketSwing, marketFee } = content.rules, mark = Math.floor((state.epoch + state.tick) / marketSeconds);
+	const price = (id) => (content.resources.find((r) => r.id === id).unlimited ? 4 : 1) * (100 - marketSwing + 2 * marketSwing * luckAt(`market-${id}`, mark));
+	return Math.floor(price(give) / price(take) * (100 - marketFee));
+}
+var marketGain = (state, content, give, take, amount) => Math.floor(amount * marketRate(state, content, give, take) / 100);
+/** 시장에서 바꿀 수 없는 이유. 할 수 있으면 null */
+function exchangeBlock(state, content, city, give, take, amount) {
+	const goods = marketGoods(state, content, city).map((r) => r.id);
+	if (!levelOf(city, "market")) return "시장을 먼저 지어 주세요";
+	if (give === take || !goods.includes(give) || !goods.includes(take)) return "바꿀 수 없는 자원입니다";
+	if (!Number.isSafeInteger(amount) || amount < 1) return "바꿀 양을 골라 주세요";
+	const n = marketGain(state, content, give, take, amount);
+	return n < 1 ? "너무 적어 바꿀 수 없습니다" : swapBlock(state, content, city, { [give]: amount }, take, n);
+}
+/** 이 영웅을 고용하는 값. 첫 영웅은 무료다 */
+var hireCost = (state, content, hero) => state.freeHire ? {} : gradeOf(content, hero).cost;
+/** 선술집의 영웅을 다시 뽑는 값. 무료 횟수를 다 쓰면 뽑을 때마다 두 배가 되고, 새 영웅들이 찾아오면 처음 값으로 돌아간다 */
+var rerollCost = (state, content, city) => state.freeRerolls ? {} : { gold: content.rules.rerollGold * 2 ** (city.tavern?.paid ?? 0) };
 /** 이 성에 동맹을 제안할 수 없는 이유. 할 수 있으면 null */
 function proposeBlock(state, content, realmId) {
 	const { proposeFavor, allyMax } = content.rules, r = realmState(state, realmId);
@@ -13321,19 +13355,24 @@ function clear(city, t) {
 function visit(state, content) {
 	for (const city of Object.values(state.cities)) {
 		if (city.ownerId === null || city.tavern && city.tavern.until > state.tick || !levelOf(city, "tavern")) continue;
-		const luck = cityStats(state, content, city).heroLuck ?? 0, offers = [];
-		while (offers.length < content.rules.tavernOffers) {
-			const taken = [...offers, ...Object.values(state.heroes)].map((h) => h.name);
-			const [hero, rng] = recruit(content, state.factions[city.ownerId].raceId, luck, `h${state.nextId++}`, taken, state.rng);
-			state.rng = rng;
-			offers.push(hero);
-		}
 		const { tavernSeconds } = content.rules, due = city.tavern?.until ?? state.tick;
 		city.tavern = {
-			offers,
-			until: due + (Math.floor((state.tick - due) / tavernSeconds) + 1) * tavernSeconds
+			offers: guests(state, content, city),
+			until: due + (Math.floor((state.tick - due) / tavernSeconds) + 1) * tavernSeconds,
+			paid: 0
 		};
 	}
+}
+/** 선술집에 올 영웅들을 뽑는다 */
+function guests(state, content, city) {
+	const luck = cityStats(state, content, city).heroLuck ?? 0, offers = [];
+	while (offers.length < content.rules.tavernOffers) {
+		const taken = [...offers, ...Object.values(state.heroes)].map((h) => h.name);
+		const [hero, rng] = recruit(content, state.factions[city.ownerId].raceId, luck, `h${state.nextId++}`, taken, state.rng);
+		state.rng = rng;
+		offers.push(hero);
+	}
+	return offers;
 }
 /** 한 시간마다: 연합장이 몫을 받고, 속국이 자원을 바치고, 동맹의 친밀도가 식고, 가까운 성이 동맹을 제안하거나 멀어진 동맹이 약속을 깬다 */
 function diplomacy(state, content) {
@@ -13943,7 +13982,7 @@ function execute(state, content, actorId, cmd) {
 		case "hire": {
 			const hero = city.tavern?.offers.find((h) => h.id === cmd.heroId);
 			if (!hero) return fail("이미 떠난 영웅입니다");
-			const { cost } = gradeOf(content, hero), block = housed(state, city.id) >= content.rules.heroesPerCity ? `한 성에는 영웅을 ${content.rules.heroesPerCity}명까지 둘 수 있습니다` : shortage(state, content, city, cost);
+			const cost = hireCost(state, content, hero), block = housed(state, city.id) >= content.rules.heroesPerCity ? `한 성에는 영웅을 ${content.rules.heroesPerCity}명까지 둘 수 있습니다` : shortage(state, content, city, cost);
 			if (block) return fail(block);
 			pay(state, city, cost);
 			city.tavern.offers = city.tavern.offers.filter((h) => h !== hero);
@@ -13952,6 +13991,25 @@ function execute(state, content, actorId, cmd) {
 				ownerId: actorId,
 				cityId: city.id
 			};
+			state.freeHire = false;
+			return { ok: true };
+		}
+		case "reroll": {
+			if (!city.tavern) return fail("선술집에 찾아온 영웅이 없습니다");
+			const cost = rerollCost(state, content, city), short = shortage(state, content, city, cost);
+			if (short) return fail(short);
+			pay(state, city, cost);
+			if (state.freeRerolls) state.freeRerolls--;
+			else city.tavern.paid++;
+			city.tavern.offers = guests(state, content, city);
+			return { ok: true };
+		}
+		case "exchange": {
+			const block = exchangeBlock(state, content, city, cmd.give, cmd.take, cmd.amount);
+			if (block) return fail(block);
+			const n = marketGain(state, content, cmd.give, cmd.take, cmd.amount);
+			pay(state, city, { [cmd.give]: cmd.amount });
+			stow(state, content, city, { [cmd.take]: n });
 			return { ok: true };
 		}
 		case "captive": {
@@ -14014,10 +14072,14 @@ var MIGRATIONS = {
 		};
 	},
 	2: (s, content) => {
-		const start = newGame(content, s.scenarioId, 0);
+		const start = newGame(content, s.scenarioId, 0), { cities, playerFactionId: ownerId } = content.scenarios.find((x) => x.id === s.scenarioId), cityId = cities.find((c) => c.ownerId === ownerId).id;
 		return {
 			...s,
-			heroes: start.heroes,
+			heroes: Object.fromEntries(startHeroes(content, start.factions[ownerId].raceId).map((h) => [h.id, {
+				...h,
+				ownerId,
+				cityId
+			}])),
 			armies: {},
 			reports: [],
 			cities: Object.fromEntries(Object.entries(s.cities).map(([id, c]) => [id, {
@@ -14317,7 +14379,19 @@ var MIGRATIONS = {
 			tasks,
 			cities
 		};
-	}
+	},
+	13: (s, content) => ({
+		...s,
+		freeHire: false,
+		freeRerolls: content.rules.rerollFree,
+		cities: Object.fromEntries(Object.entries(s.cities).map(([id, c]) => [id, {
+			...c,
+			tavern: c.tavern && {
+				...c.tavern,
+				paid: 0
+			}
+		}]))
+	})
 };
 /** 그때는 훈련소 없이도 훈련했다. 한 채를 세워 준다 */
 var barracks = (c, content) => Object.values(c.buildings).some((b) => b.defId === "barracks") || !content.buildings.some((b) => b.id === "barracks") ? {} : { buildings: {
@@ -14361,7 +14435,7 @@ function lonely(s, content) {
 	};
 }
 var encode = (file) => JSON.stringify(file);
-function decode(raw, content, migrations = MIGRATIONS, target = 13) {
+function decode(raw, content, migrations = MIGRATIONS, target = 14) {
 	let file;
 	try {
 		file = JSON.parse(raw);
@@ -14541,11 +14615,12 @@ function checkState(s, content) {
 	};
 	if (!isObj(s.scouts) || !Object.entries(s.scouts).every(([id, x]) => isRealm(id) && isObj(x) && isInt(x.at) && isInt(x.until) && x.until >= x.at)) errors.push("정찰이 잘못됐습니다");
 	if (!isObj(s.sieges) || !Object.entries(s.sieges).every(([id, x]) => (isRealm(id) || Object.hasOwn(cities, id)) && isObj(x) && isInt(x.lost) && isInt(x.at) && isInt(x.shield))) errors.push("성의 내구도가 잘못됐습니다");
+	if (typeof s.freeHire !== "boolean" || !isInt(s.freeRerolls)) errors.push("선술집의 무료 횟수가 잘못됐습니다");
 	const offered = /* @__PURE__ */ new Set();
 	/** 고용하면 영웅의 ID가 되므로 어디에도 겹치면 안 된다 */
 	const isOffer = (h) => isHero(h, h?.id) && !("ownerId" in h) && !("cityId" in h) && !Object.hasOwn(s.heroes, h.id) && !offered.has(h.id) && !!offered.add(h.id);
 	for (const c of Object.values(cities)) {
-		if (c.tavern !== null && !(isObj(c.tavern) && isInt(c.tavern.until) && Array.isArray(c.tavern.offers) && c.tavern.offers.every(isOffer))) errors.push(`도시 "${c.id}"의 선술집이 잘못됐습니다`);
+		if (c.tavern !== null && !(isObj(c.tavern) && isInt(c.tavern.until) && isInt(c.tavern.paid) && Array.isArray(c.tavern.offers) && c.tavern.offers.every(isOffer))) errors.push(`도시 "${c.id}"의 선술집이 잘못됐습니다`);
 		if (!Array.isArray(c.captives) || !c.captives.every(isOffer)) errors.push(`도시 "${c.id}"의 포로가 잘못됐습니다`);
 		if (Object.values(s.heroes).filter((h) => h?.cityId === c.id).length > content.rules.heroesPerCity) errors.push(`도시 "${c.id}"의 영웅이 너무 많습니다`);
 	}
@@ -15644,7 +15719,7 @@ var buildings = [
 		gold: 15
 	}, 25, (n) => ({ "produce:food": curve(500, 1.45 ** SMALL, n) }), manyAfterTown, 2),
 	building$1("lumber", "제재소", "🪵", 1, "목재를 생산합니다. 다섯 채까지 지을 수 있습니다. 월드맵의 숲을 차지하면 훨씬 많이 얻습니다.", { food: 80 }, 25, (n) => ({ "produce:wood": curve(240, 1.03, n) }), manyAfterTown, 2),
-	building$1("market", "시장", "🪙", 0, "장사로 금화를 벌어들입니다.", {
+	building$1("market", "시장", "🪙", 0, "장사로 금화를 벌고, 자원을 다른 자원으로 바꿉니다. 바꾸는 비율은 6시간마다 달라집니다.", {
 		wood: 50,
 		stone: 40
 	}, 35, (n) => ({ "produce:gold": curve(200, 1.45, n) }), (n) => need("town", Math.max(2, n - 1))),
@@ -15665,7 +15740,7 @@ var buildings = [
 		stone: 50,
 		gold: 20
 	}, 35, (n) => ({ researchSpeed: 10 * n }), (n) => need("town", Math.max(2, n - 1))),
-	building$1("tavern", "선술집", "🍺", 0, "떠돌이 영웅이 찾아옵니다. 능력치를 보고 고용하세요. 레벨이 오르면 높은 등급이 더 자주 옵니다.", {
+	building$1("tavern", "선술집", "🍺", 1, "떠돌이 영웅이 찾아옵니다. 능력치를 보고 고용하세요. 레벨이 오르면 높은 등급이 더 자주 옵니다.", {
 		food: 80,
 		wood: 60,
 		gold: 30
@@ -16385,7 +16460,7 @@ var reserves = (base) => Array.from({ length: 20 }, (_, i) => {
 	};
 });
 var CONTENT = {
-	version: "11",
+	version: "12",
 	rules: {
 		buildQueue: 3,
 		refundStarted: .5,
@@ -16413,8 +16488,13 @@ var CONTENT = {
 		heroMaxLevel: 30,
 		heroRatio: .5,
 		heroesPerCity: 5,
-		tavernOffers: 3,
+		tavernOffers: 5,
 		tavernSeconds: 14400,
+		rerollFree: 3,
+		rerollGold: 100,
+		marketSeconds: 21600,
+		marketSwing: 20,
+		marketFee: 20,
 		foreignSpeed: 60,
 		pleaChance: 20,
 		pleaMax: 3,
@@ -18417,6 +18497,7 @@ function Roster({ state, city, game }) {
 			CONTENT.rules.heroesPerCity,
 			"명 · 새 영웅은 마을의 선술집에서 고용합니다. 성은 방어가 가장 높은 영웅이 지킵니다."
 		] }) }),
+		!heroes.length && /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: "아직 영웅이 없습니다. 선술집에서 고용하세요." }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
 			className: "roster",
 			children: heroes.map((h) => /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
@@ -18468,11 +18549,39 @@ function Tavern({ state, city, game }) {
 	const [moment, setMoment] = import_react.useState(null);
 	const mine = cityHeroes(state, city.id), max = CONTENT.rules.heroesPerCity, count = housed(state, city.id), full = count >= max;
 	const held = stock(state, city);
+	const again = rerollCost(state, CONTENT, city), poor = (held.gold ?? 0) < (again.gold ?? 0);
 	const odds = gradeOdds(CONTENT, cityStats(state, CONTENT, city).heroLuck ?? 0);
 	const last = Object.values(state.heroes).filter((h) => h.ownerId === city.ownerId).length < 2;
 	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "찾아온 영웅" }),
-		city.tavern ? /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [duration(city.tavern.until - state.tick), " 뒤에 새 영웅들로 바뀝니다. 고용하기 전에 능력치를 모두 볼 수 있습니다."] }) }) : /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "아직 찾아온 영웅이 없습니다." }) }),
+		city.tavern ? /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+			duration(city.tavern.until - state.tick),
+			" 뒤에 새 영웅들로 바뀝니다. 고용하기 전에 능력치를 모두 볼 수 있습니다.",
+			state.freeHire && /* @__PURE__ */ import_jsx_runtime.jsx("b", {
+				className: "can",
+				children: " 첫 영웅은 무료입니다. 한 명을 고르세요."
+			})
+		] }) }) : /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "아직 찾아온 영웅이 없습니다." }) }),
+		city.tavern && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+			disabled: poor,
+			onClick: () => {
+				const r = game.command({
+					type: "reroll",
+					cityId: city.id
+				});
+				setError(r.ok ? "" : r.reason);
+			},
+			children: [
+				"🎲 다시 뽑기 · ",
+				state.freeRerolls ? `무료 ${state.freeRerolls}번 남음` : amountText(again),
+				poor && " (부족)"
+			]
+		}), /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+			"지금 있는 영웅은 떠나고 새 영웅 ",
+			CONTENT.rules.tavernOffers,
+			"명이 옵니다. ",
+			!state.freeRerolls && "뽑을 때마다 값이 두 배가 되고, 새 영웅들로 바뀌는 때가 되면 처음 값으로 돌아갑니다."
+		] }) })] }),
 		full && /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
 			className: "short",
 			children: [
@@ -18486,11 +18595,11 @@ function Tavern({ state, city, game }) {
 		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
 			className: "heroes",
 			children: city.tavern?.offers.map((h) => {
-				const { cost } = gradeOf(CONTENT, h), short = CONTENT.resources.filter((r) => (held[r.id] ?? 0) < (cost[r.id] ?? 0));
+				const cost = hireCost(state, CONTENT, h), short = CONTENT.resources.filter((r) => (held[r.id] ?? 0) < (cost[r.id] ?? 0));
 				return /* @__PURE__ */ import_jsx_runtime.jsx(Hero, {
 					state,
 					hero: h,
-					children: /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+					children: /* @__PURE__ */ import_jsx_runtime.jsx("button", {
 						className: "primary",
 						disabled: full || short.length > 0,
 						onClick: () => {
@@ -18506,7 +18615,7 @@ function Tavern({ state, city, game }) {
 								city: city.name
 							});
 						},
-						children: [CONTENT.resources.filter((r) => cost[r.id]).map((r) => `${r.name} ${num(cost[r.id])}`).join(", "), short.length ? " (부족)" : "으로 고용"]
+						children: state.freeHire ? "무료로 고용" : /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [amountText(cost), short.length ? " (부족)" : "으로 고용"] })
 					})
 				}, h.id);
 			})
@@ -19216,6 +19325,109 @@ function Hospital({ state, city, game }) {
 		]
 	});
 }
+// src/ui/Market.tsx
+function Market({ state, city, game }) {
+	const [give, setGive] = import_react.useState("food"), [take, setTake] = import_react.useState("wood"), [wanted, setWanted] = import_react.useState(0), [message, setMessage] = import_react.useState("");
+	const goods = marketGoods(state, CONTENT, city), held = stock(state, city), name = (id) => CONTENT.resources.find((r) => r.id === id).name;
+	const max = held[give] ?? 0, amount = Math.min(wanted, max), gain = marketGain(state, CONTENT, give, take, amount), block = exchangeBlock(state, CONTENT, city, give, take, amount);
+	const choose = (label, value, set) => /* @__PURE__ */ import_jsx_runtime.jsxs("label", { children: [
+		label,
+		" ",
+		/* @__PURE__ */ import_jsx_runtime.jsx("select", {
+			value,
+			onChange: (e) => {
+				set(e.target.value);
+				setMessage("");
+			},
+			children: goods.map((r) => /* @__PURE__ */ import_jsx_runtime.jsxs("option", {
+				value: r.id,
+				children: [
+					r.icon,
+					" ",
+					r.name,
+					" ",
+					num(held[r.id] ?? 0)
+				]
+			}, r.id))
+		})
+	] });
+	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
+		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "자원 바꾸기" }),
+		/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+			duration(marketLeft(state, CONTENT)),
+			" 뒤에 비율이 바뀝니다. 수수료 ",
+			CONTENT.rules.marketFee,
+			"%를 뺀 비율입니다."
+		] }) }),
+		/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+			className: "trade",
+			children: [
+				choose("줄 자원", give, (id) => {
+					if (id === take) setTake(give);
+					setGive(id);
+					setWanted(0);
+				}),
+				/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+					"aria-hidden": "true",
+					children: "→"
+				}),
+				choose("받을 자원", take, (id) => {
+					if (id === give) {
+						setGive(take);
+						setWanted(0);
+					}
+					setTake(id);
+				})
+			]
+		}),
+		/* @__PURE__ */ import_jsx_runtime.jsxs("table", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("thead", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("tr", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("th", { children: [name(give), " 100을 주면"] }), /* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "받는 양" })] }) }), /* @__PURE__ */ import_jsx_runtime.jsx("tbody", { children: goods.filter((r) => r.id !== give).map((r) => /* @__PURE__ */ import_jsx_runtime.jsxs("tr", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("th", { children: [
+			r.icon,
+			" ",
+			r.name
+		] }), /* @__PURE__ */ import_jsx_runtime.jsx("td", {
+			className: r.id === take ? "ready" : "",
+			children: num(marketRate(state, CONTENT, give, r.id))
+		})] }, r.id)) })] }),
+		/* @__PURE__ */ import_jsx_runtime.jsx(Amount, {
+			label: name(give),
+			value: amount,
+			max,
+			onChange: (n) => {
+				setWanted(n);
+				setMessage("");
+			}
+		}),
+		/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+			className: "primary",
+			disabled: !!block,
+			onClick: () => {
+				const r = game.command({
+					type: "exchange",
+					cityId: city.id,
+					give,
+					take,
+					amount
+				});
+				setMessage(r.ok ? `${name(take)} ${num(marketGain(game.state, CONTENT, give, take, amount))}을(를) 받았습니다.` : r.reason);
+				if (r.ok) setWanted(0);
+			},
+			children: [
+				name(give),
+				" ",
+				num(amount),
+				" → ",
+				name(take),
+				" ",
+				num(gain)
+			]
+		}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("p", {
+			role: "status",
+			className: amount && block ? "short" : "",
+			children: message || (amount ? block : "")
+		})
+	] });
+}
 // src/ui/scatter.ts
 /** 조각마다 그리는 폭(px)과 어울리는 자리. 그림은 v-<종족>-<번호>.webp. hill: 마을 뒤쪽의 큰 지형, tall: 나무, mid: 연못이나 들판, low: 바위와 풀, mark: 종족을 나타내는 것 */
 var PIECES = [
@@ -19755,7 +19967,7 @@ var Air = import_react.memo(function Air({ race }) {
 			"--dy": `${dy}vh`
 		},
 		children: [
-			/* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "grade" }),
+			/* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "tone" }),
 			/* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "rays" }),
 			Array.from({ length: 18 }, (_, i) => {
 				const far = .5 + i * 37 % 10 / 10;
@@ -20042,6 +20254,11 @@ function Village({ state, city, game, focus }) {
 						city,
 						game
 					}), /* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "선술집 키우기" })] }),
+					def.id === "market" && b.level > 0 && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(Market, {
+						state,
+						city,
+						game
+					}), /* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "시장 키우기" })] }),
 					b.level > 0 && CONTENT.units.some((u) => u.buildingId === def.id) && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(Train, {
 						state,
 						city,
@@ -22385,6 +22602,7 @@ function App({ game }) {
 	import_react.useSyncExternalStore(game.subscribe, game.version);
 	const [cityId, setCityId] = import_react.useState("");
 	const [menu, setMenu] = import_react.useState(false);
+	const [tavern, setTavern] = import_react.useState(false);
 	const [inside, setInside] = import_react.useState(false);
 	const [seen, setSeen] = import_react.useState(() => game.state?.reports[0]?.id);
 	const [scene, setScene] = import_react.useState(null);
@@ -22461,6 +22679,19 @@ function App({ game }) {
 						children: "다시 저장"
 					})]
 				}),
+				s.freeHire && city.tavern && !tavern && /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+					className: "alert",
+					role: "status",
+					children: [
+						"🍺 선술집에 영웅 ",
+						city.tavern.offers.length,
+						"명이 찾아왔습니다. 첫 영웅은 무료입니다. ",
+						/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							onClick: () => setTavern(true),
+							children: "영웅 고르기"
+						})
+					]
+				}),
 				game.notice && /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
 					className: "alert",
 					role: "status",
@@ -22486,6 +22717,15 @@ function App({ game }) {
 				state: s,
 				game,
 				busy: !!scene
+			}),
+			tavern && /* @__PURE__ */ import_jsx_runtime.jsx(Sheet, {
+				title: "선술집",
+				onClose: () => setTavern(false),
+				children: /* @__PURE__ */ import_jsx_runtime.jsx(Tavern, {
+					state: s,
+					city,
+					game
+				})
 			}),
 			menu && /* @__PURE__ */ import_jsx_runtime.jsx(Sheet, {
 				title: "메뉴",
