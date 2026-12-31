@@ -193,7 +193,7 @@ test('무작위로 고용하고 내보내고 싸워도 저장이 늘 정상이�
   const pick = <T>(list: T[]) => list[random(list.length)]!;
   for (let game = 0; game < 15; game++) {
     let { s } = withTavern(pick(C.races).id, 1 + random(5));
-    for (const x of [...Object.values(s.sites), ...Object.values(s.cities)]) x.troops = { clubman: 1 + random(8) };
+    for (const x of Object.values(s.cities)) x.troops = { clubman: 1 + random(8) };
     s.cities.home!.troops = { clubman: 300, slinger: 200 };
     for (let i = 0; i < 150; i++) {
       const cities = Object.values(s.cities).filter(c => c.ownerId === 'player'), c = pick(cities), heroes = Object.values(s.heroes), was = structuredClone(s);

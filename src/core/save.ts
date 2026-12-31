@@ -2,7 +2,7 @@
 import { STATS, type Content } from './content.ts';
 import { startHeroes } from './hero.ts';
 import { kindOf, optionMax } from './item.ts';
-import { ANNALS, baseTime, laneOf, newGame, onSite, ownerOf, position, SCHEMA, settle, startSlots, type GameState, type Annal } from './sim.ts';
+import { ANNALS, baseTime, laneOf, newGame, ownerOf, position, SCHEMA, settle, siteSeconds, startSlots, type GameState, type Annal } from './sim.ts';
 import { freshWorld, WHYS, type Why } from './realm.ts';
 
 export interface SaveFile { seq: number; savedAt: number; state: GameState }
@@ -26,8 +26,8 @@ export const MIGRATIONS: Migrations = {
   },
   // 4: 나라가 배운 연구, 영지의 타일에 놓인 건물, 월드맵의 자원지
   3: (s, content) => {
-    const { sites, factions } = newGame(content, s.scenarioId, 0), tasks = { ...s.tasks }, cities: any = {};
-    for (const x of Object.values(sites)) if (x.cityId !== null && s.cities[x.cityId].ownerId === null) Object.assign(x, { cityId: null, level: 0, workers: 0 });
+    const { sites: known, factions } = newGame(content, s.scenarioId, 0), tasks = { ...s.tasks }, cities: any = {};
+    const sites: any = Object.fromEntries(Object.keys(known).map(id => [id, { id, cityId: null, level: 0, workers: 0, troops: {} }]));
     for (const [id, c] of Object.entries<any>(s.cities)) {
       const { lumber = 0, quarry = 0, ...levels } = c.buildings;
       // 민가와 농장은 레벨이 12에서 20까지로 잘게 나뉘었다. 효과가 줄지 않게 올려서 맞춘다
@@ -39,12 +39,11 @@ export const MIGRATIONS: Migrations = {
       for (const b of fresh) city.buildings[b].level = 0;
       // 도시 안에 있던 제재소는 가까운 숲으로, 채석장은 가까운 채석장으로 옮긴다. 높이 올린 채석장의 값은 석재로 돌려준다
       const near = (kindId: string) => { const def = content.scenarios.find(x => x.id === s.scenarioId)!.sites.find(x => x.id === `${id}-${kindId}`); return def && c.ownerId !== null ? sites[def.id] : undefined; };
-      const forest = near('forest'), pit = near('quarry'), mine = c.ownerId === s.playerFactionId ? { troops: {} } : {};
-      if (forest) Object.assign(forest, { cityId: id, level: lumber, ...mine });
-      if (pit && !quarry && pit.cityId !== null) Object.assign(pit, { workers: 0, ...mine });
+      const forest = near('forest'), pit = near('quarry');
+      if (forest) Object.assign(forest, { cityId: id, level: lumber });
       if (pit && quarry) {
         const crew = Math.min(40, Math.floor(c.population / 2));
-        Object.assign(pit, { cityId: id, workers: crew, ...mine });
+        Object.assign(pit, { cityId: id, workers: crew });
         city.population -= crew;
         city.resources.stone = (city.resources.stone ?? 0) + 400 * quarry;
       }
@@ -131,6 +130,34 @@ export const MIGRATIONS: Migrations = {
       return [id, { ...c, resources, buildings }];
     })),
   }),
+  // 13: 제재소가 다시 도시 안에 서고, 숲과 광산에 레벨과 매장량이 생긴다. 숲에 지은 제재소는 높은 것부터 그 도시로 옮기고, 자리가 모자라면 값을 돌려준다. 차지한 곳은 그대로 내 것이고 인부는 돌아온다
+  12: (s, content) => {
+    const { sites } = newGame(content, s.scenarioId, 0), tasks = { ...s.tasks }, { plots } = content.buildings.find(b => b.id === 'lumber')!, { sites: defs } = content.scenarios.find(x => x.id === s.scenarioId)!;
+    const cities: any = Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => [id, { ...c, resources: { ...c.resources }, buildings: { ...c.buildings } }]));
+    const mills: Record<string, number> = {};
+    const mill = (id: string, level: number) => {
+      const plot = mills[id] ?? 0, at = plot ? `lumber-${plot + 1}` : 'lumber';
+      mills[id] = plot + 1;
+      cities[id].buildings[at] = { defId: 'lumber', level, plot };
+      return at;
+    };
+    for (const x of Object.values<any>(s.sites).sort((a, b) => b.level - a.level)) {
+      const site = sites[x.id], city = x.cityId === null ? undefined : cities[x.cityId], t: any = Object.values<any>(tasks).find(t => t.kind === 'build' && t.at === x.id);
+      if (!site || !city) continue;
+      Object.assign(site, { cityId: x.cityId, until: s.tick + siteSeconds(content.siteKinds.find(k => k.id === defs.find(d => d.id === x.id)!.kindId)!, site.level) });
+      city.population += x.workers;
+      if (!x.level && !t) continue;
+      if ((mills[x.cityId] ?? 0) < plots.length) {
+        const finer = (n: number) => Math.ceil(1 + (n - 1) / 0.6), level = t ? finer(x.level + 1) - 1 : finer(x.level), at = mill(x.cityId, level); // 12까지이던 레벨이 20까지로 잘게 나뉘었다. 올리던 것은 다 지었을 때와 같은 레벨이 되게 한다
+        if (t) tasks[t.id] = { ...t, at, level: level + 1 };
+        continue;
+      }
+      for (let i = 0; i < x.level; i++) city.resources.food = (city.resources.food ?? 0) + Number((80 * 1.8 ** i).toPrecision(2));
+      if (t) { for (const [r, n] of Object.entries<number>(t.paid)) city.resources[r] = (city.resources[r] ?? 0) + n; delete tasks[t.id]; }
+    }
+    for (const c of Object.values<any>(cities)) if (c.ownerId !== null && !mills[c.id]) mill(c.id, 1);
+    return { ...s, sites, tasks, cities };
+  },
 };
 
 /** 그때는 훈련소 없이도 훈련했다. 한 채를 세워 준다 */
@@ -226,7 +253,7 @@ export function checkState(s: any, content: Content): string[] {
   /** 저마다 정해진 자리에 하나씩만 선다. 레벨 0은 처음 짓는 중일 때만 있다 */
   const isPlaced = (c: any, id: string, b: any) => {
     const def = isObj(b) && content.buildings.find(d => d.id === b.defId);
-    if (!def || !isInt(b.level) || (b.level as number) > def.levels.length || onSite(content, def.id) || !/^[a-z][a-z0-9-]*$/.test(id)) return false;
+    if (!def || !isInt(b.level) || (b.level as number) > def.levels.length || !/^[a-z][a-z0-9-]*$/.test(id)) return false;
     if (/^b\d+$/.test(id) && Number(id.slice(1)) >= s.nextId) return false;
     if (!isInt(b.plot) || (b.plot as number) >= def.plots.length || Object.values<any>(c.buildings).filter(x => x?.defId === def.id && x.plot === b.plot).length > 1) return false;
     return b.level !== 0 || (isObj(s.tasks) && Object.values<any>(s.tasks).some(t => t?.kind === 'build' && t.cityId === c.id && t.at === id));
@@ -242,13 +269,12 @@ export function checkState(s: any, content: Content): string[] {
   }
   if (!isObj(s.sites)) return [...errors, '자원지가 없습니다'];
   const { sites } = s;
+  // shortcut: 매장량(reserve)을 줄이면 지금 저장이 거절된다. 줄이는 업데이트에는 left를 맞추는 옮기기를 함께 넣는다
   for (const def of scenario.sites) if (!Object.hasOwn(sites, def.id)) errors.push(`자원지 "${def.id}"가 없습니다`);
   for (const [id, x] of Object.entries<any>(sites)) {
-    const def = scenario.sites.find(d => d.id === id), kind = content.siteKinds.find(k => k.id === def?.kindId);
-    const free = isObj(x) && x.cityId === null;
-    if (!def || !kind || !isObj(x) || x.id !== id || !isInt(x.level) || !isInt(x.workers) || !amounts(x.troops, isUnit)
-      || !(free || (typeof x.cityId === 'string' && Object.hasOwn(cities, x.cityId) && (cities[x.cityId] as any).ownerId !== null))
-      || x.level > (kind.buildingId && !free ? maxLevel(kind.buildingId) : 0) || x.workers > (kind.buildingId || free ? 0 : def.maxWorkers)) errors.push(`자원지 "${id}"의 내용이 잘못됐습니다`);
+    const def = scenario.sites.find(d => d.id === id), here = isObj(x) && isInt(x.level) ? content.siteKinds.find(k => k.id === def?.kindId)?.levels[(x.level as number) - 1] : undefined;
+    if (!def || !here || x.id !== id || !isInt(x.left) || x.left > here.reserve || !(x.until === null || isInt(x.until)) || !(x.at === null || (isObj(x.at) && isInt(x.at.x) && isInt(x.at.y)))
+      || !(x.cityId === null || (x.until !== null && typeof x.cityId === 'string' && Object.hasOwn(cities, x.cityId) && (cities[x.cityId] as any).ownerId !== null))) errors.push(`자원지 "${id}"의 내용이 잘못됐습니다`);
   }
   if (!isInt(s.nextId) || !isObj(s.tasks)) return [...errors, '작업 목록이 잘못됐습니다'];
   if (errors.length) return errors;
@@ -258,8 +284,6 @@ export function checkState(s: any, content: Content): string[] {
   /** 작업이 가리키는 건물의 지금 레벨. 없는 건물이면 undefined */
   const levelAt = (t: any): number | undefined => {
     if (typeof t.at !== 'string') return undefined;
-    const site: any = Object.hasOwn(sites, t.at) ? sites[t.at] : null;
-    if (site) return site.cityId === t.cityId && content.siteKinds.find(k => k.id === scenario.sites.find(d => d.id === t.at)!.kindId)!.buildingId === t.buildingId ? site.level : undefined;
     const b = Object.hasOwn((cities[t.cityId] as any).buildings, t.at) ? (cities[t.cityId] as any).buildings[t.at] : null;
     return b?.defId === t.buildingId ? b.level : undefined;
   };

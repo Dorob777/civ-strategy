@@ -109,7 +109,7 @@ export function Smithy({ state, city, game }: { state: GameState; city: CityStat
   return (
     <>
       <p>금화 <b>{num(have.gold ?? 0)}</b> · 강화석 <b>{num(have.ore ?? 0)}</b></p>
-      <p><small>강화석은 채석장의 인부와 광산이 가끔 찾아냅니다. +{CONTENT.rules.enhanceSure}까지는 반드시 성공하고, 그 뒤로는 실패할 수 있습니다. 실패하면 금화와 강화석만 사라집니다.</small></p>
+      <p><small>강화석은 월드맵에서 차지한 광산과 도시의 광산에서 가끔 나옵니다. +{CONTENT.rules.enhanceSure}까지는 반드시 성공하고, 그 뒤로는 실패할 수 있습니다. 실패하면 금화와 강화석만 사라집니다.</small></p>
       {x && (
         <div className="anvil">
           <ul className="items"><ItemCard key={`${x.id}${result?.n}`} item={x} note={owner(x)} /></ul>

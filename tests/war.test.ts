@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { nextRandom } from '../src/core/battle.ts';
 import { checkContent, type Content } from '../src/core/content.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { CONTENT, put, raise, toV3 } from './help.ts';
+import { CONTENT, put, raise, toV3, moved } from './help.ts';
 import { cityStats, cityTasks, execute, headcount, newGame, runClosed, tick, troopCap, winChance, type Command, type GameState } from '../src/core/sim.ts';
 
 // 실제 균형이 바뀌어도 깨지지 않게 수치를 정해 둔다
@@ -133,8 +133,6 @@ test('재정형 영웅의 생산 효과는 도시에 있을 때만 있다', () =
 test('점령당한 성의 작업은 취소되고 비용은 자원과 같은 비율로 넘어간다', () => {
   const s = fresh(), c = s.cities.far!;
   c.troops = {};
-  s.sites['far-quarry']!.workers = 0;
-  s.sites['far-forest']!.level = 0;
   const wood = c.resources.wood!;
   assert(raise(s, C, 'far', 'warehouse', 'rival').ok);
   assert(go(s, { type: 'train', cityId: 'far', unitId: 'slinger', count: 40 }, 'rival').ok);
@@ -170,8 +168,6 @@ test('2단계의 저장이 진행을 지키며 열리고 병력과 영웅을 얻
   const now = fresh();
   now.cities.home!.name = '새벽성';
   put(C, now.cities.home!, { farm: 5 });
-  now.sites['home-forest']!.level = 2;
-  now.sites['far-quarry']!.workers = 0;
   raise(now, C, 'home', 'house');
   const old = toV3(now);
   old.schemaVersion = 2;
@@ -179,7 +175,7 @@ test('2단계의 저장이 진행을 지키며 열리고 병력과 영웅을 얻
   for (const c of Object.values<any>(old.cities)) delete c.troops;
   const r = decode(JSON.stringify({ seq: 1, savedAt: 1, state: old }), C);
   assert(r.ok, JSON.stringify(r));
-  assert.deepEqual(r.file.state, now);
+  assert.deepEqual(r.file.state, moved(now));
 });
 
 test('영웅, 부대, 병력이 어긋난 저장을 거절한다', () => {

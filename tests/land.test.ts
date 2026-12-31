@@ -4,7 +4,8 @@ import { createGame } from '../src/app/game.ts';
 import { nextRandom, resolveBattle } from '../src/core/battle.ts';
 import { checkContent, type Content } from '../src/core/content.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { buildBlock, cityStats, cityTasks, execute, headcount, marchTime, newGame, tick, troopCap, upgradeBlock, winChance, type Command, type GameState } from '../src/core/sim.ts';
+import { buildBlock, cityStats, cityTasks, execute, headcount, marchTime, newGame, preyAt, runClosed, siteGone, siteKind, siteLeft, siteSeconds, tick, troopCap, upgradeBlock, winChance, type Command, type GameState } from '../src/core/sim.ts';
+import { CONTENT as REAL } from '../src/content/index.ts';
 import { CONTENT, put, toV3 } from './help.ts';
 
 // 실제 균형이 바뀌어도 깨지지 않게 종족의 효과를 없앤 자료를 쓴다
@@ -22,9 +23,10 @@ const run = (s: GameState, n: number, c = C) => { while (n--) tick(s, c); };
 const build = (s: GameState, buildingId: string, plot = 0) => go(s, { type: 'build', cityId: 'home', buildingId, plot });
 const reload = (s: GameState, c = C) => decode(encode({ seq: 1, savedAt: 1, state: s }), c);
 const take = (s: GameState, toId: string, c = C) => {
-  s.sites[toId]!.troops = {};
   const heroId = Object.keys(s.heroes)[0]!;
-  assert(go(s, { type: 'march', fromCityId: 'home', toId, heroId, troops: { slinger: 1 } }, c).ok);
+  s.heroes[heroId]!.level = 30;
+  s.cities.home!.troops = { clubman: 170, slinger: 170 };
+  assert(go(s, { type: 'march', fromCityId: 'home', toId, heroId, troops: { clubman: 150, slinger: 150 } }, c).ok);
   run(s, 400, c);
   assert(go(s, { type: 'recall', heroId }, c).ok, '이기면 그 자리에 머문다');
   run(s, 400, c);
@@ -36,7 +38,6 @@ test('건물은 정해진 자리에만 서고, 하나뿐인 건물은 한 채만
   assert.deepEqual(c.buildings.town, { defId: 'town', level: 1, plot: 0 });
   const before = structuredClone(s);
   for (const plot of [1, -1, 0.5, NaN]) assert(!build(s, 'warehouse', plot).ok, `${plot}`);
-  assert(!build(s, 'lumber').ok, '제재소는 도시 안에 지을 수 없다');
   assert(!build(s, 'town').ok && !build(s, 'nope').ok && !build(s, 'house').ok, '이미 찬 자리');
   assert.deepEqual(s, before);
   assert(build(s, 'warehouse').ok);
@@ -53,7 +54,7 @@ test('민가 자리는 중앙성의 레벨에 따라 하나씩 열리고, 다 �
   assert.equal(buildBlock(s, C, c, 'house'), '중앙성 레벨 3에 자리가 하나 더 열립니다');
   delete c.buildings.b99;
   c.buildings.town!.level = 12;
-  for (let plot = last; plot > 1; plot--) { assert(build(s, 'house', plot).ok, '순서와 상관없이 고른다'); run(s, 100); }
+  for (let plot = last; plot > 1; plot--) { assert(build(s, 'house', plot).ok, '순서와 상관없이 고른다'); run(s, 200); }
   assert.equal(buildBlock(s, C, c, 'house'), '지을 자리를 모두 썼습니다');
   assert.deepEqual(checkState(s, C), []);
 });
@@ -63,7 +64,7 @@ test('민가와 농장은 여러 채를 따로 레벨 20까지 올리고 효과�
   c.buildings.town!.level = 2;
   assert(build(s, 'farm', 1).ok && build(s, 'farm', 2).ok);
   assert.equal(food(), one, '다 지어야 나온다');
-  run(s, 100);
+  run(s, 200);
   assert.equal(Object.values(c.buildings).filter(b => b.defId === 'farm' && b.level === 1).length, 3);
   assert(Math.abs(food() - one * 3) <= 2);
   put(C, c, { town: 12 });
@@ -71,7 +72,7 @@ test('민가와 농장은 여러 채를 따로 레벨 20까지 올리고 효과�
   assert(go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok);
   c.buildings.house!.level = 20;
   assert.equal(upgradeBlock(s, C, c, 'house'), '최고 레벨입니다');
-  assert.equal(C.buildings.filter(b => b.plots.length > 1).map(b => `${b.id}${b.levels.length}`).join(), 'house20,farm20');
+  assert.equal(C.buildings.filter(b => b.plots.length > 1).map(b => `${b.id}${b.levels.length}`).join(), 'house20,farm20,lumber20');
 });
 
 test('처음 짓다가 취소하면 자리가 비고, 올리다가 취소하면 건물은 남는다', () => {
@@ -101,65 +102,65 @@ test('타일이 있던 버전 11의 저장은 건물이 저마다의 자리로 �
   assert(!('land' in home));
 });
 
-test('제재소는 차지한 숲에만 짓고, 채석장은 차지한 뒤 넣은 인부만큼 석재가 나온다', () => {
-  const s = fresh(), c = s.cities.home!, rate = (r: string) => cityStats(s, C, c)[`produce:${r}`] ?? 0;
-  assert.equal(rate('wood') + rate('stone'), 0);
-  assert(go(s, { type: 'upgrade', cityId: 'home', at: 'home-forest' }).ok);
-  assert(!go(s, { type: 'upgrade', cityId: 'home', at: 'middle-forest' }).ok, '내 숲이 아니다');
-  run(s, 60);
-  assert(rate('wood') > 0);
-  const staff = (count: number, siteId = 'home-quarry') => go(s, { type: 'workers', cityId: 'home', siteId, count }).ok;
-  assert(!staff(5), '아직 차지하지 않았다');
+test('제재소는 도시에 다섯 채까지 레벨 20까지 짓고, 같은 레벨의 숲이 더 많이 낸다', () => {
+  const s = fresh(REAL), c = s.cities.home!, def = REAL.buildings.find(b => b.id === 'lumber')!;
+  assert.deepEqual(Object.values(c.buildings).map(b => [b.defId, b.level]), [['town', 1], ['house', 1], ['farm', 1], ['lumber', 1]], '처음에는 성과 민가, 농장, 제재소 한 채씩이다');
+  assert.deepEqual([def.plots.length, def.levels.length], [5, 20]);
+  c.buildings.town!.level = 12;
+  for (let plot = 1; plot < 5; plot++) { assert(build(s, 'lumber', plot).ok); run(s, 200); }
+  assert(!build(s, 'lumber', 4).ok);
+  const wood = (n: number) => def.levels[n - 1]!.effects.find(e => e.stat === 'produce:wood')!.value;
+  REAL.siteKinds.find(k => k.id === 'forest')!.levels.forEach((x, i) => assert(x.perMinute * 60 > wood(i + 1), `Lv.${i + 1}`));
+  assert.deepEqual(checkState(s, REAL), []);
+});
+
+test('숲과 광산은 지키는 몬스터를 이겨야 차지하고, 레벨이 높을수록 매장량과 생산량이 많고 지키는 힘이 세다', () => {
+  for (const k of REAL.siteKinds) for (let i = 1; i < k.levels.length; i++) assert(k.levels[i]!.perMinute > k.levels[i - 1]!.perMinute && k.levels[i]!.reserve > k.levels[i - 1]!.reserve);
+  const real = newGame(REAL, 'first', 1), at = (level: number) => { real.sites['home-quarry']!.level = level; const m = preyAt(real, REAL, 'home-quarry')!; assert.equal(m.level, level, '같은 레벨의 몬스터가 지킨다'); assert.equal(m.boss, 0); return m.attack * m.hp * m.count ** 2; };
+  for (let n = 2; n <= 20; n++) assert(at(n) > at(n - 1));
+  const s = fresh(), c = s.cities.home!, rate = () => cityStats(s, C, c)['produce:stone'] ?? 0;
+  c.troops = { clubman: 2 };
+  assert(go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: 'human-attack', troops: { clubman: 1 } }).ok);
+  run(s, 400);
+  assert(!s.reports[0]!.won && s.sites['home-quarry']!.cityId === null && s.heroes['human-attack']!.cityId === 'home', '지면 영웅만 돌아온다');
+  assert.equal(rate(), 0);
   take(s, 'home-quarry');
-  const people = c.population, before = structuredClone(s);
-  for (const n of [-1, 0.5, NaN, 51]) assert(!staff(n));
-  assert(!staff(1, 'home-forest'));
-  assert.deepEqual(s, before);
-  assert(staff(50));
-  assert.deepEqual([c.population, rate('stone')], [people - 50, Math.floor(50 * C.siteKinds[1]!.perWorker! * 1.1)]); // 재정형 영웅 10%
-  run(s, 3600);
-  assert(c.population + 50 <= cityStats(s, C, c).popCap!, '인부도 인구 한도에 든다');
-  assert(staff(0));
-  assert.equal(rate('stone'), 0);
+  const r = s.reports[0]!;
+  assert.deepEqual([r.won, r.placeId, Object.keys(r.enemy)], [true, 'home-quarry', [preyAt(s, C, 'home-quarry')!.id]]);
+  assert(r.xp > 0 && r.loot.gold! > 0, '몬스터를 잡은 것과 똑같이 얻는다');
+  assert(rate() >= C.siteKinds[1]!.levels[0]!.perMinute * 60);
   assert(!go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: 'human-attack', troops: { slinger: 1 } }).ok, '이미 내 것');
   assert(reload(s).ok);
 });
 
-test('적의 자원지를 빼앗으면 제재소는 다시 지어야 하고, 인부는 적의 도시로 돌아간다', () => {
-  const s = fresh(), far = s.cities.far!, people = far.population;
-  assert(go(s, { type: 'upgrade', cityId: 'far', at: 'far-forest' }, C, 'rival').ok || upgradeBlock(s, C, far, 'far-forest'));
-  put(C, far, { town: 3 });
-  Object.assign(far.resources, { food: RICH, stone: RICH });
-  assert(cityTasks(s, 'far', 'build').length || go(s, { type: 'upgrade', cityId: 'far', at: 'far-forest' }, C, 'rival').ok);
-  for (const t of Object.values(s.tasks)) t.finishAt = 1e6;
-  take(s, 'far-forest');
-  assert.deepEqual(s.sites['far-forest'], { id: 'far-forest', cityId: 'home', level: 0, workers: 0, troops: {} });
-  assert.deepEqual(s.tasks, {});
-  assert(go(s, { type: 'upgrade', cityId: 'home', at: 'far-forest' }).ok);
-  assert.deepEqual([s.reports[0]!.placeId, s.reports[0]!.won, s.reports[0]!.loot], ['far-forest', true, {}]);
-  take(s, 'far-quarry');
-  assert.equal(s.sites['far-quarry']!.cityId, 'home');
-  assert(far.population >= people + 40);
-  assert(reload(s).ok);
+test('다 캔 숲은 사라졌다가 때가 되면 다른 자리에 다른 레벨로 다시 생긴다. 꺼 두어도 같다', () => {
+  const s = newGame(REAL, 'first', 3), x = s.sites['home-forest']!, kind = siteKind(s, REAL, x.id), was = { x: 62, y: 91 };
+  Object.assign(x, { cityId: 'home', until: siteSeconds(kind, x.level) });
+  const all = x.left, need = x.until!;
+  assert.equal(siteLeft(s, REAL, x), all);
+  const slow = structuredClone(s);
+  runClosed(s, REAL, need - 1);
+  assert(siteLeft(s, REAL, x) <= kind.levels[0]!.perMinute && x.cityId === 'home');
+  runClosed(s, REAL, 2);
+  assert(siteGone(x) && siteLeft(s, REAL, x) === 0);
+  assert(!go(s, { type: 'march', fromCityId: 'home', toId: 'home-forest', heroId: 'human-attack', troops: { clubman: 5 } }, REAL).ok, '사라진 곳으로는 갈 수 없다');
+  assert(reload(s, REAL).ok);
+  runClosed(s, REAL, REAL.rules.siteBack);
+  assert(!siteGone(x) && x.cityId === null && x.at && (x.at.x !== was.x || x.at.y !== was.y));
+  assert.equal(x.left, kind.levels[x.level - 1]!.reserve);
+  assert(reload(s, REAL).ok);
+  run(slow, need + 1 + REAL.rules.siteBack, REAL);
+  assert.deepEqual(slow, s);
 });
 
-test('자원지에서 지면 주인이 그대로이고 영웅만 돌아온다', () => {
-  const s = fresh();
-  s.sites['home-quarry']!.troops = { clubman: 500 };
-  assert(go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: 'human-attack', troops: { clubman: 5 } }).ok);
-  run(s, 200);
-  assert.equal(s.sites['home-quarry']!.cityId, null);
-  assert(!s.reports[0]!.won && s.heroes['human-attack']!.cityId === 'home');
-  assert.deepEqual(s.reports[0]!.left, {});
-});
-
-test('성을 빼앗으면 딸린 자원지는 주인 없는 땅이 된다', () => {
-  const s = fresh();
+test('성을 빼앗으면 딸린 숲과 광산은 남은 매장량을 지닌 채 주인 없는 땅이 된다', () => {
+  const s = fresh(), x = s.sites['far-forest']!, all = x.left;
+  Object.assign(x, { cityId: 'far', until: siteSeconds(siteKind(s, C, x.id), x.level) });
   s.cities.far!.troops = {};
   assert(go(s, { type: 'march', fromCityId: 'home', toId: 'far', heroId: 'human-attack', troops: { slinger: 1 } }).ok);
   run(s, 400);
   assert.equal(s.cities.far!.ownerId, 'player');
-  for (const id of ['far-forest', 'far-quarry']) assert.deepEqual(s.sites[id], { id, cityId: null, level: 0, workers: 0, troops: {} });
+  assert(x.cityId === null && x.until === null && x.left < all && x.left > all * 0.9);
   assert(reload(s).ok);
 });
 
@@ -181,14 +182,13 @@ test('종족마다 특색이 다르고, 고른 종족의 영웅과 효과로 시
   assert.equal(troopCap(as('demon'), CONTENT, as('demon').heroes['demon-attack']!), 60);
   const farm = (r: string) => cityStats(as(r), CONTENT, as(r).cities.home!)['produce:food']!;
   assert(farm('beast') > farm('orc') && farm('orc') > farm('demon'));
-  // 천족의 성은 치기 어렵지만, 성벽이 없는 자원지에서는 차이가 없다
+  // 천족의 성은 치기 어렵다
   const chance = (rival: string, toId: string) => {
     const s = fresh(CONTENT), n = toId === 'far' ? 15 : 3;
     s.factions.rival!.raceId = rival;
     return Array.from({ length: 80 }, (_, i) => i).find(i => winChance(s, CONTENT, { type: 'march', heroId: 'human-attack', fromCityId: 'home', toId, troops: { clubman: n + i, slinger: n + i } }) > 0.5)!;
   };
   assert(chance('angel', 'far') > chance('beast', 'far'));
-  assert(chance('angel', 'far-forest') <= chance('beast', 'far-forest'));
 });
 
 test('언데드는 전사자 일부가 돌아오고, 승패는 바뀌지 않는다', () => {
@@ -196,7 +196,7 @@ test('언데드는 전사자 일부가 돌아오고, 승패는 바뀌지 않는�
     const c = structuredClone(C);
     c.races.find(r => r.id === 'undead')!.effects = [{ stat: 'revive', value: 25 }];
     const s = fresh(c, race);
-    s.sites['home-quarry']!.troops = { clubman: 20, slinger: 16 };
+    s.sites['home-quarry']!.level = 2;
     s.cities.home!.troops = { clubman: 42 };
     assert(go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: `${race}-attack`, troops: { clubman: 40 } }, c).ok);
     run(s, 200, c);
@@ -234,36 +234,49 @@ test('공개했던 버전의 저장에서 건물, 제재소, 채석장, 짓던 �
   const r = decode(JSON.stringify({ seq: 1, savedAt: 1, state: old }), C);
   assert(r.ok, JSON.stringify(r));
   const s = r.file.state, home = s.cities.home!;
-  assert.deepEqual(Object.fromEntries(Object.values(home.buildings).map(b => [b.defId, b.level])), { town: 4, house: 6, farm: 5, warehouse: 2, market: 0, barracks: 1 });
-  assert.deepEqual([s.sites['home-forest']!.level, s.sites['home-quarry']!.cityId, s.sites['home-quarry']!.workers], [3, 'home', 40]);
-  assert.equal(home.population, 60);
-  assert(cityStats(s, C, home).popCap! >= 220 && cityStats(s, C, home)['produce:food']! >= 1100, '예전 레벨의 효과보다 줄지 않는다');
-  assert.deepEqual(home.resources, { food: 10, wood: 120, stone: 30 + 1200, gold: 40 });
+  assert.deepEqual(Object.fromEntries(Object.values(home.buildings).map(b => [b.defId, b.level])), { town: 4, house: 6, farm: 5, lumber: 5, warehouse: 2, market: 0, barracks: 1 });
+  assert.equal(s.sites['home-quarry']!.cityId, 'home');
+  assert.equal(home.population, 100, '캐던 인부가 돌아온다');
   assert(!s.tasks.t1 && s.tasks.t2!.finishAt !== null && s.tasks.t3!.finishAt !== null, '함께 진행한다');
-  assert(headcount(s.sites['far-forest']!.troops) > 0, '적의 수비군은 그대로다');
-  run(s, 1000);
-  assert.deepEqual([home.buildings.market!.level, s.sites['home-forest']!.level], [1, 4]);
+  run(s, 3000);
+  assert.deepEqual([home.buildings.market!.level, home.buildings.lumber!.level], [1, 6]);
   assert.deepEqual(checkState(s, C), []);
 });
 
-test('공개했던 버전에서 적의 성을 빼앗은 저장에 인부나 수비군이 새로 생기지 않는다', () => {
-  const old = toV3(newGame(C, 'first', 1));
-  Object.assign(old.cities.far, { ownerId: 'player', population: 0 });
-  const r = decode(JSON.stringify({ seq: 1, savedAt: 1, state: old }), C);
+test('버전 12의 저장에서 숲마다 있던 제재소가 도시로 들어오고, 차지한 곳과 인부는 그대로 내 것이다', () => {
+  const s = newGame(REAL, 'first', 1), old: any = structuredClone(s), c = old.cities.home, wood = c.resources.wood, people = c.population;
+  delete c.buildings.lumber;
+  c.buildings.town.level = 6;
+  for (const x of Object.values<any>(old.sites)) old.sites[x.id] = { id: x.id, cityId: null, level: 0, workers: 0, troops: { clubman: 9 } };
+  Object.assign(old.sites['home-forest'], { cityId: 'home', level: 5, troops: {} });
+  Object.assign(old.sites['middle-forest'], { cityId: 'home', level: 0, troops: {} });
+  Object.assign(old.sites['far-forest'], { cityId: 'home', level: 2, troops: {} });
+  Object.assign(old.sites['home-quarry'], { cityId: 'home', workers: 30, troops: {} });
+  old.tasks = { t1: { id: 't1', cityId: 'home', kind: 'build', buildingId: 'lumber', at: 'far-forest', level: 3, paid: { food: 5 }, startedAt: 0, finishAt: 50 } };
+  old.nextId = 20;
+  const r = decode(JSON.stringify({ seq: 1, savedAt: 1, state: { ...old, schemaVersion: 12, contentVersion: '11' } }), REAL);
   assert(r.ok, JSON.stringify(r));
-  for (const id of ['far-forest', 'far-quarry']) assert.deepEqual([r.file.state.sites[id]!.cityId, r.file.state.sites[id]!.workers, r.file.state.sites[id]!.troops], ['far', 0, {}]);
+  const now = r.file.state, home = now.cities.home!, mills = Object.values(home.buildings).filter(b => b.defId === 'lumber');
+  assert.deepEqual(mills.map(b => b.level).sort(), [4, 8], '12까지이던 레벨이 20까지로 나뉘었다');
+  assert.equal(home.population, people + 30);
+  assert(home.resources.wood! >= wood);
+  for (const id of ['home-forest', 'middle-forest', 'far-forest', 'home-quarry']) assert(now.sites[id]!.cityId === 'home' && now.sites[id]!.until! > 0, id);
+  run(now, 60, REAL);
+  assert.deepEqual(mills.map(b => b.level).sort(), [5, 8], '올리던 제재소가 이어서 완성된다');
+  assert.deepEqual(checkState(now, REAL), []);
 });
 
-test('자원과 병력을 모두 잃어도 어느 종족이든 다시 채석장까지 차지할 수 있다', () => {
-  for (const r of CONTENT.races) {
-    const s = newGame(CONTENT, 'first', 1, r.id), c = s.cities.home!;
+test('자원과 병력을 모두 잃어도 어느 종족이든 다시 광산까지 차지할 수 있다', () => {
+  for (const r of REAL.races) {
+    const s = newGame(REAL, 'first', 1, r.id), c = s.cities.home!;
     c.troops = {};
+    s.sites['home-quarry']!.level = 1;
     for (const id of Object.keys(c.resources)) c.resources[id] = 0;
-    for (let i = 0; i < 12 * 60 && s.sites['home-quarry']!.cityId === null; i++) {
-      go(s, { type: 'upgrade', cityId: 'home', at: 'home-forest' }, CONTENT);
-      go(s, { type: 'train', cityId: 'home', unitId: 'clubman', count: 5 }, CONTENT);
-      if ((c.troops.clubman ?? 0) >= 40) go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: `${r.id}-attack`, troops: { clubman: 40 } }, CONTENT);
-      run(s, 60, CONTENT);
+    for (let i = 0; i < 24 * 60 && s.sites['home-quarry']!.cityId === null; i++) {
+      go(s, { type: 'build', cityId: 'home', buildingId: 'barracks', plot: 0 }, REAL);
+      go(s, { type: 'train', cityId: 'home', unitId: 'clubman', count: 5 }, REAL);
+      if ((c.troops.clubman ?? 0) >= 40) go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: `${r.id}-attack`, troops: { clubman: 40 } }, REAL);
+      runClosed(s, REAL, 60);
     }
     assert.equal(s.sites['home-quarry']!.cityId, 'home', r.id);
   }
@@ -273,11 +286,11 @@ test('건물의 자리와 자원지가 어긋난 저장을 거절한다', () => 
   for (const breakIt of [
     (s: any) => { s.cities.home.buildings.farm.plot = 8; }, (s: any) => { delete s.cities.home.buildings.farm.plot; }, (s: any) => { s.cities.home.buildings.farm.level = 0; }, (s: any) => { s.cities.home.buildings.farm = null; },
     (s: any) => { s.cities.home.buildings.b9 = { defId: 'farm', level: 1, plot: 0 }; }, (s: any) => { s.cities.home.buildings.b9 = { defId: 'town', level: 1, plot: 0 }; }, (s: any) => { s.cities.home.buildings.b99 = { defId: 'house', level: 1, plot: 1 }; },
-    (s: any) => { s.cities.home.buildings.x1 = { defId: 'lumber', level: 1, plot: 0 }; }, (s: any) => { delete s.sites; }, (s: any) => { s.sites.ghost = { ...s.sites['home-forest'], id: 'ghost' }; }, (s: any) => { s.sites['home-forest'].cityId = 'middle'; },
-    (s: any) => { s.sites['home-forest'].workers = 3; }, (s: any) => { s.sites['home-quarry'].workers = 3; }, (s: any) => { s.sites['far-quarry'].workers = 9999; }, (s: any) => { s.sites['home-forest'].level = 99; }, (s: any) => { s.tasks.t1.at = 'home-quarry'; }, (s: any) => { s.tasks.t1.at = 'farm'; }, (s: any) => { s.factions.player.raceId = 'x'; },
+    (s: any) => { s.cities.home.buildings.b98 = { defId: 'lumber', level: 1, plot: 5 }; }, (s: any) => { delete s.sites; }, (s: any) => { s.sites.ghost = { ...s.sites['home-forest'], id: 'ghost' }; }, (s: any) => { s.sites['home-forest'].cityId = 'middle'; }, (s: any) => { s.sites['home-forest'].cityId = 'home'; },
+    (s: any) => { s.sites['home-forest'].left = -1; }, (s: any) => { s.sites['home-quarry'].left = 1e12; }, (s: any) => { s.sites['home-forest'].until = -5; }, (s: any) => { s.sites['home-forest'].level = 0; }, (s: any) => { s.sites['home-forest'].at = { x: 'a', y: 1 }; }, (s: any) => { s.sites['home-forest'].level = 99; }, (s: any) => { s.tasks.t1.at = 'home-quarry'; }, (s: any) => { s.tasks.t1.at = 'farm'; }, (s: any) => { s.factions.player.raceId = 'x'; },
   ]) {
     const s = fresh();
-    assert(go(s, { type: 'upgrade', cityId: 'home', at: 'home-forest' }).ok);
+    assert(go(s, { type: 'upgrade', cityId: 'home', at: 'lumber' }).ok);
     s.nextId = 20;
     assert(reload(s).ok);
     breakIt(s);
@@ -301,13 +314,12 @@ test('무작위로 짓고 올리고 빼앗아도 저장이 규칙에 맞고, 막
   const pick = <T>(list: T[]) => list[random(list.length)]!;
   for (let game = 0; game < 25; game++) {
     let s = fresh(CONTENT, pick(CONTENT.races).id);
-    for (const x of Object.values(s.sites)) if (random(2)) x.troops = {};
+    s.cities.home!.troops = { clubman: 200, slinger: 200 };
     for (let i = 0; i < 120; i++) {
       const c = s.cities.home!, was = structuredClone(s), site = pick(Object.keys(s.sites)), plot = random(9), hero = pick(Object.keys(s.heroes)), b = pick(CONTENT.buildings).id;
       const cmd = pick<Command>([
         { type: 'build', cityId: 'home', buildingId: b, plot }, { type: 'upgrade', cityId: 'home', at: pick([site, ...Object.keys(c.buildings)]) },
-        { type: 'workers', cityId: 'home', siteId: site, count: random(60) },
-        { type: 'march', fromCityId: 'home', toId: pick([site, 'middle']), heroId: hero, troops: { clubman: random(12), slinger: random(8) } }, { type: 'cancelTask', taskId: pick([...Object.keys(s.tasks), 'none']) },
+        { type: 'march', fromCityId: 'home', toId: pick([site, 'middle']), heroId: hero, troops: { clubman: random(30), slinger: random(30) } }, { type: 'recall', heroId: hero }, { type: 'cancelTask', taskId: pick([...Object.keys(s.tasks), 'none']) },
         { type: 'train', cityId: 'home', unitId: 'clubman', count: 1 + random(10) },
       ]);
       const block = cmd.type === 'build' ? buildBlock(s, CONTENT, c, b) : cmd.type === 'upgrade' ? upgradeBlock(s, CONTENT, c, cmd.at) : null;
@@ -327,8 +339,8 @@ test('무작위로 짓고 올리고 빼앗아도 저장이 규칙에 맞고, 막
 test('검사기가 잘못된 종족, 자원지, 마을의 자리를 잡는다', () => {
   for (const breakIt of [
     (c: Content) => { c.races[0]!.effects = [{ stat: 'luck', value: 1 }]; }, (c: Content) => { c.races[0]!.effects = [{ stat: 'attack', value: -80 }]; }, (c: Content) => { c.races[1]!.id = 'human'; }, (c: Content) => { c.races[2]!.icon = ''; c.races[2]!.classes = []; }, (c: Content) => { c.scenarios[0]!.factions[0]!.raceId = 'x'; },
-    (c: Content) => { c.scenarios[0]!.sites[0]!.kindId = 'x'; }, (c: Content) => { c.scenarios[0]!.sites[0]!.cityId = 'middle'; }, (c: Content) => { c.scenarios[0]!.sites[1]!.workers = 5; }, (c: Content) => { c.scenarios[0]!.sites[1]!.troops = { ghost: 1 }; }, (c: Content) => { c.scenarios[0]!.sites[1]!.id = 'home'; },
-    (c: Content) => { Object.assign(c.scenarios[0]!.sites[0]!, { x: 20, y: 82 }); }, (c: Content) => { c.siteKinds[0]!.resourceId = 'x'; }, (c: Content) => { delete c.siteKinds[1]!.perWorker; }, (c: Content) => { c.buildings[0]!.size = 19; }, (c: Content) => { c.buildings[1]!.plots[0]!.x = 27; }, (c: Content) => { c.buildings[1]!.plots[0] = { ...c.buildings[1]!.plots[1]! }; }, (c: Content) => { c.buildings[1]!.plots[0]!.town = 0; }, (c: Content) => { c.buildings[0]!.plots = []; }, (c: Content) => { c.rules.village = 0; },
+    (c: Content) => { c.scenarios[0]!.sites[0]!.kindId = 'x'; }, (c: Content) => { c.scenarios[0]!.sites[0]!.level = 0; }, (c: Content) => { c.scenarios[0]!.sites[1]!.level = 99; }, (c: Content) => { c.scenarios[0]!.monsters = []; }, (c: Content) => { c.rules.siteCells = 0; }, (c: Content) => { c.scenarios[0]!.sites[1]!.id = 'home'; },
+    (c: Content) => { Object.assign(c.scenarios[0]!.sites[0]!, { x: 20, y: 82 }); }, (c: Content) => { c.siteKinds[0]!.resourceId = 'x'; }, (c: Content) => { c.siteKinds[1]!.levels[0]!.perMinute = 0; }, (c: Content) => { c.siteKinds[1]!.levels[2]!.reserve = -1; }, (c: Content) => { c.buildings[0]!.size = 19; }, (c: Content) => { c.buildings[1]!.plots[0]!.x = 27; }, (c: Content) => { c.buildings[1]!.plots[0] = { ...c.buildings[1]!.plots[1]! }; }, (c: Content) => { c.buildings[1]!.plots[0]!.town = 0; }, (c: Content) => { c.buildings[0]!.plots = []; }, (c: Content) => { c.rules.village = 0; },
   ]) {
     const c = structuredClone(CONTENT);
     breakIt(c);

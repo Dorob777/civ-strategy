@@ -4,7 +4,7 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { VILLAGE } from '../content/village.ts';
 import type { BuildingDef, Plot } from '../core/content.ts';
-import { buildBlock, cityTasks, levelOf, meets, openPlots, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
+import { buildBlock, cityAge, cityTasks, levelOf, meets, openPlots, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
 import { Tavern } from './Heroes.tsx';
 import { Shop, Smithy } from './Items.tsx';
 import { Scenery } from './Scenery.tsx';
@@ -19,7 +19,7 @@ const mirrored = (id: string) => [...id].reduce((n, c) => n + c.charCodeAt(0), 0
 export function Village({ state, city, game, focus }: { state: GameState; city: CityState; game: Game; focus: string | null }) {
   const [open, setOpen] = useState<{ at: string } | { defId: string; plot: number } | null>(null);
   const [zoom, setZoom] = useState(0.8);
-  const box = useRef<HTMLDivElement>(null), race = state.factions[city.ownerId!]!.raceId, tasks = cityTasks(state, city.id, 'build');
+  const box = useRef<HTMLDivElement>(null), race = state.factions[city.ownerId!]!.raceId, age = cityAge(state, CONTENT, city).id, tasks = cityTasks(state, city.id, 'build');
   // 마을 둘레로 보일 풍경까지의 크기. 좌표의 원점은 마을 한가운데이고, 작게 봐도 화면을 채운다
   const [view, setView] = useState({ w: 0, h: 0 });
   const width = Math.ceil(Math.max(VILLAGE * W + 420, view.w / zoom)), height = Math.ceil(Math.max(VILLAGE * H + 640, view.h / zoom));
@@ -42,7 +42,7 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
   const press = (label: string, act: () => void) => ({ role: 'button', tabIndex: 0, 'aria-label': label, onClick: act, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } } });
   const picture = (id: string, s: number, x: number, y: number, className = '') => {
     const w = W * s * 0.95, h = w * 1.2;
-    return <image className={`art ${className}`} href={art(id, race)} x={left(x, y) - w / 2} y={top(x, y) + H * s - h - 2} width={w} height={h} preserveAspectRatio="xMidYMax meet" />;
+    return <image className={`art ${className}`} href={art(id, race, age)} x={left(x, y) - w / 2} y={top(x, y) + H * s - h - 2} width={w} height={h} preserveAspectRatio="xMidYMax meet" />;
   };
 
   const spots = CONTENT.buildings.flatMap(def => {
@@ -119,7 +119,7 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
   );
 }
 
-/** 건물 하나의 효과와 다음 레벨. 월드맵의 제재소에도 쓴다. cmd: 짓거나 올리는 명령 */
+/** 건물 하나의 효과와 다음 레벨. cmd: 짓거나 올리는 명령 */
 export function Building({ def, level, block, state, city, game, cmd, onDone }: { def: BuildingDef; level: number; block: string | null; state: GameState; city: CityState; game: Game; cmd: Command; onDone?: () => void }) {
   const [error, setError] = useState('');
   const now = def.levels[level - 1], next = def.levels[level];

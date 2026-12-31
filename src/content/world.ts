@@ -62,7 +62,7 @@ function land({ id, seed, width, height, realms, wilds, bosses, sites, races, na
     ],
     sites: near(cells.splice(0, sites)).map((c, i): SiteDef => {
       const n = level(c, 18), forest = i % 2 === 0;
-      return { id: `${id}-s${i + 1}`, name: `${called[realms + i]!} ${forest ? '숲' : '채석장'}`, kindId: forest ? 'forest' : 'quarry', x: c.x, y: c.y, cityId: null, level: 0, workers: 0, maxWorkers: forest ? 0 : 100 + n * 20, troops: { clubman: 8 + n * 6, slinger: 4 + n * 4 } };
+      return { id: `${id}-s${i + 1}`, name: `${called[realms + i]!} ${forest ? '숲' : '광산'}`, kindId: forest ? 'forest' : 'quarry', x: c.x, y: c.y, level: n };
     }),
   };
 }

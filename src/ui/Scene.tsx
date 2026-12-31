@@ -26,7 +26,7 @@ const ease = (p: number) => { p = Math.max(0, Math.min(1, p)); return p * p * (3
 
 /** 이 전투에 나오는 영웅과 몬스터. 병사는 그리지 않는다 */
 async function cast(state: GameState, r: Report): Promise<Actor[]> {
-  const prey = monster(state, CONTENT, r.placeId), list: Promise<Actor>[] = [];
+  const prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? ''), list: Promise<Actor>[] = [];
   const add = (src: string, a: Omit<Actor, 'img' | 'seed'>) => { const seed = list.length * 0.37; list.push(load(src).then(img => ({ ...a, img, seed }))); };
   const hero = (h: Look, side: 0 | 1, i: number, n: number, falls: number) => {
     const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === 'm' ? 0 : 1] ?? 1.8;
@@ -57,7 +57,7 @@ export function Scene({ state, r, onClose }: { state: GameState; r: Report; onCl
   const canvas = useRef<HTMLCanvasElement>(null), clock = useRef({ from: 0, skip: false });
   const [over, setOver] = useState(false);
   const [now] = useState(() => state); // 싸운 곳과 배경은 열 때의 것을 쓴다
-  const prey = monster(now, CONTENT, r.placeId);
+  const prey = monster(now, CONTENT, Object.keys(r.enemy)[0] ?? '');
 
   useEffect(() => {
     let alive = true, frame = 0;

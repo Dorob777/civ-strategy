@@ -7,7 +7,7 @@ import type { RealmDef } from '../core/content.ts';
 import { bloc, realmAge, realmLevel, realmState, realmTroops, type Why } from '../core/realm.ts';
 import { allied, friendly, leagueBlock, leagueIncome, monster, placeName, proposeBlock, realm, realmHeroes, scoutBlock, scoutStep, seen, siege, tradeBlock, tradeGoods, tribute, vassals, type Command, type GameState, type Plea } from '../core/sim.ts';
 import { Happening } from './Events.tsx';
-import { ageName, amountText, art, Confirm, duration, effectText, num, Pic, Sheet, sunText, troopText, Wall } from './parts.tsx';
+import { ageName, amountText, castleArt, Confirm, duration, effectText, num, Pic, Sheet, sunText, troopText, Wall } from './parts.tsx';
 
 const R = CONTENT.rules;
 const raceOf = (def: RealmDef) => CONTENT.races.find(r => r.id === def.raceId)!;
@@ -26,7 +26,7 @@ export function Realm({ state, def, game, onGo }: { state: GameState; def: Realm
   const run = (cmd: Command, done: () => string) => { const x = game.command(cmd); setMessage(x.ok ? done() : x.reason); };
   return (
     <>
-      <div className="realm"><Pic src={art('town', race.id)} /><p><b>{race.name}</b> Lv.{realmLevel(state, def)} · {ageName(realmAge(CONTENT, realmLevel(state, def)))}{r.vassal ? <b className="can"> 내 속국</b> : r.ally && <b className="can"> {state.league ? `${state.league.name} 연합` : '동맹'}</b>}<br /><small>{race.about}<br />{effectText(race.effects)}<br />{sunText(race.id)}</small></p></div>
+      <div className="realm"><Pic src={castleArt(state, def.id)} /><p><b>{race.name}</b> Lv.{realmLevel(state, def)} · {ageName(realmAge(CONTENT, realmLevel(state, def)))}{r.vassal ? <b className="can"> 내 속국</b> : r.ally && <b className="can"> {state.league ? `${state.league.name} 연합` : '동맹'}</b>}<br /><small>{race.about}<br />{effectText(race.effects)}<br />{sunText(race.id)}</small></p></div>
       {lord && <p>{placeName(state, CONTENT, lord)}에 점령되어 있습니다.</p>}
       {held.length > 0 && <p>차지한 성: {held.map(id => placeName(state, CONTENT, id)).join(', ')}</p>}
       {friends.length > 0 && <p>{friends.length + 1 >= R.leagueMin ? '연합' : '동맹'}: {friends.map(id => placeName(state, CONTENT, id)).join(', ')}</p>}
@@ -98,7 +98,7 @@ export function Word({ state, game }: { state: GameState; game: Game }) {
   const answer = (accept: boolean) => { const x = game.command({ type: 'answer', realmId: id, accept }); setError(x.ok ? '' : x.reason); };
   return (
     <Sheet key={id + r.word} title={offer ? '동맹 제안' : '동맹이 깨졌습니다'} onClose={() => { setError(''); if (offer) setLater(l => [...l, id]); else answer(true); }}>
-      <div className="realm"><Pic src={art('town', def.raceId)} /><p><b>{name}</b><br /><small>{raceOf(def).name} · Lv.{realmLevel(state, def)} · 친밀도 {r.favor}</small></p></div>
+      <div className="realm"><Pic src={castleArt(state, def.id)} /><p><b>{name}</b><br /><small>{raceOf(def).name} · Lv.{realmLevel(state, def)} · 친밀도 {r.favor}</small></p></div>
       {offer ? (
         <>
           <p>{name}에서 동맹을 맺자고 합니다. 거절하면 친밀도가 {R.refuseFavor} 내려갑니다.</p>
@@ -118,7 +118,7 @@ function Pleading({ state, game }: { state: GameState; game: Game }) {
   const asked = p.state === 'asked', answer = (accept: boolean) => { const x = game.command({ type: 'plea', pleaId: p.id, accept }); setError(x.ok ? '' : x.reason); };
   return (
     <Sheet key={p.id + p.state} title={asked ? PLEA[p.kind].title : p.state === 'done' ? '부탁을 들어주었습니다' : '부탁을 들어주지 못했습니다'} onClose={() => { setError(''); if (asked) setLater(l => [...l, p.id]); else answer(true); }}>
-      <div className="realm"><Pic src={art('town', def.raceId)} /><p><b>{placeName(state, CONTENT, p.realmId)}</b><br /><small>{raceOf(def).name} · Lv.{realmLevel(state, def)} · 친밀도 {realmState(state, p.realmId).favor}</small></p></div>
+      <div className="realm"><Pic src={castleArt(state, def.id)} /><p><b>{placeName(state, CONTENT, p.realmId)}</b><br /><small>{raceOf(def).name} · Lv.{realmLevel(state, def)} · 친밀도 {realmState(state, p.realmId).favor}</small></p></div>
       <p>“{asked ? pleaText(state, p) : p.state === 'done' ? '고맙습니다. 이 은혜는 잊지 않겠습니다.' : '끝내 소식이 없으시더군요. 실망했습니다.'}”</p>
       {asked ? (
         <>

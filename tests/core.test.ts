@@ -5,8 +5,8 @@ import { createGame } from '../src/app/game.ts';
 import { createSaver, type Store } from '../src/app/storage.ts';
 import { checkContent } from '../src/core/content.ts';
 import { decode, encode } from '../src/core/save.ts';
-import { execute, newGame, SCHEMA, tick } from '../src/core/sim.ts';
-import { CONTENT } from './help.ts';
+import { execute, newGame, SCHEMA, tick, type CityState } from '../src/core/sim.ts';
+import { CONTENT, moved } from './help.ts';
 
 const memory = (init: Record<string, string> = {}) => {
   const data = new Map(Object.entries(init));
@@ -28,7 +28,7 @@ test('게임 자료에 문제가 없고, 검사기가 잘못된 자료를 잡는
   bad.scenarios[0]!.cities[0]!.ageId = 'nope';
   bad.scenarios[0]!.cities[1]!.ownerId = 'ghost';
   bad.scenarios[0]!.cities[2]!.id = 'middle';
-  assert.equal(checkContent(bad).length, 6); // 없어진 도시에 딸린 자원지 둘도 잡힌다
+  assert.equal(checkContent(bad).length, 4);
 });
 
 test('core는 화면, 실제 시계, Math.random을 쓰지 않는다', () => {
@@ -136,7 +136,7 @@ test('옛 버전의 저장을 차례로 바꾸고, 바꿀 방법이 없으면 �
 });
 
 test('개발 1단계의 저장이 이름과 시간을 지키며 열린다', () => {
-  const { home, middle, far } = fresh().cities;
+  const { home, middle, far } = fresh().cities as Record<string, CityState>;
   const old = (c: any, name = c.name) => ({ id: c.id, name, ownerId: c.ownerId, ageId: c.ageId });
   const raw = JSON.stringify({ seq: 3, savedAt: 5, state: {
     schemaVersion: 1, contentVersion: '1', tick: 77, rng: 7, scenarioId: 'first', playerFactionId: 'player',
@@ -145,10 +145,7 @@ test('개발 1단계의 저장이 이름과 시간을 지키며 열린다', () =
   const r = decode(raw, CONTENT);
   assert(r.ok, JSON.stringify(r));
   assert.equal(r.migratedFrom, 1);
-  const { sites } = fresh();
-  sites['home-forest']!.level = sites['far-forest']!.level = 1; // 그때는 도시마다 제재소가 있었다
-  sites['far-quarry']!.workers = 0;
-  assert.deepEqual(r.file.state, { ...fresh(), tick: 77, sites, cities: { home: { ...home, name: '새벽성' }, middle, far } });
+  assert.deepEqual(r.file.state, moved({ ...fresh(), tick: 77, cities: { home: { ...home!, name: '새벽성' }, middle: middle!, far: far! } }));
 });
 
 test('업데이트로 도시와 세력이 늘어나도 진행 중인 게임이 이어진다', () => {

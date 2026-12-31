@@ -4,7 +4,7 @@ import { createGame } from '../src/app/game.ts';
 import { nextRandom } from '../src/core/battle.ts';
 import { checkContent, type Content } from '../src/core/content.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { CONTENT, put, raise, toV3 } from './help.ts';
+import { CONTENT, put, raise, toV3, moved } from './help.ts';
 import { advanceBlock, cityAge, cityStats, execute, newGame, nextAge, researchBlock, runClosed, tick, winChance, type Command, type GameState } from '../src/core/sim.ts';
 
 // 실제 균형이 바뀌어도 깨지지 않게 연구와 시대의 수치를 정해 둔다
@@ -182,8 +182,6 @@ test('끝난 연구와 시대 발전은 보고 있을 때도, 꺼 두었을 때�
 
 test('개발 2.5단계의 저장이 행군과 훈련까지 그대로 이어진다', () => {
   const now = fresh(false);
-  now.sites['home-forest']!.level = 1;
-  now.sites['far-quarry']!.workers = 0; // 채석장이 없던 저장에는 인부도 없다
   go(now, { type: 'march', fromCityId: 'home', toId: 'middle', heroId: 'human-attack', troops: { clubman: 5 } });
   go(now, { type: 'train', cityId: 'home', unitId: 'clubman', count: 5 });
   raise(now, C, 'home', 'farm');
@@ -192,7 +190,7 @@ test('개발 2.5단계의 저장이 행군과 훈련까지 그대로 이어진�
   const r = decode(JSON.stringify({ seq: 1, savedAt: 1, state: old }), C);
   assert(r.ok, JSON.stringify(r));
   assert.equal(r.migratedFrom, 3);
-  assert.deepEqual(r.file.state, now);
+  assert.deepEqual(r.file.state, moved(now));
 });
 
 test('연구와 시대가 어긋난 저장을 거절한다', () => {

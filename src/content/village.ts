@@ -12,8 +12,11 @@ const one = (x: number, y: number): Plot[] => [{ x, y, town: 1 }];
 /** 한 변(line)을 따라 네 채씩, 두 변에 번갈아 늘어놓는다. 길이 지나는 가운데를 비운다 */
 const row = (line: number): Plot[] => [9, 17, 5, 21].flatMap(at => [{ x: line, y: at }, { x: at, y: line }]).map((p, i) => ({ ...p, town: OPENS[i]! }));
 
+/** 제재소: 네 모서리 */
+const LUMBER: Plot[] = [{ x: 0, y: 24, town: 1 }, { x: 24, y: 0, town: 2 }, { x: 2, y: 26, town: 4 }, { x: 26, y: 2, town: 6 }, { x: 26, y: 26, town: 8 }];
+
 export const PLOTS: Record<string, Plot[]> = {
-  town: one(12, 12), lumber: [],
+  town: one(12, 12), lumber: LUMBER,
   // 뒤쪽 두 변
   lab: one(3, 3), warehouse: one(4, 9), market: one(9, 4), tavern: one(4, 16), hospital: one(16, 4),
   // 옆과 앞쪽 두 변

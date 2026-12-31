@@ -12,7 +12,7 @@ import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome,
 import { CONTENT as OLD, put } from './help.ts';
 
 /** 다른 시험에 끼어들지 않게, 들판에 나오는 부대는 WILD로 하는 시험에서만 본다 */
-const C: Content = { ...REAL, rules: { ...REAL.rules, captiveChance: 0, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0 } }, WILD: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 100, foeRaid: 60, foeTown: 1 } };
+const C: Content = { ...REAL, buildings: REAL.buildings.map(b => b.id === 'barracks' ? { ...b, startLevel: 1 } : b), rules: { ...REAL.rules, captiveChance: 0, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0 } }, WILD: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 100, foeRaid: 60, foeTown: 1 } };
 const S = C.scenarios[0]!, A = 'human-attack', F = 'human-finance';
 const fresh = (seed = 1) => newGame(C, 'first', seed, 'human');
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);
@@ -263,12 +263,12 @@ test('강화는 10까지 실패하지 않고, 그 뒤로는 실패할 수 있으
   valid(s);
 });
 
-test('강화석은 채석장의 인부가 가끔 찾는다', () => {
+test('강화석은 차지한 광산에서 가끔 나온다', () => {
   const s = fresh(), q = s.sites['home-quarry']!;
-  Object.assign(q, { cityId: 'home', workers: 50, troops: {} });
+  Object.assign(q, { cityId: 'home', level: 5, left: 1e6, until: 1e6 });
   runClosed(s, C, 8 * 3600);
   const n = s.cities.home!.resources.ore!;
-  assert(n >= 8 && n <= 35, String(n)); // 평균 20
+  assert(n >= 12 && n <= 40, String(n)); // 평균 24
 });
 
 test('보관함이 가득 차면 주운 장비를 바로 팔아 금화로 받는다', () => {
@@ -438,10 +438,10 @@ test('앱을 꺼 두어도 행군, 전투, 사냥, 건설, 훈련이 켜 둔 것
   const s = fresh(), c = s.cities.home!;
   put(C, c, { tavern: 1 });
   befriend(s, S.realms.slice(2, 8).map(r => r.id), 33);
-  Object.assign(s.sites['home-quarry']!, { cityId: 'home', workers: 40, troops: {} });
+  Object.assign(s.sites['home-quarry']!, { cityId: 'home', until: 9 * 3600 }); // 중간에 다 캐고 다시 생긴다
   go(s, { type: 'league', cityId: 'home', name: '새벽' });
   go(s, { type: 'train', cityId: 'home', unitId: 'clubman', count: 10 });
-  assert(go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok && go(s, m(A, wild.id, 8)).ok && go(s, m(F, 'home-forest', 5)).ok === false);
+  assert(go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok && go(s, m(A, wild.id, 8)).ok && go(s, m(F, 'home-quarry', 5)).ok === false);
   assert(go(s, m(F, 'middle', 5)).ok);
   const slow = structuredClone(s);
   runClosed(s, C, 30 * 3600);

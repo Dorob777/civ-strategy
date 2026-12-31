@@ -71,6 +71,8 @@ export interface Rules {
   vassalAid: number; // 연합공격에 속국이 보태는 병력의 비율
   vassalAidMax: number; // 연합공격을 돕는 속국의 수. 레벨이 높은 성부터 돕는다
   vassalFavor: number; // 속국이 됐을 때의 친밀도
+  siteBack: number; // 다 캔 숲과 광산이 다시 생기는 시간(초)
+  siteCells: number; // 내 성에서 가까운 빈자리 이만큼 가운데 한 곳에 다시 생긴다. 다 캐는 것은 플레이어뿐이라, 아무 곳에나 생기면 가까운 곳이 점점 비어 버린다
   upkeepCity: number; // 유지비: 성이 하나 늘 때마다 모든 성의 금화 생산에서 빠지는 %
   upkeepFar: number; // 첫 성에서 이 거리만큼 멀 때마다 그 성의 금화 생산에서 1%가 더 빠진다
   upkeepMax: number; // 유지비의 한도(%)
@@ -136,10 +138,10 @@ export interface GradeDef { name: string; points: number; perLevel: number; cost
 /** sun: 힘을 더 내는 때 */
 export interface RaceDef { sun: 'day' | 'night'; id: string; name: string; icon: string; about: string; effects: Effect[]; classes: string[]; names: Record<'m' | 'f', string[]> }
 
-/** 월드맵의 자원지. buildingId가 있으면 그 건물을 지어야 나오고, 없으면 인부 한 명이 시간당 perWorker를 캔다. find: 인부 workers명마다 시간당 평균 한 개를 우연히 찾는 자원 */
-export interface SiteKindDef { id: string; name: string; icon: string; resourceId: string; buildingId?: string; perWorker?: number; find?: { resourceId: string; workers: number } }
-/** cityId: 처음에 자원을 받는 도시. null은 주인 없음. level: 처음부터 있는 건물의 레벨. maxWorkers: 넣을 수 있는 인부 */
-export interface SiteDef { id: string; name: string; kindId: string; x: number; y: number; cityId: string | null; level: number; workers: number; maxWorkers: number; troops: Amounts }
+/** 월드맵의 자원지. levels: 레벨마다의 매장량(reserve)과 분당 생산량(perMinute). find: 레벨마다 시간당 평균 몇 개를 우연히 찾는 자원 */
+export interface SiteKindDef { id: string; name: string; icon: string; resourceId: string; levels: { perMinute: number; reserve: number }[]; find?: { resourceId: string } & Growth }
+/** level: 처음의 레벨. 다 캐면 사라졌다가 다른 자리에 다른 레벨로 다시 생긴다. 같은 레벨의 몬스터가 지킨다 */
+export interface SiteDef { id: string; name: string; kindId: string; x: number; y: number; level: number }
 /** 장비의 종류. classId: 이 직업만 쓰는 무기. attack, defense: 가장 높은 등급의 강화 전 전투력 */
 export interface ItemKindDef { id: string; name: string; slot: string; classId?: string; attack: number; defense: number }
 /** 낮은 등급부터 놓는다. power, option: 가장 높은 등급에 견준 전투력과 옵션의 크기(%). options: 옵션의 수. enhance: 강화 비용의 바탕. shop: 상점에 나올 비율 */
@@ -265,7 +267,7 @@ export function checkContent(c: Content): string[] {
   const kinds = ids('자원지 종류', c.siteKinds);
   for (const k of c.siteKinds) {
     if (!resources.has(k.resourceId)) errors.push(`${k.id}: 없는 자원 "${k.resourceId}"`);
-    if (k.buildingId ? !buildings.has(k.buildingId) || buildings.get(k.buildingId)!.startLevel > 0 : !integer(k.perWorker ?? 0, 1)) errors.push(`${k.id}: 자원을 얻는 방법이 잘못됐다`);
+    if (!k.levels.length || k.levels.some((x, i) => !integer(x.perMinute, (k.levels[i - 1]?.perMinute ?? 0) + 1) || !integer(x.reserve, (k.levels[i - 1]?.reserve ?? 0) + 1))) errors.push(`${k.id}: 레벨이 오를수록 매장량과 생산량이 많아야 한다`);
   }
   const firstAge = Math.min(...c.ages.map(a => a.order));
   for (const a of c.ages) {
@@ -279,7 +281,7 @@ export function checkContent(c: Content): string[] {
     if (x.raceId && !c.races.some(r => r.id === x.raceId)) errors.push(`${x.id}: 없는 종족 "${x.raceId}"`);
   }
   const rules = c.rules;
-  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['village', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['vassalShare', 0], ['vassalAidMax', 0], ['vassalFavor', 0], ['upkeepCity', 0], ['upkeepFar', 1], ['upkeepMax', 0], ['eventChance', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
+  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['village', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['vassalShare', 0], ['vassalAidMax', 0], ['vassalFavor', 0], ['siteBack', 1], ['siteCells', 1], ['upkeepCity', 0], ['upkeepFar', 1], ['upkeepMax', 0], ['eventChance', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
     if (!integer(rules[key], min)) errors.push(`규칙: 잘못된 ${key}`);
   for (const [name, prices] of [['건설 칸', rules.slotPrices.build], ['연구 칸', rules.slotPrices.research]] as const)
     for (const [i, price] of prices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 ${name} 값 ${i + 1}`);
@@ -340,9 +342,7 @@ export function checkContent(c: Content): string[] {
     for (const x of s.sites) {
       if (s.cities.some(y => y.id === x.id) || s.sites.some(y => y !== x && y.id === x.id)) errors.push(`${s.id}: 겹치는 자원지 ID "${x.id}"`);
       if (!kinds.has(x.kindId)) errors.push(`${s.id} ${x.id}: 없는 자원지 종류 "${x.kindId}"`);
-      if (![x.x, x.y, x.level, x.workers, x.maxWorkers].every(n => integer(n, 0)) || x.workers > x.maxWorkers) errors.push(`${s.id} ${x.id}: 잘못된 자원지`);
-      if (x.cityId === null ? x.level + x.workers > 0 : !s.cities.some(y => y.id === x.cityId && y.ownerId !== null)) errors.push(`${s.id} ${x.id}: 잘못된 도시 "${x.cityId}"`);
-      for (const [id, n] of Object.entries(x.troops)) if (!units.has(id) || !integer(n, 1)) errors.push(`${s.id} ${x.id}: 잘못된 수비군 "${id}"`);
+      if (!integer(x.x, 0) || !integer(x.y, 0) || !c.siteKinds.find(k => k.id === x.kindId)?.levels[x.level - 1] || !s.monsters.some(m => !m.boss)) errors.push(`${s.id} ${x.id}: 잘못된 자원지`);
     }
     for (const m of ids(`${s.id} 몬스터`, s.monsters)) if ([...s.cities, ...s.sites, ...s.realms].some(y => y.id === m) || units.has(m)) errors.push(`${s.id}: 겹치는 몬스터 ID "${m}"`);
     ids(`${s.id} 다른 성`, s.realms);
@@ -372,7 +372,7 @@ function unreachable(c: Content): string[] {
   for (let more = true; more;) {
     more = false;
     // 이전 레벨의 효과는 더하지 않는다
-    const totals = new Map<string, number>(c.siteKinds.filter(k => !k.buildingId).map(k => [`produce:${k.resourceId}`, 1])); // 채석장은 언제든 차지할 수 있다고 본다
+    const totals = new Map<string, number>(c.siteKinds.map(k => [`produce:${k.resourceId}`, 1])); // 숲과 광산은 언제든 차지할 수 있다고 본다
     for (const b of c.buildings)
       for (const { stat, value } of b.levels[built.get(b.id)! - 1]?.effects ?? []) totals.set(stat, (totals.get(stat) ?? 0) + value);
     const store = totals.get('store') ?? 0;

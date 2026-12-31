@@ -210,6 +210,9 @@ summary { padding: 6px 0; font-weight: 700; cursor: pointer; }
 .world .spot span { position: relative; display: grid; justify-items: center; margin-top: -4px; padding: 2px 8px; border-radius: 9px; border: 2px solid #ffffff44; background: var(--back, #22301cd9); color: var(--ink, inherit); }
 .world .spot b { font-size: 13px; }
 .world .spot small { font-size: 12px; color: var(--ink, var(--text)); }
+.world[data-pinch] { overflow: hidden; }
+.world[data-pinch] .marker { transition: none; }
+.world .site span { border-color: #c9b27a; }
 .world .mine span { border-color: var(--ready); }
 .world .ally span { border-color: #7db9ff; }
 .world .beast span { border-color: #d98a5c; background: #3b2016d9; }

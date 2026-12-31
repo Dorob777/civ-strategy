@@ -18,14 +18,17 @@ const need = (id: string, level: number): Requirement[] => level > 0 ? [{ type: 
 /** 비용과 시간의 증가율은 모든 건물이 같다. 그래야 한 건물만 앞서거나 뒤처지지 않는다.
     여러 채를 짓는 건물은 레벨 20까지 있고 한 레벨의 폭이 좁아서, 중앙성이 12까지 가는 동안 20까지 간다 */
 const SMALL = 0.6;
+/** 레벨마다 비용과 시간이 몇 배가 되는지. 하루 5시간쯤 하면 철기 시대까지 2~3주가 걸리게 맞췄다(tools/pace.ts로 잰다) */
+const COST = 1.95, TIME = 2.85;
 function building(id: string, name: string, icon: string, startLevel: number, about: string,
   cost: Amounts, time: number, effects: (n: number) => Amounts, requires: (n: number) => Requirement[], size = 3): BuildingDef {
   const plots = PLOTS[id]!, many = plots.length > 1, pace = many ? SMALL : 1;
   return {
     id, name, icon, about, startLevel, size, plots,
     levels: Array.from({ length: many ? 20 : LEVELS }, (_, i) => ({
-      cost: Object.fromEntries(Object.entries(cost).map(([r, base]) => [r, curve(base, 1.8 ** pace, i + 1)])),
-      time: curve(time, 2.1 ** pace, i + 1),
+      // 목재는 중기부터 더 가파르게 든다. 도시의 제재소만으로는 모자라 월드맵의 숲이 필요하다
+      cost: Object.fromEntries(Object.entries(cost).map(([r, base]) => [r, curve(r === 'wood' ? base * Math.min(2.2, 1 + 0.4 * Math.max(0, i * pace - 3)) : base, COST ** pace, i + 1)])),
+      time: curve(time * 2.5, TIME ** pace, i + 1),
       requires: requires(i + 1),
       effects: Object.entries(effects(i + 1)).map(([stat, value]) => ({ stat, value })),
     })),
@@ -34,7 +37,6 @@ function building(id: string, name: string, icon: string, startLevel: number, ab
 const inAge = (id: string): Requirement => ({ type: 'age', id });
 const tech = (id: string): Requirement => ({ type: 'tech', id });
 const people = (n: number) => curve(80, 1.4, n);
-const output = (n: number) => curve(500, 1.45, n);
 const afterTown = (n: number) => need('town', n - 1);
 const manyAfterTown = (n: number) => need('town', Math.ceil((n - 1) * SMALL));
 
@@ -50,17 +52,19 @@ const buildings: BuildingDef[] = [
     { wood: 60, food: 50 }, 25, n => ({ popCap: curve(80, 1.4 ** SMALL, n), popGrow: curve(80, 1.4 ** SMALL, n) }), manyAfterTown, 2),
   building('farm', '농장', '🌾', 1, '식량을 생산합니다. 여러 채 지을 수 있습니다.', { wood: 60, gold: 15 }, 25, n => ({ 'produce:food': curve(500, 1.45 ** SMALL, n) }), manyAfterTown, 2),
   // 식량만 든다. 목재와 석재를 다 쓰고 군대까지 잃어도 여기서부터 다시 일어설 수 있어야 한다
-  building('lumber', '제재소', '🪵', 0, '목재를 생산합니다. 월드맵의 숲 옆에만 지을 수 있습니다.', { food: 80 }, 25, n => ({ 'produce:wood': output(n) }), afterTown),
+  // 처음에는 이것으로 충분하지만 레벨이 올라도 조금씩만 늘어, 중기부터는 월드맵의 숲을 차지해야 한다(tools/pace.ts로 잰다)
+  building('lumber', '제재소', '🪵', 1, '목재를 생산합니다. 다섯 채까지 지을 수 있습니다. 월드맵의 숲을 차지하면 훨씬 많이 얻습니다.', { food: 80 }, 25, n => ({ 'produce:wood': curve(240, 1.03, n) }), manyAfterTown, 2),
   building('market', '시장', '🪙', 0, '장사로 금화를 벌어들입니다.', { wood: 50, stone: 40 }, 35, n => ({ 'produce:gold': curve(200, 1.45, n) }), n => need('town', Math.max(2, n - 1))),
-  building('warehouse', '창고', '📦', 0, '자원을 더 많이 보관합니다. 가득 찬 자원은 더 쌓이지 않습니다.', { wood: 70, stone: 40 }, 30, n => ({ store: curve(1500, 1.6, n) }), afterTown),
+  building('warehouse', '창고', '📦', 0, '자원을 더 많이 보관합니다. 가득 찬 자원은 더 쌓이지 않습니다.', { wood: 70, stone: 40 }, 30, n => ({ store: curve(1500, 1.9, n) }), afterTown),
   building('mine', '광산', '⛏️', 0, '금속을 캐고, 가끔 강화석을 찾습니다. 청동기 시대부터 지을 수 있습니다.', { wood: 200, stone: 150, gold: 80 }, 75, n => ({ 'produce:metal': curve(250, 1.45, n), 'find:ore': n }),
     n => [inAge('bronze'), ...need('town', Math.max(4, n - 1))]),
   building('lab', '연구소', '📜', 0, '새 기술을 배웁니다. 배운 기술은 모든 도시가 함께 쓰고, 다음 시대를 여는 데 필요합니다.', { wood: 70, stone: 50, gold: 20 }, 35, n => ({ researchSpeed: 10 * n }), n => need('town', Math.max(2, n - 1))),
   building('tavern', '선술집', '🍺', 0, '떠돌이 영웅이 찾아옵니다. 능력치를 보고 고용하세요. 레벨이 오르면 높은 등급이 더 자주 옵니다.', { food: 80, wood: 60, gold: 30 }, 40, n => ({ heroLuck: n }), n => need('town', Math.max(2, n - 1))),
   building('shop', '상점', '🏪', 0, '영웅의 장비를 사고팝니다. 찾아갈 때마다 물건이 달라지고, 레벨이 오르면 높은 등급이 더 자주 나옵니다.', { wood: 80, stone: 40, gold: 40 }, 40, n => ({ shopLuck: n }), n => need('town', Math.max(2, n - 1))),
   building('smithy', '대장간', '🔨', 0, '금화와 강화석으로 장비를 강화합니다. 레벨이 오르면 더 높이 강화할 수 있습니다.', { wood: 60, stone: 80, gold: 40 }, 45, n => ({ enhanceMax: Math.min(20, n * 2) }), n => need('town', Math.max(2, n - 1))),
-  // 처음에는 보병 훈련소 하나뿐이고, 청동기부터 병종마다 훈련소가 생긴다. 훈련소마다 따로 훈련한다
-  building('barracks', '보병 훈련소', '⚔️', 1, '보병을 훈련합니다. 레벨을 올리면 이곳의 훈련이 빨라집니다.', { food: 60, wood: 80, stone: 40 }, 35, drill('barracks'), afterTown),
+  // 청동기부터 병종마다 훈련소가 생긴다. 훈련소마다 따로 훈련한다
+  // 석재는 광산을 차지해야 나오므로, 처음 병력을 모으는 이곳에는 석재가 들지 않는다
+  building('barracks', '보병 훈련소', '⚔️', 0, '보병을 훈련합니다. 레벨을 올리면 이곳의 훈련이 빨라집니다.', { food: 60, wood: 120 }, 35, drill('barracks'), afterTown),
   building('hospital', '병원', '🏥', 0, '싸움에서 쓰러진 병사의 절반을 부상병으로 데려와 치료합니다. 새로 훈련하는 것보다 싸고 빠릅니다. 자리가 없으면 살리지 못합니다.', { food: 60, wood: 80, stone: 50 }, 40, n => ({ beds: curve(40, 1.4, n), ...drill('hospital')(n) }), n => need('town', Math.max(2, n - 1))),
   building('archery', '궁병 훈련소', '🏹', 0, '활을 쏘는 병사를 훈련합니다. 청동기 시대부터 지을 수 있습니다.', { food: 200, wood: 300, stone: 100 }, 80, drill('archery'), hall(4)),
   building('stable', '기병 훈련소', '🐎', 0, '빠르게 달리는 병사를 훈련합니다. 청동기 시대부터 지을 수 있습니다.', { food: 400, wood: 300, metal: 60 }, 100, drill('stable'), hall(5)),
@@ -72,13 +76,13 @@ const ages: AgeDef[] = [
   { id: 'primitive', order: 10, name: '원시' },
   {
     id: 'bronze', order: 20, name: '청동기',
-    nation: { cost: { food: 2000, wood: 2000, stone: 1500, gold: 800 }, time: 40 * MIN, requires: [...need('town', 4), ...need('lab', 3), tech('casting')] },
-    city: { cost: { food: 1000, wood: 1500, stone: 1500 }, time: 20 * MIN, requires: need('town', 4) },
+    nation: { cost: { food: 2000, wood: 2000, stone: 1500, gold: 800 }, time: 8 * HOUR, requires: [...need('town', 5), ...need('lab', 4), tech('casting')] },
+    city: { cost: { food: 1000, wood: 1500, stone: 1500 }, time: 3 * HOUR, requires: need('town', 5) },
   },
   {
     id: 'iron', order: 30, name: '철기',
-    nation: { cost: { food: 9000, wood: 9000, stone: 8000, gold: 5000, metal: 3000 }, time: 3 * HOUR, requires: [...need('town', 6), ...need('lab', 5), tech('smelting')] },
-    city: { cost: { food: 4000, wood: 6000, stone: 6000, metal: 2000 }, time: 1.5 * HOUR, requires: need('town', 6) },
+    nation: { cost: { food: 9000, wood: 9000, stone: 8000, gold: 5000, metal: 3000 }, time: 16 * HOUR, requires: [...need('town', 8), ...need('lab', 7), tech('smelting')] },
+    city: { cost: { food: 4000, wood: 6000, stone: 6000, metal: 2000 }, time: 8 * HOUR, requires: need('town', 8) },
   },
 ];
 
@@ -94,11 +98,11 @@ const drills = (id: string, series: string, icon: string, about: string, stat: s
 const techs: TechDef[] = [
   study('primitive', 'farming', '농경', '🌱', '씨앗을 골라 심어 더 많이 거둡니다.', { 'boost:food': 10 }, 1, [], { food: 200, wood: 200 }, 3 * MIN),
   study('primitive', 'axes', '돌도끼', '🪓', '날을 갈아 나무를 빨리 벱니다.', { 'boost:wood': 10 }, 1, [], { wood: 200, stone: 200 }, 3 * MIN),
-  study('primitive', 'casting', '청동 주조', '🔥', '구리와 주석을 녹입니다. 청동기 시대를 여는 기술입니다.', { buildSpeed: 5 }, 2, [], { wood: 900, stone: 800, gold: 400 }, 40 * MIN),
+  study('primitive', 'casting', '청동 주조', '🔥', '구리와 주석을 녹입니다. 청동기 시대를 여는 기술입니다.', { buildSpeed: 5 }, 3, [], { wood: 900, stone: 800, gold: 400 }, 2 * HOUR),
   study('bronze', 'irrigation', '물길', '💧', '강물을 밭까지 끌어옵니다.', { 'boost:food': 15 }, 4, ['farming'], { food: 2500, stone: 3000 }, 1.5 * HOUR),
   study('bronze', 'coins', '화폐', '🪙', '같은 무게의 동전으로 장사가 쉬워집니다.', { 'boost:gold': 20 }, 4, [], { gold: 1500, metal: 600 }, 1.5 * HOUR),
   study('bronze', 'writing', '문자', '✍️', '배운 것을 적어 다음 사람에게 넘깁니다.', { researchSpeed: 20 }, 5, [], { wood: 4000, gold: 2000 }, 2 * HOUR),
-  study('bronze', 'smelting', '제철', '⚒️', '더 뜨거운 불로 철을 뽑습니다. 철기 시대를 여는 기술입니다.', { 'boost:metal': 10 }, 4, ['casting'], { wood: 5000, stone: 4000, gold: 2500, metal: 1500 }, 3 * HOUR),
+  study('bronze', 'smelting', '제철', '⚒️', '더 뜨거운 불로 철을 뽑습니다. 철기 시대를 여는 기술입니다.', { 'boost:metal': 10 }, 6, ['casting'], { wood: 5000, stone: 4000, gold: 2500, metal: 1500 }, 10 * HOUR),
   study('iron', 'deep-mines', '깊은 갱도', '⛏️', '버팀목을 세워 더 깊이 파 내려갑니다.', { 'boost:metal': 25, 'boost:stone': 15 }, 7, [], { wood: 18000, stone: 14000, gold: 6000 }, 5 * HOUR),
   study('iron', 'roads', '돌길과 수레', '🛞', '무거운 자재를 쉽게 나릅니다.', { buildSpeed: 20 }, 7, [], { wood: 15000, stone: 20000, gold: 7000 }, 6 * HOUR),
   study('iron', 'drill', '상비군', '🎖️', '농사철에도 쉬지 않고 훈련합니다.', { trainSpeed: 30 }, 7, [], { food: 22000, gold: 8000 }, 6 * HOUR),
@@ -187,16 +191,17 @@ const itemGrades = [
 ];
 
 const world = firstLand(races.map(r => r.id));
-const site = (id: string, name: string, kindId: string, x: number, y: number, cityId: string | null, troops: Amounts, more: Partial<SiteDef> = {}): SiteDef =>
-  ({ id, name, kindId, x: WORLD.x + x, y: WORLD.y + y, cityId, level: 0, workers: 0, maxWorkers: 0, troops, ...more });
+const site = (id: string, name: string, kindId: string, level: number, x: number, y: number): SiteDef => ({ id, name, kindId, level, x: WORLD.x + x, y: WORLD.y + y });
+/** 숲과 광산의 레벨 1~20. base: 레벨 1의 분당 생산량. 매장량은 레벨 1이 8시간 반, 20이 18시간 동안 캘 양이다 */
+const reserves = (base: number) => Array.from({ length: 20 }, (_, i) => { const perMinute = curve(base, 1.2, i + 1); return { perMinute, reserve: perMinute * 60 * (8 + (i + 1) / 2) }; });
 
 export const CONTENT: Content = {
-  version: '10',
+  version: '11',
   rules: {
     buildQueue: 3, refundStarted: 0.5, startPopulation: 80,
     village: VILLAGE,
     researchQueue: 3, trainQueue: 2, slotPrices: { build: [3000, 15000].map(gold => ({ gold })), research: [1000, 3000, 8000, 20000, 45000, 90000, 180000].map(gold => ({ gold })) }, castleLevel: 1, castleAge: 10, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 0.5, heroesPerCity: 5, tavernOffers: 3, tavernSeconds: 4 * 3600,
-    foreignSpeed: 60, pleaChance: 20, pleaMax: 3, pleaWait: 12 * 3600, pleaSeconds: { hunt: 2 * 3600, avenge: 6 * 3600 }, pleaFavor: { trade: 15, hunt: 20, avenge: 25, ransom: 30 }, pleaRefuse: 5, pleaFail: 10, tradeFavor: 10, tradeSeconds: 1800, proposeFavor: 30, offerFavor: 50, refuseFavor: 30, offerChance: 10, breakFavor: 30, breakChance: 3, fadeSeconds: 4 * 3600, allyMax: 20, leagueMin: 5, leagueShare: 15, leagueAid: 0.3, leagueAidMax: 5, vassalShare: 25, vassalAid: 0.3, vassalAidMax: 3, vassalFavor: 30, upkeepCity: 2, upkeepFar: 50, upkeepMax: 30, eventChance: 15, realmHeal: 2 * 3600,
+    foreignSpeed: 60, pleaChance: 20, pleaMax: 3, pleaWait: 12 * 3600, pleaSeconds: { hunt: 2 * 3600, avenge: 6 * 3600 }, pleaFavor: { trade: 15, hunt: 20, avenge: 25, ransom: 30 }, pleaRefuse: 5, pleaFail: 10, tradeFavor: 10, tradeSeconds: 1800, proposeFavor: 30, offerFavor: 50, refuseFavor: 30, offerChance: 10, breakFavor: 30, breakChance: 3, fadeSeconds: 4 * 3600, allyMax: 20, leagueMin: 5, leagueShare: 15, leagueAid: 0.3, leagueAidMax: 5, vassalShare: 25, vassalAid: 0.3, vassalAidMax: 3, vassalFavor: 30, siteBack: 3600, siteCells: 40, upkeepCity: 2, upkeepFar: 50, upkeepMax: 30, eventChance: 15, realmHeal: 2 * 3600,
     foeChance: 30, foeMax: 4, foeSeconds: 2 * 3600, foeRaid: 30, foeTown: 4, foeShare: 0.5, raidLoss: 15, wallBase: 100, wallLevel: 10, wallHit: 40, wallHeal: 5, shieldSeconds: 15 * 60, lossShare: 0.5, captiveChance: 50, woundShare: 0.5, healCost: 0.3, healTime: 0.5, scoutGold: 10, scoutSpeed: 90, scoutSeconds: 2 * 3600,
     realmWars: 2, realmWarChance: 25, realmPactChance: 40, realmPactMax: 60, realmRise: 3, daySeconds: 30 * 60, sunBonus: 16, restFrom: 23, restTo: 7,
     rallyMax: 10, bagMax: 100, shopOffers: 6, sellRate: 0.2, enhanceBonus: 5, enhanceSure: 10, enhanceOdds: [80, 70, 60, 50, 45, 40, 35, 30, 25, 20],
@@ -212,8 +217,8 @@ export const CONTENT: Content = {
   ],
   buildings,
   siteKinds: [
-    { id: 'forest', name: '숲', icon: '🌲', resourceId: 'wood', buildingId: 'lumber' },
-    { id: 'quarry', name: '채석장', icon: '🪨', resourceId: 'stone', perWorker: 30, find: { resourceId: 'ore', workers: 20 } },
+    { id: 'forest', name: '숲', icon: '🌲', resourceId: 'wood', levels: reserves(15) },
+    { id: 'quarry', name: '광산', icon: '🪨', resourceId: 'stone', levels: reserves(18), find: { resourceId: 'ore', base: 1, perLevel: 0.5 } },
   ],
   techs,
   // 병종의 수치는 임시다. 센 병종일수록 비싸고 오래 걸린다. 기병은 빠르고, 공성병기는 느리지만 공격이 가장 강하다. 균형은 node tools/war.ts와 tools/hunt.ts로 잰다
@@ -256,12 +261,12 @@ export const CONTENT: Content = {
         { id: 'home', name: NAMES[0]!, ownerId: 'player', ageId: 'primitive', ...START, troops: { clubman: 18, slinger: 14 } },
       ],
       sites: [
-        site('home-forest', '시냇가 숲', 'forest', 62, 91, 'home', {}),
-        site('home-quarry', '들판 채석장', 'quarry', 16, 59, null, { clubman: 6, slinger: 2 }, { maxWorkers: 50 }),
-        site('middle-forest', '안개 숲', 'forest', 80, 66, null, { clubman: 12, slinger: 6 }),
-        site('middle-quarry', '언덕 채석장', 'quarry', 15, 38, null, { clubman: 16, slinger: 8 }, { maxWorkers: 150 }),
-        site('far-forest', '검은 숲', 'forest', 42, 12, null, { clubman: 18, slinger: 8 }),
-        site('far-quarry', '절벽 채석장', 'quarry', 82, 38, null, { clubman: 24, slinger: 12 }, { maxWorkers: 300 }),
+        site('home-forest', '시냇가 숲', 'forest', 1, 62, 91),
+        site('home-quarry', '들판 광산', 'quarry', 1, 16, 59),
+        site('middle-forest', '안개 숲', 'forest', 2, 80, 66),
+        site('middle-quarry', '언덕 광산', 'quarry', 2, 15, 38),
+        site('far-forest', '검은 숲', 'forest', 4, 42, 12),
+        site('far-quarry', '절벽 광산', 'quarry', 4, 82, 38),
         ...world.sites,
       ],
       monsters: world.monsters,

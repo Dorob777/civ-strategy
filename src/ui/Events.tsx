@@ -5,7 +5,7 @@ import { CONTENT } from '../content/index.ts';
 import { josa } from '../content/lines.ts';
 import { eventScale, scenario, shortage, tribute, upkeep, vassalBlock, type Annal, type GameState } from '../core/sim.ts';
 import { ItemCard } from './Items.tsx';
-import { amountText, art, duration, num, Pic, Sheet } from './parts.tsx';
+import { amountText, castleArt, duration, num, Pic, Sheet } from './parts.tsx';
 
 /** 내 영지에 생긴 일. 닫으면 다음에 앱을 열 때 다시 묻고, 고르지 않으면 해 없이 지나간다 */
 export function Happening({ state, game }: { state: GameState; game: Game }) {
@@ -51,7 +51,7 @@ export function Fallen({ state, game }: { state: GameState; game: Game }) {
   const block = vassalBlock(state, CONTENT, city), R = CONTENT.rules, run = (accept: boolean) => { const r = game.command({ type: 'vassal', cityId: city.id, accept }); setError(r.ok ? '' : r.reason); };
   return (
     <Sheet key={city.id} title={`${city.name} 함락`} onClose={() => { setError(''); setLater(l => [...l, city.id]); }}>
-      <div className="realm"><Pic src={art('town', def.raceId)} /><p>{josa(`${city.name}을(를)`)} 어떻게 할까요?</p></div>
+      <div className="realm"><Pic src={castleArt(state, city.id)} /><p>{josa(`${city.name}을(를)`)} 어떻게 할까요?</p></div>
       <p><b>직접 다스리기</b><br /><small>내 성이 됩니다. 건물을 짓고 병력과 영웅을 둘 수 있습니다. 비어 있어 지킬 병력을 보내야 하고, 유지비로 이 성의 금화 생산이 {upkeep(state, CONTENT, city)}% 줄어듭니다.</small></p>
       <button className="primary" onClick={() => run(false)}>직접 다스리기</button>
       <p><b>속국으로 삼기</b><br /><small>스스로 지키고 자랍니다. 한 시간마다 {amountText(tribute(state, CONTENT, [def.id]))}을 바치고, 연합공격 때 병력을 보탭니다. 유지비가 없습니다. 이 성의 영웅과 병력, 창고에 들어가는 만큼의 자원은 가까운 내 성으로 옮깁니다.{city.captives.length > 0 && ' 아직 처분을 정하지 않은 포로는 풀려납니다.'} 레벨이 높은 속국 {R.vassalAidMax}곳까지 병력의 {R.vassalAid * 100}%씩 돕습니다.</small></p>

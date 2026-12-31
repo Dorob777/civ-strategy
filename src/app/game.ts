@@ -1,7 +1,7 @@
 /* 실제 시간과 규칙을 잇는다: 시계, 꺼 둔 시간, 자동 저장, 백업, 화면에 알리기. DOM을 쓰지 않아 시험에서 그대로 돌린다 */
 import type { Content } from '../core/content.ts';
 import { decode, encode } from '../core/save.ts';
-import { execute, newGame, runClosed, taskName, tick, type Command, type GameState, type Result, type Task } from '../core/sim.ts';
+import { execute, newGame, placeName, runClosed, taskName, tick, type Command, type GameState, type Result, type Task } from '../core/sim.ts';
 import { createSaver, type Store } from './storage.ts';
 
 const AUTOSAVE_MS = 15_000;
@@ -61,11 +61,12 @@ export function createGame(content: Content, store: Store, now: () => number, se
 
   /** 시간을 보내고(run) 그동안 끝난 내 작업을 알려 줄 말로 돌려준다. 취소되거나 성을 잃은 것은 뺀다 */
   function finished(s: GameState, run: (s: GameState) => void, kinds?: Task['kind'][]): string {
-    const mine = (t: Task) => s.cities[t.cityId]?.ownerId === s.playerFactionId;
-    const tasks = Object.values(s.tasks).filter(t => mine(t) && (!kinds || kinds.includes(t.kind)));
+    const mine = (t: { cityId: string }) => s.cities[t.cityId]?.ownerId === s.playerFactionId;
+    const tasks = Object.values(s.tasks).filter(t => mine(t) && (!kinds || kinds.includes(t.kind))), dug = Object.values(s.sites).flatMap(x => x.cityId === null ? [] : [{ id: x.id, cityId: x.cityId }]);
     run(s);
     const done = tasks.filter(t => !Object.hasOwn(s.tasks, t.id) && mine(t));
-    return done.length ? `완료: ${done.map(t => taskName(content, t)).join(', ')}` : '';
+    const empty = dug.filter(x => s.sites[x.id]!.cityId === null && mine(x)).map(x => placeName(s, content, x.id));
+    return [done.length ? `완료: ${done.map(t => taskName(content, t)).join(', ')}` : '', empty.length ? `매장량이 바닥나 사라짐: ${empty.join(', ')}` : ''].filter(Boolean).join('. ');
   }
 
   /** 꺼 둔 시간을 반영하고 무엇이 달라졌는지 알린다 */

@@ -1,14 +1,14 @@
-/* 넓은 월드맵: 끌어서 둘러보고, 영웅창에서 영웅을 누르면 그곳으로 간다. 화면에 보이는 것만 그린다 */
+/* 넓은 월드맵: 끌어서 둘러보고, 두 손가락으로 크게 작게 보고, 영웅창에서 영웅을 누르면 그곳으로 간다. 화면에 보이는 것만 그린다 */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CONTENT } from '../content/index.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmAge, realmLevel, realmState } from '../core/realm.ts';
-import { armyAt, foeHome, friendly, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, siege, siteKind, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
+import { armyAt, foeHome, friendly, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
-import { ageName, art, duration, num, Pic } from './parts.tsx';
+import { ageName, art, castleArt, duration, num, Pic, short } from './parts.tsx';
 
 export type Point = { x: number; y: number };
-const X = 4, Y = 6, TILE = 100, FADE = 15, EDGE = 60; // 거리 1의 크기(px), 땅 그림 한 장의 거리, 이웃과 섞이는 폭, 세계 둘레의 여백(px)
+const X = 8, Y = 12, TILE = 100, FADE = 15, EDGE = 60; // 거리 1의 화면 크기(px. 행군 시간과는 상관없다), 땅 그림 한 장의 거리, 이웃과 섞이는 폭, 세계 둘레의 여백(px)
 /** 땅의 모양. 한 글자가 땅 그림 한 장이다. 월드맵을 넓히면 줄과 칸을 더한다 */
 const LAND = ['iiissffff', 'iissmmfww', 'ssmmmffww', 'smmmmmcdd', 'fffmmccdd', 'fwwmmcdll', 'wwwfmclll'];
 const GROUND: Record<string, string> = { s: 'snow', i: 'ice', f: 'forest', m: 'meadow', c: 'canyon', d: 'desert', w: 'swamp', l: 'lava' };
@@ -36,7 +36,8 @@ export const noteLevels = (state: GameState) => { for (const h of Object.values(
 
 export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onClear }: { state: GameState; busy: boolean; focus: Point & { n: number }; heroId: string | null; bubble: { at: Point; content: ReactNode } | null; tools: ReactNode; onHero: (h: HeroState, near: boolean) => void; onOpen: (id: string) => void; onClear: () => void }) {
   const box = useRef<HTMLDivElement>(null), drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
-  const [zoom, setZoom] = useState(1);
+  const [scale, setScale] = useState<{ zoom: number; middle: Point }>({ zoom: 1, middle: focus }), { zoom } = scale;
+  const pinch = useRef<{ from: Point; zoom: number; wide: number } | null>(null);
   const [view, setView] = useState({ left: 0, top: 0, width: 0, height: 0 });
   const [flash, setFlash] = useState<Record<string, number>>({}); // 방금 레벨이 오른 영웅 → 새 레벨
   const me = state.playerFactionId, { realms, monsters, sites, world } = scenario(state, CONTENT), size = world!;
@@ -46,8 +47,26 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
 
   const look = () => { const b = box.current!; setView({ left: b.scrollLeft, top: b.scrollTop, width: b.clientWidth, height: b.clientHeight }); };
   const go = (p: Point, behavior: ScrollBehavior) => { const b = box.current!; b.scrollTo({ left: left(p.x) - b.clientWidth / 2, top: top(p.y) - b.clientHeight / 2, behavior }); look(); };
-  const middle = useRef<Point>(focus); // 크게, 작게 볼 때 가운데를 지킨다
-  useLayoutEffect(() => go(middle.current, 'instant'), [zoom]);
+  useLayoutEffect(() => go(scale.middle, 'instant'), [scale]);
+  // 두 손가락(PC에서는 Ctrl+휠)으로 크게 작게 본다. 손가락 사이의 자리가 그대로 있게 한다
+  useEffect(() => {
+    const b = box.current!;
+    const off = (x: number, y: number) => { const r = b.getBoundingClientRect(); return { x: x - r.left, y: y - r.top }; };
+    const under = (p: Point): Point => ({ x: (b.scrollLeft + p.x - EDGE) / ax, y: (b.scrollTop + p.y - EDGE) / ay });
+    const hold = (from: Point, p: Point, want: number) => { const z = Math.max(0.25, Math.min(1.25, want)); setScale({ zoom: z, middle: { x: from.x - (p.x - b.clientWidth / 2) / (X * z), y: from.y - (p.y - b.clientHeight / 2) / (Y * z) } }); };
+    const touch = (e: TouchEvent) => {
+      if (e.touches.length !== 2) { pinch.current = null; delete b.dataset.pinch; return; }
+      if (e.cancelable) e.preventDefault();
+      const [p, q] = [e.touches[0]!, e.touches[1]!], mid = off((p.clientX + q.clientX) / 2, (p.clientY + q.clientY) / 2), wide = Math.max(20, Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY));
+      if (!pinch.current) { pinch.current = { from: under(mid), zoom, wide }; b.dataset.pinch = ''; } // 끌던 화면이 함께 미끄러지지 않게 멈춘다
+      else hold(pinch.current.from, mid, pinch.current.zoom * wide / pinch.current.wide);
+    };
+    const wheel = (e: WheelEvent) => { if (!e.ctrlKey) return; e.preventDefault(); const p = off(e.clientX, e.clientY); hold(under(p), p, zoom * Math.exp(-e.deltaY / 300)); };
+    const names = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
+    for (const n of names) b.addEventListener(n, touch, { passive: false });
+    b.addEventListener('wheel', wheel, { passive: false });
+    return () => { for (const n of names) b.removeEventListener(n, touch); b.removeEventListener('wheel', wheel); };
+  }, [zoom]);
   const first = useRef(true);
   useEffect(() => { if (first.current) first.current = false; else go(focus, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'); }, [focus]);
 
@@ -77,8 +96,8 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
 
   return (
     <div className="worldbox">
-      <div className={`world${zoom < 1 ? ' small' : ''}`} ref={box}
-        onScroll={() => { look(); const b = box.current!; middle.current = { x: (b.scrollLeft + b.clientWidth / 2 - EDGE) / ax, y: (b.scrollTop + b.clientHeight / 2 - EDGE) / ay }; }}
+      <div className={`world${zoom < 0.5 ? ' small' : ''}`} ref={box}
+        onScroll={look}
         onPointerDown={e => { drag.current = null; if (e.pointerType === 'mouse') { const b = box.current!; drag.current = { x: e.clientX, y: e.clientY, left: b.scrollLeft, top: b.scrollTop, moved: false }; } }}
         onClick={e => { if (!drag.current?.moved && !(e.target as Element).closest('button')) onClear(); }}
         onPointerMove={e => { const d = drag.current; if (!d || !e.buttons) return; if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true; if (d.moved) box.current!.scrollTo({ left: d.left + d.x - e.clientX, top: d.top + d.y - e.clientY, behavior: 'instant' }); }}>
@@ -89,13 +108,12 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           {night && <div className="dark" />}
           {realms.filter(r => !state.cities[r.id] && seen(at(r.id))).map(r => {
             const { ally, favor, vassal } = realmState(state, r.id);
-            return button(r.id, 'city', art('town', r.raceId), placeName(state, CONTENT, r.id), `${shield(r.id)}${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(' 시대', '')} Lv.${realmLevel(state, r)}${vassal ? ' 속국' : ally ? (state.league ? ' 연합' : ' 동맹') : ''}`, 72, tone(ally, favor, vassal));
+            return button(r.id, 'city', castleArt(state, r.id), placeName(state, CONTENT, r.id), `${shield(r.id)}${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(' 시대', '')} Lv.${realmLevel(state, r)}${vassal ? ' 속국' : ally ? (state.league ? ' 연합' : ' 동맹') : ''}`, 72, tone(ally, favor, vassal));
           })}
-          {Object.values(state.cities).map(c => button(c.id, `city ${c.ownerId === me ? 'mine' : ''}`, art('town', c.ownerId ? state.factions[c.ownerId]!.raceId : 'human'), c.name, `${shield(c.id)}${c.ownerId === me ? '내 성' : '적'} · ${num(headcount(c.troops))}명`, 88, c.ownerId === me ? [] : tone(false, 0)))}
+          {Object.values(state.cities).map(c => button(c.id, `city ${c.ownerId === me ? 'mine' : ''}`, castleArt(state, c.id), c.name, `${shield(c.id)}${c.ownerId === me ? '내 성' : '적'} · ${num(headcount(c.troops))}명`, 88, c.ownerId === me ? [] : tone(false, 0)))}
           {sites.map(d => {
-            if (!seen(at(d.id))) return null;
-            const x = state.sites[d.id]!, kind = siteKind(state, CONTENT, d.id), mine = ownerOf(state, d.id) === me;
-            return button(d.id, mine ? 'mine' : '', art(kind.id === 'forest' && x.level ? 'lumber' : kind.id, ''), d.name, !mine ? `중립 · ${num(headcount(x.troops))}명` : kind.buildingId ? (x.level ? `제재소 Lv.${x.level}` : '제재소 터') : `인부 ${num(x.workers)}명`);
+            const x = state.sites[d.id]!, mine = ownerOf(state, d.id) === me;
+            return !siteGone(x) && button(d.id, mine ? 'mine' : 'site', art(siteKind(state, CONTENT, d.id).id, '', ''), placeName(state, CONTENT, d.id), `Lv.${x.level}${mine ? ` · 남은 ${short(siteLeft(state, CONTENT, x))}` : ''}`);
           })}
           {monsters.map(m => {
             const left = respawnIn(state, m.id);
@@ -131,8 +149,6 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
       </div>
       <div className="tools">
         {tools}
-        <button aria-label="작게 보기" disabled={zoom <= 0.5} onClick={() => setZoom(z => z - 0.25)}>−</button>
-        <button aria-label="크게 보기" disabled={zoom >= 1.25} onClick={() => setZoom(z => z + 0.25)}>+</button>
       </div>
       {Object.entries(flash).length > 0 && <p className="levelup" role="status">{Object.entries(flash).map(([id, n]) => `${state.heroes[id]?.name ?? ''} 레벨 업! Lv.${n}`).join(' · ')}</p>}
     </div>
