@@ -2,15 +2,16 @@
 import type { Amounts, UnitDef } from './content.ts';
 
 export type BattleUnit = Pick<UnitDef, 'id' | 'row' | 'attack' | 'defense' | 'hp'>;
-/** attack, defense: 부대 전체의 보너스(%). rows: 한 줄에만 더하는 보너스(%).
+/** attack, defense: 부대 전체의 보너스(%). rows: 한 줄에만 더하는 보너스(%). units: 한 병종의 공격과 체력에 곱하는 보너스(%).
     boost: 성 보너스(%). 병력과 영웅의 공격과 방어 모두에 곱한다.
     hero: 이끄는 영웅의 전투력. 여럿이 함께 지키면 더한 값이다. 병력의 전투력에 (영웅의 전투력 x ratio)%만큼 곱하고, 영웅의 몫을 따로 더한다 */
-export interface Side { troops: Amounts; attack: number; defense: number; rows?: Record<UnitDef['row'], { attack: number; defense: number }>; hero?: { attack: number; defense: number; ratio: number }; boost?: number }
+export interface Side { troops: Amounts; attack: number; defense: number; rows?: Record<UnitDef['row'], { attack: number; defense: number }>; units?: Amounts; hero?: { attack: number; defense: number; ratio: number }; boost?: number }
 /** rounds: 라운드마다 남은 [공격군, 수비군]. parties: 함께 공격한 부대마다 남은 병력. health: 수비군에게 남은 체력의 비율(0~1) */
 export interface BattleResult { won: boolean; attacker: Amounts; parties: Amounts[]; defender: Amounts; health: number; rounds: [number, number][]; rng: number }
 
 const MAX_ROUNDS = 50;
 const boosted = (s: Side) => 1 + (s.boost ?? 0) / 100;
+const star = (s: Side, id: string) => 1 + (s.units?.[id] ?? 0) / 100;
 const heroes = (sides: Side[], key: 'attack' | 'defense') => sides.reduce((n, s) => n + (s.hero?.[key] ?? 0) * boosted(s), 0);
 
 /** 0 이상 1 미만의 값과 다음 난수 상태(mulberry32) */
@@ -29,9 +30,9 @@ function army(units: BattleUnit[], sides: Side[]) {
   const heroAttack = heroes(sides, 'attack'), heroDefense = heroes(sides, 'defense');
   let guard = heroDefense * GUARD; // 다 닳으면 병력이 다친다
   const groups = sides.flatMap((side, party) => { const { attack: heroAttack, defense: heroDefense, ratio } = side.hero ?? { attack: 0, defense: 0, ratio: 0 }; return units.map(({ id, row, attack, hp, defense }) => ({
-    id, row, party, attack: attack * (100 + side.attack + (side.rows?.[row].attack ?? 0)) * (1 + heroAttack * ratio / 100) * boosted(side),
+    id, row, party, attack: attack * (100 + side.attack + (side.rows?.[row].attack ?? 0)) * (1 + heroAttack * ratio / 100) * boosted(side) * star(side, id),
     count: Object.hasOwn(side.troops, id) ? side.troops[id]! : 0,
-    health: hp * (100 + defense + side.defense + (side.rows?.[row].defense ?? 0)) / 100 * (1 + heroDefense * ratio / 100) * boosted(side),
+    health: hp * (100 + defense + side.defense + (side.rows?.[row].defense ?? 0)) / 100 * (1 + heroDefense * ratio / 100) * boosted(side) * star(side, id),
     wounds: 0, // 한 명을 쓰러뜨리지 못하고 남은 피해. 다음 라운드로 이어진다
   })); });
   const rows = ['front', 'back'].map(row => groups.filter(g => g.row === row));

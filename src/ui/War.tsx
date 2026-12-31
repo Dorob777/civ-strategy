@@ -3,15 +3,15 @@ import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { josa } from '../content/lines.ts';
-import type { Amounts, MonsterDef } from '../core/content.ts';
+import { unitName, type Amounts, type MonsterDef } from '../core/content.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmLevel, realmState } from '../core/realm.ts';
-import { allied, friendly, vassals, bounty, campOf, foeHome, headcount, isNight, lossRate, marchBlock, marchTime, monster, ownerOf, placeName, position, powers, preyAt, rallyBlock, realm, recallBlock, respawnIn, scenario, seen, siege, siteGone, siteKind, siteLeft, siteSeconds, sunPower, troopCap, winChance, type FoeState, type GameState, type March, type Report, type SiteState } from '../core/sim.ts';
+import { allied, friendly, vassals, bounty, campOf, foeHome, headcount, isNight, lossRate, marchBlock, marchTime, monster, ownerOf, placeName, position, powers, preyAt, rallyBlock, realm, recallBlock, respawnIn, scenario, seen, siege, siteGone, siteKind, siteLeft, siteSeconds, sunPower, troopCap, troopRace, winChance, type FoeState, type GameState, type March, type Report, type SiteState } from '../core/sim.ts';
 import { League, pleaText, Realm, Scout } from './Diplomacy.tsx';
 import { Annals } from './Events.tsx';
 import { face, Hero, HeroDetail } from './Heroes.tsx';
 import { ItemCard } from './Items.tsx';
-import { amountText, art, castleArt, duration, num, Pic, Sheet, troopText, Wall } from './parts.tsx';
+import { amountText, art, castleArt, duration, num, Pic, Sheet, troopText, Unit, Wall } from './parts.tsx';
 import { Amount } from './Train.tsx';
 import { heroSpot, World, type Point } from './World.tsx';
 
@@ -75,11 +75,11 @@ export function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene
             <ul>
               {scouts.map(([id, x]) => <li key={id}><span>🔭 정찰병 → {placeName(state, CONTENT, id)}<small>{x.at > state.tick ? `${duration(x.at - state.tick)} 남음` : `도착. ${duration(x.until - state.tick)} 더 지켜봄`}</small></span><button onClick={() => { close(); setOpen(id); }}>보기</button></li>)}
               {armies.map(a => {
-                if (a.camped) return <li key={a.id}><span>{state.heroes[a.heroId]!.name} · 들판에서 대기 중<small>{troopText(a.troops)}</small></span></li>;
+                if (a.camped) return <li key={a.id}><span>{state.heroes[a.heroId]!.name} · 들판에서 대기 중<small>{troopText(a.troops, troopRace(state, a.ownerId))}</small></span></li>;
                 const total = a.arriveAt - a.departAt, left = Math.max(0, a.arriveAt - state.tick);
                 return (
                   <li key={a.id}>
-                    <span>{state.heroes[a.heroId]!.name} → {placeName(state, CONTENT, a.toId)}<small>{troopText(a.troops)} · {left ? `${duration(left)} 남음` : '도착'}{a.fightAt > a.arriveAt && ` · 연합이 모이는 ${duration(a.fightAt - state.tick)} 뒤에 공격`}{headcount(a.loot) > 0 && ` · 약탈품: ${amountText(a.loot)}`}</small></span>
+                    <span>{state.heroes[a.heroId]!.name} → {placeName(state, CONTENT, a.toId)}<small>{troopText(a.troops, troopRace(state, a.ownerId))} · {left ? `${duration(left)} 남음` : '도착'}{a.fightAt > a.arriveAt && ` · 연합이 모이는 ${duration(a.fightAt - state.tick)} 뒤에 공격`}{headcount(a.loot) > 0 && ` · 약탈품: ${amountText(a.loot)}`}</small></span>
                     <progress max={total} value={Math.max(0, total - left)} aria-label="행군 진행" />
                   </li>
                 );
@@ -119,7 +119,7 @@ export function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene
       )}
       {city && !target && (
         <Sheet title={city.name} onClose={() => setOpen(null)}>
-          <p>수비군: {troopText(city.troops)}</p>
+          <p>수비군: {troopText(city.troops, troopRace(state, city.ownerId))}</p>
           <Wall state={state} id={city.id} />
           <button className="primary" disabled={siege(state, CONTENT, city.id).shield > 0} onClick={() => attack(city.id)}>이곳으로 출정</button>
         </Sheet>
@@ -167,7 +167,7 @@ function Foe({ state, foe, onGo }: { state: GameState; foe: FoeState; onGo: () =
   const def = foeHome(state, CONTENT, foe), left = foe.arriveAt - state.tick, raid = state.cities[foe.toId]?.ownerId === state.playerFactionId, ally = friendly(state, foe.realmId), gain = bounty(state, CONTENT, foe);
   return (
     <>
-      <div className="realm"><Pic src={`h-${def.raceId}-${foe.sex}.webp`} /><p>{CONTENT.races.find(r => r.id === def.raceId)!.name} {CONTENT.classes.find(c => c.id === foe.classId)!.name} Lv.{foe.level}<br /><small>{placeName(state, CONTENT, def.id)}의 부대 · {troopText(foe.troops)}</small></p></div>
+      <div className="realm"><Pic src={`h-${def.raceId}-${foe.sex}.webp`} /><p>{CONTENT.races.find(r => r.id === def.raceId)!.name} {CONTENT.classes.find(c => c.id === foe.classId)!.name} Lv.{foe.level}<br /><small>{placeName(state, CONTENT, def.id)}의 부대 · {troopText(foe.troops, def.raceId)}</small></p></div>
       {foe.goneAt !== null ? <p>들판을 떠났습니다.</p> : raid ? <p className="short">{josa(`${state.cities[foe.toId]!.name}을(를)`)} 공격하러 오고 있습니다. {duration(left)} 뒤에 도착합니다. 막지 못하면 그 성의 자원 {CONTENT.rules.raidLoss}%를 빼앗기고 내구도가 {CONTENT.rules.wallHit} 깎입니다.</p> : <p>{josa(`${placeName(state, CONTENT, foe.toId)}(으)로`)} 가고 있습니다. {duration(left)} 뒤에 도착하면 들판에서 사라집니다.</p>}
       <p>이기면: 금화 약 {num(gain.gold)}, 장비 {gain.drops}개, 자재 약 {num(gain.spoils)}, 경험치 {num(gain.xp)}. 그 성의 수비군도 줄어들어 {duration(CONTENT.rules.realmHeal)}에 걸쳐 회복합니다.</p>
       <button className="primary" disabled={ally || foe.goneAt !== null} onClick={onGo}>{ally ? '우리 편의 부대입니다' : '들판에서 막아서기'}</button>
@@ -280,7 +280,7 @@ function Rally({ state, game, toId, first, onDone }: { state: GameState; game: G
           return (
             <li key={h.id}>
               <button className={`g${h.grade}`} aria-pressed={on} disabled={!on && chosen.length >= max} onClick={() => toggle(h)}><img src={face(h)} alt="" /><span><b>{h.name} Lv.{h.level}</b><small>{h.cityId === null ? '들판에서 대기 중' : state.cities[h.cityId]!.name} · {m ? `병력 ${num(headcount(m.troops))}/` : h.cityId === null ? `병력 ${num(headcount(campOf(state, h.id)!.troops))}/` : '한도 '}{num(cap)}명{m && headcount(m.troops) > 0 && ` · ⏱ ${duration(marchTime(state, CONTENT, m))}`}</small></span><b>{on ? '✓' : ''}</b></button>
-              {m && have && CONTENT.units.filter(u => have[u.id]).map(u => <Amount key={u.id} label={`${u.icon} ${u.name}`} value={m.troops[u.id] ?? 0} max={have[u.id]!} onChange={n => setPicks(p => ({ ...p, [h.id]: { ...m.troops, [u.id]: n } }))} />)}
+              {m && have && CONTENT.units.filter(u => have[u.id]).map(u => <Amount key={u.id} pic={<Unit id={u.id} race={troopRace(state, state.playerFactionId)} />} label={unitName(CONTENT, troopRace(state, state.playerFactionId), u.id)} value={m.troops[u.id] ?? 0} max={have[u.id]!} onChange={n => setPicks(p => ({ ...p, [h.id]: { ...m.troops, [u.id]: n } }))} />)}
             </li>
           );
         })}
@@ -311,7 +311,7 @@ function Send({ state, game, toId, first, onDone }: { state: GameState; game: Ga
         {heroes.map(h => <Hero key={h.id} state={state} hero={h}><button aria-pressed={h === hero} onClick={() => { setHeroId(h.id); setPicked(null); }}>{h === hero ? '선택됨' : '선택'}</button></Hero>)}
       </ul>
       <p>{camp ? '들판의 부대가 모두 함께 움직입니다' : `${from.name}에서 출발`} · 병력 {num(headcount(troops))}/{num(cap)}명</p>
-      {!camp && CONTENT.units.filter(u => from.troops[u.id]).map(u => <Amount key={u.id} label={`${u.icon} ${u.name}`} value={troops[u.id] ?? 0} max={from.troops[u.id] ?? 0} onChange={n => { setHeroId(hero.id); setPicked({ ...troops, [u.id]: n }); }} />)}
+      {!camp && CONTENT.units.filter(u => from.troops[u.id]).map(u => <Amount key={u.id} pic={<Unit id={u.id} race={troopRace(state, state.playerFactionId)} />} label={unitName(CONTENT, troopRace(state, state.playerFactionId), u.id)} value={troops[u.id] ?? 0} max={from.troops[u.id] ?? 0} onChange={n => { setHeroId(hero.id); setPicked({ ...troops, [u.id]: n }); }} />)}
       {!block && <p>⏱ {duration(marchTime(state, CONTENT, m))}{fighting && <> · 예상 <Verdict chance={seen(state, CONTENT, toId) ? winChance(state, CONTENT, m) : null} /><Sky state={state} m={[m]} /></>}</p>}
       {fighting && <><Versus state={state} m={m} /><Toll state={state} m={m} /></>}
       <button className="primary" disabled={!!block} onClick={() => { const r = game.command(m); if (r.ok) onDone(); else setError(r.reason); }}>{mine ? '병력 옮기기' : '공격하러 가기'}</button>
@@ -322,7 +322,7 @@ function Send({ state, game, toId, first, onDone }: { state: GameState; game: Ga
 
 function Battle({ state, r }: { state: GameState; r: Report }) {
   const field = !r.defend && !!r.rival && r.title === r.rival.name, fell = r.wall?.left === 0, prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? '');
-  const enemy = (t: Amounts) => prey ? (t[prey.id] ? `${prey.name}${prey.count > 1 ? ` ${t[prey.id]}마리` : ''}` : '없음') : troopText(t);
+  const enemy = (t: Amounts) => prey ? (t[prey.id] ? `${prey.name}${prey.count > 1 ? ` ${t[prey.id]}마리` : ''}` : '없음') : troopText(t, r.rival?.raceId ?? realm(state, CONTENT, r.placeId)?.raceId ?? 'human');
   const rounds: [number, number][] = [[headcount(r.sent), headcount(r.enemy)], ...r.rounds];
   const most = Math.max(1, ...rounds[0]!);
   return (
@@ -331,7 +331,7 @@ function Battle({ state, r }: { state: GameState; r: Report }) {
       <table>
         <thead><tr><th>병력</th><th>싸우기 전</th><th>남은 병력</th></tr></thead>
         <tbody>
-          <tr><th>우리</th><td>{troopText(r.sent)}</td><td>{troopText(r.left)}</td></tr>
+          <tr><th>우리</th><td>{troopText(r.sent, troopRace(state, r.ownerId))}</td><td>{troopText(r.left, troopRace(state, r.ownerId))}</td></tr>
           <tr><th>상대</th><td>{enemy(r.enemy)}</td><td>{enemy(r.enemyLeft)}</td></tr>
         </tbody>
       </table>

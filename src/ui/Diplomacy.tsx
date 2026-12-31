@@ -30,7 +30,7 @@ export function Realm({ state, def, game, onGo }: { state: GameState; def: Realm
       {lord && <p>{placeName(state, CONTENT, lord)}에 점령되어 있습니다.</p>}
       {held.length > 0 && <p>차지한 성: {held.map(id => placeName(state, CONTENT, id)).join(', ')}</p>}
       {friends.length > 0 && <p>{friends.length + 1 >= R.leagueMin ? '연합' : '동맹'}: {friends.map(id => placeName(state, CONTENT, id)).join(', ')}</p>}
-      {!seen(state, CONTENT, def.id) ? <><p>수비군: 정찰해야 알 수 있습니다.</p><Scout state={state} def={def} game={game} /></> : <p>{state.scouts[def.id] && !friendly(state, def.id) && <small className="can">🔭 정찰병이 {duration(state.scouts[def.id]!.until - state.tick)} 더 지켜봅니다.<br /></small>}수비군: 영웅 {realmHeroes(realmLevel(state, def))}명, 병력 {troopText(realmTroops(state, CONTENT, def))}{r.hurt && r.hurt.until > state.tick && <small className="ready"> · 지난 싸움으로 줄었습니다. {duration(r.hurt.until - state.tick)} 뒤까지 조금씩 회복합니다.</small>}</p>}
+      {!seen(state, CONTENT, def.id) ? <><p>수비군: 정찰해야 알 수 있습니다.</p><Scout state={state} def={def} game={game} /></> : <p>{state.scouts[def.id] && !friendly(state, def.id) && <small className="can">🔭 정찰병이 {duration(state.scouts[def.id]!.until - state.tick)} 더 지켜봅니다.<br /></small>}수비군: 영웅 {realmHeroes(realmLevel(state, def))}명, 병력 {troopText(realmTroops(state, CONTENT, def), def.raceId)}{r.hurt && r.hurt.until > state.tick && <small className="ready"> · 지난 싸움으로 줄었습니다. {duration(r.hurt.until - state.tick)} 뒤까지 조금씩 회복합니다.</small>}</p>}
       <Wall state={state} id={def.id} />
       <h3>외교</h3>
       <div className="amount"><span>친밀도</span><b>{r.favor}/100</b><progress max={100} value={r.favor} aria-label="친밀도" /></div>

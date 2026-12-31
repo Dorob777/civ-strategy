@@ -1,5 +1,6 @@
 /* 게임 상태와 규칙. 화면, 실제 시계, Math.random을 쓰지 않는다. 상태는 execute, tick, runClosed로만 바뀐다 */
 import { armyPower, nextRandom, resolveBattle, type BattleResult, type BattleUnit, type Power, type Side } from './battle.ts';
+import { unitName } from './content.ts';
 import type { AgeDef, Amounts, Content, Effect, MonsterDef, RealmDef, Requirement, ScenarioDef, SiteKindDef, Step, WorldDef } from './content.ts';
 import { baseCap, classOf, gradeOf, heroPower, recruit, roleStat, startHeroes, type HeroState, type Recruit } from './hero.ts';
 import { enhanceStep, gearSum, itemGrade, itemOdds, kindOf, rollItem, sellPrice, type Item, type OwnedItem } from './item.ts';
@@ -351,12 +352,14 @@ export const headcount = (troops: Amounts): number => Object.values(troops).redu
 export const cityTasks = <K extends Task['kind']>(state: GameState, cityId: string, kind: K) =>
   Object.values(state.tasks).filter((t): t is Extract<Task, { kind: K }> => t.cityId === cityId && t.kind === kind);
 
+/** 이 나라 병력의 종족 */
+export const troopRace = (state: GameState, factionId: string | null): string => (factionId !== null && state.factions[factionId]?.raceId) || 'human';
 /** 화면과 알림에 쓰는 작업 이름 */
-export function taskName(content: Content, t: Task): string {
+export function taskName(state: GameState, content: Content, t: Task): string {
   const age = (id: string) => `${content.ages.find(a => a.id === id)!.name} 시대`;
   switch (t.kind) {
     case 'build': return `${content.buildings.find(b => b.id === t.buildingId)!.name} Lv.${t.level}`;
-    case 'train': return `${content.units.find(u => u.id === t.unitId)!.name} ${t.count}명`;
+    case 'train': return `${unitName(content, troopRace(state, state.cities[t.cityId]!.ownerId), t.unitId)} ${t.count}명`;
     case 'heal': return `부상병 ${headcount(t.troops)}명 치료`;
     case 'research': return `${content.techs.find(x => x.id === t.techId)!.name} 연구`;
     case 'nation': return `나라의 ${age(t.ageId)}`;
@@ -668,6 +671,7 @@ function sides(state: GameState, content: Content, parties: Party[], placeId: st
     return {
       troops, attack: n('attack'), defense: n('defense') + (castle === null ? 0 : n('cityDefense')), boost: castle ?? 0,
       rows: { front: { attack: n('front:attack'), defense: n('front:defense') }, back: { attack: n('back:attack'), defense: n('back:defense') } },
+      units: Object.fromEntries(content.units.map(u => [u.id, n(`unit:${u.id}`)])),
       ...(all.length && { hero: { attack: all.reduce((n, h) => n + h.attack, 0), defense: all.reduce((n, h) => n + h.defense, 0), ratio: content.rules.heroRatio / all.length } }),
     };
   };

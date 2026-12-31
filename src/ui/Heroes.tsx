@@ -4,7 +4,7 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { STATS } from '../core/content.ts';
 import { classOf, gradeOdds, gradeOf, heroPower, heroStats, roleOf, roleStat, type HeroState, type Recruit } from '../core/hero.ts';
-import { cityHeroes, cityStats, gear, housed, stock, troopCap, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
+import { cityHeroes, cityStats, gear, housed, stock, troopCap, troopRace, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
 import { Captives, Cinema, type Moment } from './Captives.tsx';
 import { Gear } from './Items.tsx';
 import { Confirm, duration, effectText, num, Sheet, Troops } from './parts.tsx';
@@ -42,7 +42,7 @@ export function HeroDetail({ state, hero, game }: { state: GameState; hero: Hero
       <p className="doing"><Vital state={state} hero={hero} /><br /><small>{heroDoing(state, hero)}</small></p>
       <ul className="heroes"><Hero state={state} hero={hero} /></ul>
       <Gear state={state} hero={hero} game={game} />
-      {army && <><h3>함께 다니는 병력</h3><Troops troops={army.troops} /></>}
+      {army && <><h3>함께 다니는 병력</h3><Troops troops={army.troops} race={troopRace(state, army.ownerId)} /></>}
     </>
   );
 }

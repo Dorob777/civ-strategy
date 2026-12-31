@@ -10,7 +10,7 @@ export type Requirement =
 /** 도시의 값은 건물의 효과와 그 나라가 배운 연구의 효과를 stat마다 더한 것이다.
     건물만: shopLuck(상점에 높은 등급이 나올 운), enhanceMax(강화할 수 있는 단계), find:<자원 ID>(시간당 평균 몇 개를 우연히 찾는지), heroLuck(선술집에 높은 등급이 올 운), produce:<자원 ID>(시간당), drill:<건물 ID>(그 훈련소의 훈련 속도 +%), store(자원마다 보관 한도), beds(병원에 누울 수 있는 부상병), popCap(인구 한도), popGrow(시간당 인구)
     건물, 연구, 종족(+%): buildSpeed, researchSpeed, trainSpeed
-    연구, 종족(+%): boost:<자원 ID>(생산), attack, defense(부대 전체), front:attack, front:defense(앞줄), back:attack, back:defense(뒷줄),
+    연구, 종족(+%): boost:<자원 ID>(생산), attack, defense(부대 전체), front:attack, front:defense(앞줄), back:attack, back:defense(뒷줄), unit:<병종 ID>(그 병종의 공격과 체력),
     marchSpeed(행군), cityDefense(성을 지킬 때의 방어), troopCap(영웅의 병력 한도), revive(전투가 끝난 뒤 돌아오는 전사자) */
 export interface Effect { stat: string; value: number }
 /** 비용을 내고 시간이 지나면 끝나는 일. 조건은 비용을 내는 도시에서 본다. time: 초 */
@@ -136,7 +136,8 @@ export interface ClassDef { id: string; name: string; kind: string; weapon: stri
 export interface GradeDef { name: string; points: number; perLevel: number; cost: Amounts; odds: Growth }
 /** 세력이 고르는 종족. effects의 값은 음수(약점)도 된다. classes: 이 종족의 영웅이 갖는 직업. 첫째와 마지막은 시작 영웅의 직업이다 */
 /** sun: 힘을 더 내는 때 */
-export interface RaceDef { sun: 'day' | 'night'; id: string; name: string; icon: string; about: string; effects: Effect[]; classes: string[]; names: Record<'m' | 'f', string[]> }
+/** troops: 병종마다 이 종족이 부르는 이름 */
+export interface RaceDef { troops: Record<string, string>; sun: 'day' | 'night'; id: string; name: string; icon: string; about: string; effects: Effect[]; classes: string[]; names: Record<'m' | 'f', string[]> }
 
 /** 월드맵의 자원지. levels: 레벨마다의 매장량(reserve)과 분당 생산량(perMinute). find: 레벨마다 시간당 평균 몇 개를 우연히 찾는 자원 */
 export interface SiteKindDef { id: string; name: string; icon: string; resourceId: string; levels: { perMinute: number; reserve: number }[]; find?: { resourceId: string } & Growth }
@@ -310,7 +311,9 @@ export function checkContent(c: Content): string[] {
   };
   for (const id of ['attack', 'finance']) if (c.races.length && !roles.has(id)) errors.push(`영웅 유형: 시작 영웅의 유형 "${id}"가 없다`);
   if (!(rules.heroRatio >= 0)) errors.push('규칙: 잘못된 heroRatio');
+  for (const u of units) techStats.add(`unit:${u}`);
   for (const r of c.races) {
+    for (const [id, name] of Object.entries(r.troops)) if (!units.has(id) || !name) errors.push(`${r.id}: 잘못된 병종 이름 "${id}"`);
     mixed(r.id, r.effects);
     if (r.sun !== 'day' && r.sun !== 'night') errors.push(`${r.id}: 힘을 내는 때가 없다`);
     if (!r.classes.length || r.classes.some(x => !classes.has(x))) errors.push(`${r.id}: 잘못된 직업`);
@@ -397,3 +400,6 @@ function unreachable(c: Content): string[] {
     ...ages.slice(age + 1).map(x => `${x.id}: 발전할 수 없다`),
   ];
 }
+
+/** 이 종족이 부르는 병종의 이름 */
+export const unitName = (c: Content, raceId: string, unitId: string): string => c.races.find(r => r.id === raceId)?.troops[unitId] ?? c.units.find(u => u.id === unitId)!.name;

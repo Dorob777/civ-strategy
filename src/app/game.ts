@@ -66,7 +66,7 @@ export function createGame(content: Content, store: Store, now: () => number, se
     run(s);
     const done = tasks.filter(t => !Object.hasOwn(s.tasks, t.id) && mine(t));
     const empty = dug.filter(x => s.sites[x.id]!.cityId === null && mine(x)).map(x => placeName(s, content, x.id));
-    return [done.length ? `완료: ${done.map(t => taskName(content, t)).join(', ')}` : '', empty.length ? `매장량이 바닥나 사라짐: ${empty.join(', ')}` : ''].filter(Boolean).join('. ');
+    return [done.length ? `완료: ${done.map(t => taskName(s, content, t)).join(', ')}` : '', empty.length ? `매장량이 바닥나 사라짐: ${empty.join(', ')}` : ''].filter(Boolean).join('. ');
   }
 
   /** 꺼 둔 시간을 반영하고 무엇이 달라졌는지 알린다 */

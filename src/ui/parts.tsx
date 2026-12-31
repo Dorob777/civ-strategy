@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { josa } from '../content/lines.ts';
-import type { Amounts, Effect, Requirement, Step } from '../core/content.ts';
+import { unitName, type Amounts, type Effect, type Requirement, type Step } from '../core/content.ts';
 import { realmAge, realmLevel } from '../core/realm.ts';
 import { castleBonus, cityAge, cityStats, defence, meets, realm, seen, siege, slotPrice, stock, taskName, taskTime, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
 
@@ -53,15 +53,19 @@ const STATS: Record<string, [name: string, unit: string]> = {
 };
 for (const r of CONTENT.resources) { STATS[`produce:${r.id}`] = [`${r.name} 생산`, '/시간']; STATS[`boost:${r.id}`] = [`${r.name} 생산`, '%']; STATS[`find:${r.id}`] = [`${r.name} 발견(평균)`, '/시간']; }
 for (const b of CONTENT.buildings) STATS[`drill:${b.id}`] = [b.id === 'hospital' ? '치료 속도' : '이곳의 훈련 속도', '%'];
-export const troopText = (t: Amounts) => CONTENT.units.filter(u => t[u.id]).map(u => `${u.name} ${num(t[u.id]!)}`).join(', ') || '없음';
+export const troopText = (t: Amounts, race: string) => CONTENT.units.filter(u => t[u.id]).map(u => `${unitName(CONTENT, race, u.id)} ${num(t[u.id]!)}`).join(', ') || '없음';
 export const amountText = (t: Amounts) => CONTENT.resources.filter(r => t[r.id]).map(r => `${r.name} ${num(t[r.id]!)}`).join(', ') || '없음';
 export const statName = (stat: string) => STATS[stat]?.[0] ?? stat;
 export const statValue = (stat: string, n: number) => `${num(n)}${STATS[stat]?.[1] ?? ''}`;
-export const effectText = (effects: Effect[]) => effects.map(e => `${statName(e.stat)} ${e.value > 0 ? '+' : ''}${statValue(e.stat, e.value)}`).join(' · ');
+export const effectText = (effects: Effect[]) => effects.filter(e => !e.stat.startsWith('unit:')).map(e => `${statName(e.stat)} ${e.value > 0 ? '+' : ''}${statValue(e.stat, e.value)}`).join(' · ');
+/** 이 종족의 대표 병종이면 그 보너스(%), 아니면 0 */
+export const star = (race: string, unitId: string): number => CONTENT.races.find(r => r.id === race)?.effects.find(e => e.stat === `unit:${unitId}`)?.value ?? 0;
+/** 종족마다 다른 병종의 그림 */
+export const Unit = ({ id, race }: { id: string; race: string }) => <img className="unit" src={`u-${race}-${id}.webp`} alt="" />;
 /** 병종의 그림 위에 수를 적은 줄 */
-export const Troops = ({ troops }: { troops: Amounts }) => {
+export const Troops = ({ troops, race }: { troops: Amounts; race: string }) => {
   const list = CONTENT.units.filter(u => troops[u.id]);
-  return list.length ? <ul className="troops">{list.map(u => <li key={u.id}><b>{num(troops[u.id]!)}</b><span aria-hidden="true">{u.icon}</span><small>{u.name}</small></li>)}</ul> : <p>병력이 없습니다.</p>;
+  return list.length ? <ul className="troops">{list.map(u => <li key={u.id}><b>{num(troops[u.id]!)}</b><Unit id={u.id} race={race} /><small>{unitName(CONTENT, race, u.id)}{star(race, u.id) > 0 && <span className="can"> ★</span>}</small></li>)}</ul> : <p>병력이 없습니다.</p>;
 };
 /** 성의 내구도와 보호막 */
 export function Wall({ state, id }: { state: GameState; id: string }) {
@@ -125,7 +129,7 @@ export function Tasks({ state, tasks, game, where }: { state: GameState; tasks: 
         const back = active ? `자원의 ${CONTENT.rules.refundStarted * 100}%만 돌려받습니다.` : '자원을 모두 돌려받습니다.';
         return (
           <li key={t.id}>
-            <span>{taskName(CONTENT, t)}<small>{where && `${state.cities[t.cityId]!.name} · `}{active ? `${duration(left)} 남음` : '순서 대기'}</small></span>
+            <span>{taskName(state, CONTENT, t)}<small>{where && `${state.cities[t.cityId]!.name} · `}{active ? `${duration(left)} 남음` : '순서 대기'}</small></span>
             <Confirm label="취소" text={`${back}${t.kind === 'train' ? ' 인구는 모두 돌아옵니다.' : t.kind === 'heal' ? ' 부상병은 병원에 남습니다.' : ''} 취소할까요?`} yes="취소하기" no="계속하기"
               onYes={() => { game.command({ type: 'cancelTask', taskId: t.id }); }} />
             {active && <progress max={total} value={total - left} aria-label="진행" />}
@@ -147,4 +151,7 @@ export function Slots({ state, city, game, kind, used }: { state: GameState; cit
   );
 }
 /** 이 종족이 힘을 더 내는 때 */
-export const sunText = (raceId: string) => CONTENT.races.find(r => r.id === raceId)!.sun === 'day' ? `☀️ 낮에 공격·방어 +${CONTENT.rules.sunBonus}%` : `🌙 밤에 공격·방어 +${CONTENT.rules.sunBonus}%`;
+export const sunText = (raceId: string) => {
+  const best = CONTENT.units.filter(u => star(raceId, u.id));
+  return `${CONTENT.races.find(r => r.id === raceId)!.sun === 'day' ? '☀️ 낮' : '🌙 밤'}에 공격·방어 +${CONTENT.rules.sunBonus}%${best.length ? ` · ★ 대표 병종 ${best.map(u => unitName(CONTENT, raceId, u.id)).join(', ')}` : ''}`;
+};

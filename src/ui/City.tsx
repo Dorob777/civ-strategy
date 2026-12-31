@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { BuildingDef } from '../core/content.ts';
-import { buildBlock, cityAge, citySites, cityStats, cityTasks, levelOf, meets, openPlots, siteKind, stock, upkeep, type CityState, type GameState } from '../core/sim.ts';
+import { buildBlock, cityAge, citySites, cityStats, cityTasks, levelOf, meets, openPlots, siteKind, stock, troopRace, upkeep, type CityState, type GameState } from '../core/sim.ts';
 import { Roster } from './Heroes.tsx';
 import { art, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
@@ -89,8 +89,8 @@ function Army({ state, city, game }: Props) {
     <>
       <Wall state={state} id={city.id} />
       <h3>성의 병력</h3>
-      <Troops troops={city.troops} />
-      {out.map(a => <div key={a.id}><h3>{state.heroes[a.heroId]!.name}의 부대 <small>{a.camped ? '들판에서 대기 중' : a.toId === a.homeId ? '돌아오는 중' : '파견 중'}</small></h3><Troops troops={a.troops} /></div>)}
+      <Troops troops={city.troops} race={troopRace(state, city.ownerId)} />
+      {out.map(a => <div key={a.id}><h3>{state.heroes[a.heroId]!.name}의 부대 <small>{a.camped ? '들판에서 대기 중' : a.toId === a.homeId ? '돌아오는 중' : '파견 중'}</small></h3><Troops troops={a.troops} race={troopRace(state, city.ownerId)} /></div>)}
       <h3>병원</h3>
       {levelOf(city, 'hospital') ? <Hospital state={state} city={city} game={game} /> : <p>건설 탭에서 병원을 지으면 쓰러진 병사의 {CONTENT.rules.woundShare * 100}%를 살려 치료할 수 있습니다.</p>}
       {ready.length > 1 && <div className="pick" role="group" aria-label="훈련소">{ready.map(b => <button key={b.id} aria-pressed={b === now} onClick={() => setCamp(b.id)}>{b.name}</button>)}</div>}

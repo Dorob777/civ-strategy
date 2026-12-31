@@ -2,16 +2,16 @@
 import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
-import type { Amounts } from '../core/content.ts';
-import { cityStats, cityTasks, freeBeds, headcount, healBlock, healStep, laneOf, meets, stock, taskTime, trainBlock, type CityState, type GameState } from '../core/sim.ts';
-import { building, duration, num, Tasks } from './parts.tsx';
+import { unitName, type Amounts } from '../core/content.ts';
+import { cityStats, cityTasks, freeBeds, headcount, healBlock, healStep, laneOf, meets, stock, taskTime, trainBlock, troopRace, type CityState, type GameState } from '../core/sim.ts';
+import { building, duration, num, star, Tasks, Unit } from './parts.tsx';
 
 /** 수를 밀거나 직접 적어 고른다 */
-export function Amount({ label, value, max, onChange }: { label: string; value: number; max: number; onChange: (n: number) => void }) {
+export function Amount({ label, pic, value, max, onChange }: { label: string; pic?: React.ReactNode; value: number; max: number; onChange: (n: number) => void }) {
   const set = (n: number) => onChange(Math.max(0, Math.min(max, Math.floor(n) || 0)));
   return (
     <div className="amount">
-      <span>{label}</span><b><input type="number" inputMode="numeric" aria-label={`${label} 수`} min={0} max={max} value={value} disabled={!max} onFocus={e => e.target.select()} onChange={e => set(Number(e.target.value))} />/{num(max)}</b>
+      <span>{pic}{label}</span><b><input type="number" inputMode="numeric" aria-label={`${label} 수`} min={0} max={max} value={value} disabled={!max} onFocus={e => e.target.select()} onChange={e => set(Number(e.target.value))} />/{num(max)}</b>
       <input type="range" aria-label={`${label} 밀어서 고르기`} min={0} max={max} value={value} disabled={!max} onChange={e => set(Number(e.target.value))} />
     </div>
   );
@@ -19,6 +19,7 @@ export function Amount({ label, value, max, onChange }: { label: string; value: 
 
 export function Train({ state, city, game, buildingId }: { state: GameState; city: CityState; game: Game; buildingId: string }) {
   const units = CONTENT.units.filter(u => u.buildingId === buildingId && meets(state, CONTENT, city, { type: 'age', id: u.ageId }));
+  const race = troopRace(state, city.ownerId);
   const [unitId, setUnitId] = useState(units.at(-1)?.id);
   const [wanted, setWanted] = useState(20);
   const unit = units.find(u => u.id === unitId) ?? units[0];
@@ -32,10 +33,11 @@ export function Train({ state, city, game, buildingId }: { state: GameState; cit
       <h3>훈련 {tasks.length}/{CONTENT.rules.trainQueue}</h3>
       <Tasks state={state} tasks={tasks} game={game} />
       <div className="pick" role="group" aria-label="병종">
-        {units.map(u => <button key={u.id} aria-pressed={u === unit} onClick={() => setUnitId(u.id)}>{u.icon} {u.name}</button>)}
+        {units.map(u => <button key={u.id} aria-pressed={u === unit} onClick={() => setUnitId(u.id)}><Unit id={u.id} race={race} />{unitName(CONTENT, race, u.id)}</button>)}
       </div>
+      {star(race, unit.id) > 0 && <p className="can">★ {CONTENT.races.find(r => r.id === race)!.name}의 대표 병종: 공격과 체력 +{star(race, unit.id)}%</p>}
       <p><small>{unit.row === 'front' ? '앞줄: 튼튼해서 뒷줄을 지킵니다.' : '뒷줄: 공격이 강하지만 앞줄이 무너지면 약합니다.'} 공격 {unit.attack} · 체력 {unit.hp} · 방어 {unit.defense}% · 빠르기 {unit.speed} · 1명에 {time(1)}</small></p>
-      <Amount label={unit.name} value={count} max={max} onChange={setWanted} />
+      <Amount label={unitName(CONTENT, race, unit.id)} value={count} max={max} onChange={setWanted} />
       <ul className="needs">
         {CONTENT.resources.filter(r => unit.cost[r.id]).map(r => { const n = unit.cost[r.id]!, ok = (held[r.id] ?? 0) >= n * Math.max(1, count); return <li key={r.id} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {r.name} {num(n * count)} <small>(1명에 {n}, 보유 {num(held[r.id] ?? 0)})</small></li>; })}
         <li>👥 인구 {num(unit.population * count)} <small>(남은 인구 {num(city.population)})</small></li>
@@ -60,7 +62,7 @@ export function Hospital({ state, city, game }: { state: GameState; city: CitySt
       <h3>부상병 자리 {num(beds - freeBeds(state, CONTENT, city))}/{num(beds)}</h3>
       <Tasks state={state} tasks={tasks} game={game} />
       {!units.length && <p>{tasks.length ? '기다리는 부상병이 없습니다.' : '부상병이 없습니다.'} 싸움에서 쓰러진 병사의 {CONTENT.rules.woundShare * 100}%가 자리가 있는 만큼 이곳으로 옵니다.</p>}
-      {units.map(u => <Amount key={u.id} label={`${u.icon} ${u.name}`} value={troops[u.id]!} max={city.wounded[u.id]!} onChange={n => setPicked({ ...troops, [u.id]: n })} />)}
+      {units.map(u => <Amount key={u.id} pic={<Unit id={u.id} race={troopRace(state, city.ownerId)} />} label={unitName(CONTENT, troopRace(state, city.ownerId), u.id)} value={troops[u.id]!} max={city.wounded[u.id]!} onChange={n => setPicked({ ...troops, [u.id]: n })} />)}
       {units.length > 0 && <>
         <ul className="needs">
           {CONTENT.resources.filter(r => cost[r.id]).map(r => { const ok = (held[r.id] ?? 0) >= cost[r.id]!; return <li key={r.id} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {r.name} {num(cost[r.id]!)} <small>(보유 {num(held[r.id] ?? 0)})</small></li>; })}

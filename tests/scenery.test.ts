@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import { CONTENT } from '../src/content/index.ts';
+import { armyPower } from '../src/core/battle.ts';
 import { LAYOUTS } from '../src/content/layouts.ts';
 import { layout, VILLAGE } from '../src/content/village.ts';
 import { lit, PIECES, relief, scatter } from '../src/ui/scatter.ts';
@@ -68,4 +69,22 @@ test('땅의 굴곡은 도시마다 다르고 늘 같으며, 볕과 그늘이 �
 
 test('모든 종족에 땅 그림과 풍경 조각이 있다', () => {
   for (const r of CONTENT.races) for (const f of [`vg-${r.id}.jpg`, ...PIECES.map(p => `v-${r.id}-${p.n}.webp`)]) assert(existsSync(new URL(`../public/${f}`, import.meta.url)), f);
+});
+
+test('모든 종족의 병종에 저마다의 이름과 그림이 있고, 대표 병종은 시대마다 하나씩이며 크기가 같다', () => {
+  const names = new Set<string>();
+  for (const r of CONTENT.races) {
+    for (const u of CONTENT.units) { assert(r.troops[u.id], `${r.id} ${u.id}`); assert(existsSync(`public/u-${r.id}-${u.id}.webp`), `${r.id} ${u.id}`); names.add(r.troops[u.id]!); }
+    const best = r.effects.filter(e => e.stat.startsWith('unit:'));
+    assert.deepEqual(best.map(e => CONTENT.units.find(u => `unit:${u.id}` === e.stat)!.ageId), CONTENT.ages.map(a => a.id), r.id);
+    assert(best.every(e => e.value === 10));
+  }
+  assert.equal(names.size, CONTENT.races.length * CONTENT.units.length);
+});
+
+test('대표 병종만 공격과 체력이 함께 세진다', () => {
+  const side = (troops: Record<string, number>, units?: Record<string, number>) => armyPower(CONTENT.units, { troops, attack: 0, defense: 0, units });
+  const plain = side({ clubman: 100 }), best = side({ clubman: 100 }, { clubman: 10 });
+  assert.deepEqual([best.attack, best.defense], [Math.round(plain.attack * 1.1), Math.round(plain.defense * 1.1)]);
+  assert.deepEqual(side({ slinger: 100 }, { clubman: 10 }), side({ slinger: 100 }));
 });

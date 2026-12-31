@@ -2,8 +2,8 @@
 import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
-import type { AgeDef, TechDef } from '../core/content.ts';
-import { advanceBlock, cityStats, cityTasks, levelOf, meets, nationTasks, nextAge, researchBlock, type CityState, type GameState } from '../core/sim.ts';
+import { unitName, type AgeDef, type TechDef } from '../core/content.ts';
+import { advanceBlock, cityStats, cityTasks, levelOf, meets, nationTasks, nextAge, researchBlock, troopRace, type CityState, type GameState } from '../core/sim.ts';
 import { ageName, building, effectText, Needs, Sheet, Slots, Tasks } from './parts.tsx';
 
 type Props = { state: GameState; city: CityState; game: Game };
@@ -48,9 +48,9 @@ export function Progress({ state, city, game }: Props) {
 }
 
 /** 그 시대가 열리면 새로 생기는 것 */
-function unlocks(age: AgeDef): string {
+function unlocks(age: AgeDef, race: string): string {
   const names = [
-    ...CONTENT.units.filter(u => u.ageId === age.id).map(u => u.name),
+    ...CONTENT.units.filter(u => u.ageId === age.id).map(u => unitName(CONTENT, race, u.id)),
     ...CONTENT.buildings.filter(b => b.levels[0]!.requires.some(r => r.type === 'age' && r.id === age.id)).map(b => b.name),
     ...CONTENT.buildings.flatMap(b => { const n = b.levels.findIndex(l => l.requires.some(r => r.type === 'age' && r.id === age.id)); return n > 0 ? [`${b.name} Lv.${n + 1}`] : []; }),
   ];
@@ -72,7 +72,7 @@ function Advance({ state, city, game, kind }: Props & { kind: 'nation' | 'age' }
       {asked && next && (
         <Sheet title={`${nation ? '나라' : city.name}의 ${ageName(next.id)}`} onClose={() => setAsked(false)}>
           <p>{nation ? '나라가 새 시대를 열면 도시마다 그 시대로 발전시킬 수 있습니다.' : '이 도시에서 새 시대의 것을 쓸 수 있게 됩니다.'}</p>
-          <p>새로 열리는 것: {unlocks(next)}</p>
+          <p>새로 열리는 것: {unlocks(next, troopRace(state, city.ownerId))}</p>
           <p><small>비용과 조건은 {city.name}의 것으로 봅니다.</small></p>
           <Needs state={state} city={city} step={nation ? next.nation! : next.city!} kind={kind} />
           <button className="primary" disabled={!!block} onClick={() => { if (game.command({ type: 'advance', cityId: city.id, kind }).ok) setAsked(false); }}>발전 시작</button>
