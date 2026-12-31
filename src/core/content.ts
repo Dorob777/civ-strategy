@@ -24,15 +24,16 @@ export interface TechDef extends Step { id: string; series?: string; name: strin
 /** ageId: 처음 나타나는 시대. start: 새 도시가 가진 양. unlimited: 보관 한도가 없는 자원. realm: 레벨 1인 다른 성이 한 시간에 버는 양 */
 export interface ResourceDef { id: string; name: string; icon: string; ageId: string; start: number; unlimited?: boolean; realm?: number }
 /** levels[0]이 Lv.1이다. effects는 그 레벨에서의 전체 값이며 이전 레벨에 더하지 않는다. startLevel: 새 도시에서의 레벨(0은 아직 없음).
-    size: 가로세로 타일 수. many: 한 도시에 여러 채를 지을 수 있는지 */
-export interface BuildingDef { id: string; name: string; icon: string; about: string; startLevel: number; size: number; many: boolean; levels: BuildingLevel[] }
+    plots: 마을에서 이 건물이 서는 정해진 자리. 여러 곳이면 여러 채를 짓고, 비어 있으면 도시 안에 짓지 않는다. size: 자리의 가로세로 크기 */
+export interface BuildingDef { id: string; name: string; icon: string; about: string; startLevel: number; size: number; plots: Plot[]; levels: BuildingLevel[] }
+/** x, y: 뒤쪽 모서리. town: 이 자리가 열리는 중앙성 레벨 */
+export interface Plot { x: number; y: number; town: number }
 export interface BuildingLevel extends Step { effects: Effect[] }
 export interface Rules {
   buildQueue: number; // 도시마다 처음에 동시에 할 수 있는 건설
   refundStarted: number; // 시작한 작업을 취소할 때 돌려받는 비율
   startPopulation: number;
-  land: number; // 새 도시의 영지 한 변의 타일 수
-  landPrices: Amounts[]; // 한 변을 1타일씩 늘리는 값. 다 사면 더 늘릴 수 없다
+  village: number; // 마을의 가로세로 크기
   researchQueue: number; // 도시마다 처음에 동시에 할 수 있는 연구
   slotPrices: Record<'build' | 'research', Amounts[]>; // 한 칸씩 늘리는 값. 다 사면 더 늘릴 수 없다
   trainQueue: number; // 훈련소마다 진행 중인 것을 포함한 훈련 대기열 길이
@@ -249,7 +250,12 @@ export function checkContent(c: Content): string[] {
     if (!b.levels.length) errors.push(`${b.id}: 레벨이 없다`);
     if (!integer(b.startLevel, 0) || b.startLevel > b.levels.length)
       errors.push(`${b.id}: 잘못된 시작 레벨(startLevel)`);
-    if (!integer(b.size, 1) || b.size > c.rules.land) errors.push(`${b.id}: 잘못된 크기(size)`);
+    if (!integer(b.size, 1)) errors.push(`${b.id}: 잘못된 크기(size)`);
+    for (const [i, p] of b.plots.entries()) {
+      if (!integer(p.x, 0) || !integer(p.y, 0) || !integer(p.town, 1) || Math.max(p.x, p.y) + b.size > c.rules.village) errors.push(`${b.id}: 잘못된 자리 ${i + 1}`);
+      if (c.buildings.some(o => o.plots.some(q => p !== q && p.x < q.x + o.size && q.x < p.x + b.size && p.y < q.y + o.size && q.y < p.y + b.size))) errors.push(`${b.id}: 다른 자리와 겹친다 ${i + 1}`);
+    }
+    if (b.startLevel && !b.plots.length) errors.push(`${b.id}: 처음부터 있는데 자리가 없다`);
     for (const [i, level] of b.levels.entries()) {
       const where = `${b.id} Lv.${i + 1}`;
       checkStep(where, level);
@@ -273,9 +279,9 @@ export function checkContent(c: Content): string[] {
     if (x.raceId && !c.races.some(r => r.id === x.raceId)) errors.push(`${x.id}: 없는 종족 "${x.raceId}"`);
   }
   const rules = c.rules;
-  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['vassalShare', 0], ['vassalAidMax', 0], ['vassalFavor', 0], ['upkeepCity', 0], ['upkeepFar', 1], ['upkeepMax', 0], ['eventChance', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
+  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['village', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['vassalShare', 0], ['vassalAidMax', 0], ['vassalFavor', 0], ['upkeepCity', 0], ['upkeepFar', 1], ['upkeepMax', 0], ['eventChance', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
     if (!integer(rules[key], min)) errors.push(`규칙: 잘못된 ${key}`);
-  for (const [name, prices] of [['영지', rules.landPrices], ['건설 칸', rules.slotPrices.build], ['연구 칸', rules.slotPrices.research]] as const)
+  for (const [name, prices] of [['건설 칸', rules.slotPrices.build], ['연구 칸', rules.slotPrices.research]] as const)
     for (const [i, price] of prices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 ${name} 값 ${i + 1}`);
   for (const key of ['refundStarted', 'retreat', 'captureKeep', 'sellRate', 'leagueAid', 'vassalAid', 'lossShare', 'woundShare', 'healCost', 'healTime'] as const)
     if (!(rules[key] >= 0 && rules[key] <= 1)) errors.push(`규칙: 잘못된 ${key}`);

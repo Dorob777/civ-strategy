@@ -4,16 +4,18 @@ export const PIECES = [{ n: 1, w: 330, at: 'hill' }, { n: 2, w: 330, at: 'hill' 
 
 /** flip: 같은 나무와 바위가 되풀이돼 보이지 않게 좌우를 뒤집는다 */
 export interface Placed { n: number; x: number; y: number; w: number; flip: boolean }
-/** 조각을 세울 자리(마을 타일 좌표). 마을을 덮지 않고 서로 겹치지 않는다. 같은 도시는 늘 같은 모습이다. tall: 조각마다 폭에 대한 높이 */
+const CORNER = 2.3; // 마을의 네 모서리는 비어 있어, 이만큼 잘라 낸 자리에도 풍경이 들어온다
+
+/** 조각을 세울 자리(마을 한 변이 side인 좌표). W, H: 거리 1의 화면 크기. 마을을 덮지 않고 서로 겹치지 않는다. 같은 도시는 늘 같은 모습이다. tall: 조각마다 폭에 대한 높이 */
 export function scatter(seed: string, side: number, halfW: number, halfH: number, W: number, H: number, tall: (n: number) => number): Placed[] {
   let s = 7; for (const c of seed) s = (s * 31 + c.charCodeAt(0)) % 2147483647;
   const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647, out: Placed[] = [];
   const put = (n: number, x: number, y: number, w: number, room = 0) => {
     const r = w / W * 0.42, px = (x - y) * W / 2, py = (x + y - side) * H / 2; // 마을 가운데에서 잰 화면 자리
-    if (x > -r && y > -r && x < side + r && y < side + r) return;
+    if (x > -r && y > -r && x < side + r && y < side + r && Math.min(x, side - x) + Math.min(y, side - y) > CORNER - r) return;
     if (Math.abs(px) > halfW + w / 2 || py < -halfH - 40 || py > halfH + w) return;
     // 앞쪽에 서는 것은 꼭대기가 마을을 가리지 않아야 한다
-    const inner = Math.max(0, Math.abs(px) - w / 2), edge = (side * W / 2 - inner) / 2;
+    const inner = Math.max(0, Math.abs(px) - w / 2), edge = Math.min((side * W / 2 - inner) / 2, (side - CORNER) * H / 2);
     if (edge > 0 && py > 0 && py + r * H / 2 - w * tall(n) < edge - 10) return;
     if (out.some(o => Math.hypot(o.x - x, o.y - y) < (r + o.w / W * 0.42) * 0.95 + room)) return;
     out.push({ n, x, y, w, flip: (n === 3 || n === 5) && rnd() < 0.5 });

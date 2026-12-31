@@ -5,12 +5,12 @@ import { baseCap, classOf, gradeOf, heroPower, recruit, roleStat, startHeroes, t
 import { enhanceStep, gearSum, itemGrade, itemOdds, kindOf, rollItem, sellPrice, type Item, type OwnedItem } from './item.ts';
 import { bloc, freshWorld, mood, realmAge, realmHero, realmIncome, realmLevel, realmState, realmTroops, type News, type RealmState, type Why, type WorldState } from './realm.ts';
 
-export const SCHEMA = 11;
+export const SCHEMA = 12;
 
 /** techs: 배운 연구의 ID */
 export interface FactionState { id: string; raceId: string; ageId: string; techs: string[] }
-/** 영지 위의 건물 한 채. 레벨 0은 처음 짓는 중이다. x, y: 왼쪽 위 타일 */
-export interface Placed { defId: string; level: number; x: number; y: number }
+/** 마을의 건물 한 채. 레벨 0은 처음 짓는 중이다. plot: 그 건물의 정해진 자리(plots) 가운데 몇 번째인지 */
+export interface Placed { defId: string; level: number; plot: number }
 /** 월드맵의 자원지. cityId: 자원을 받는 도시. 주인은 그 도시의 주인이다 */
 export interface SiteState { id: string; cityId: string | null; level: number; workers: number; troops: Amounts }
 export type Slot = 'build' | 'research';
@@ -19,7 +19,6 @@ export interface CityState {
   name: string;
   ownerId: string | null;
   ageId: string; // 이 도시의 시대. 실제로 쓸 수 있는 시대는 cityAge가 정한다
-  land: number; // 영지 한 변의 타일 수
   slots: Record<Slot, number>; // 동시에 할 수 있는 건설과 연구
   buildings: Record<string, Placed>; // 처음부터 있던 건물의 이름은 건물 ID, 새로 지은 것은 b1, b2…
   resources: Amounts;
@@ -103,10 +102,8 @@ export interface GameState {
 
 export type Command =
   | { type: 'renameCity'; cityId: string; name: string }
-  | { type: 'build'; cityId: string; buildingId: string; x: number; y: number } // 빈 타일에 새로 짓는다
+  | { type: 'build'; cityId: string; buildingId: string; plot: number }
   | { type: 'upgrade'; cityId: string; at: string } // 있는 건물을 올린다. 숲에서는 제재소를 처음 짓는 것도 이것이다
-  | { type: 'moveBuilding'; cityId: string; at: string; x: number; y: number }
-  | { type: 'expand'; cityId: string }
   | { type: 'slot'; cityId: string; kind: Slot } // 건설이나 연구를 동시에 하나 더 할 수 있게 한다
   | { type: 'workers'; cityId: string; siteId: string; count: number } // 인부를 이 수로 맞춘다
   | { type: 'train'; cityId: string; unitId: string; count: number }
@@ -168,8 +165,7 @@ export function newGame(content: Content, scenarioId: string, seed: number, race
     factions: Object.fromEntries(s.factions.map(f => [f.id, { id: f.id, raceId: f.id === s.playerFactionId ? race : f.raceId === race ? usual : f.raceId, ageId: f.ageId, techs: [] }])),
     cities: Object.fromEntries(s.cities.map(c => [c.id, {
       id: c.id, name: c.name, ownerId: c.ownerId, ageId: c.ageId,
-      land: content.rules.land,
-      slots: startSlots(content),
+        slots: startSlots(content),
       buildings: settle(content, Object.fromEntries(content.buildings.map(b => [b.id, b.startLevel]))),
       resources: Object.fromEntries(content.resources.map(r => [r.id, r.start])),
       accrued: {},
@@ -200,26 +196,17 @@ export function newGame(content: Content, scenarioId: string, seed: number, race
   };
 }
 
-// ---- 영지 ----
+// ---- 마을의 자리 ----
 
 export const buildingDef = (content: Content, id: string) => content.buildings.find(b => b.id === id)!;
-/** 이 건물을 여기에 놓을 수 있는지. except: 옮기는 중인 자기 자신 */
-export function fits(content: Content, city: Pick<CityState, 'land' | 'buildings'>, size: number, x: number, y: number, except?: string): boolean {
-  if (![x, y].every(n => Number.isSafeInteger(n) && n >= 0 && n + size <= city.land)) return false;
-  return Object.entries(city.buildings).every(([id, b]) => {
-    const s = buildingDef(content, b.defId).size;
-    return id === except || x + size <= b.x || b.x + s <= x || y + size <= b.y || b.y + s <= y;
-  });
+/** 이 건물을 지금 지을 수 있는 빈자리의 번호들. 열리지 않은 자리는 뺀다 */
+export function openPlots(content: Content, city: CityState, buildingId: string): number[] {
+  const town = levelOf(city, 'town'), used = Object.values(city.buildings).filter(b => b.defId === buildingId).map(b => b.plot);
+  return (buildingDef(content, buildingId)?.plots ?? []).flatMap((p, i) => p.town <= town && !used.includes(i) ? [i] : []);
 }
-/** 건물을 종류마다 한 채씩 알맞게 늘어놓는다. 큰 건물부터 뒤쪽에 놓아야 화면에서 다른 건물을 가리지 않는다 */
-export function settle(content: Content, levels: Amounts): Record<string, Placed> {
-  const city = { land: content.rules.land, buildings: {} as Record<string, Placed> };
-  for (const b of content.buildings.filter(b => levels[b.id]).sort((a, b) => b.size - a.size)) {
-    const { x, y } = Array.from({ length: city.land ** 2 }, (_, i) => ({ x: i % city.land, y: Math.floor(i / city.land) })).find(p => fits(content, city, b.size, p.x, p.y))!;
-    city.buildings[b.id] = { defId: b.id, level: levels[b.id]!, x, y };
-  }
-  return city.buildings;
-}
+/** 건물을 종류마다 한 채씩 첫 자리에 세운다 */
+export const settle = (content: Content, levels: Amounts): Record<string, Placed> =>
+  Object.fromEntries(content.buildings.filter(b => levels[b.id] && b.plots.length).map(b => [b.id, { defId: b.id, level: levels[b.id]!, plot: 0 }]));
 
 // ---- 읽기 ----
 
@@ -395,12 +382,15 @@ export function taskTime(state: GameState, content: Content, city: CityState, ki
   return Math.ceil(seconds * 100 / (100 + (stats[stat] ?? 0) + (stats[`drill:${buildingId}`] ?? 0)));
 }
 
-/** 빈 타일에 이 건물을 새로 지을 수 없는 이유(자리는 따로 본다). 지을 수 있으면 null */
+/** 이 건물을 새로 지을 수 없는 이유. 지을 수 있으면 null */
 export function buildBlock(state: GameState, content: Content, city: CityState, buildingId: string): string | null {
   const def = buildingDef(content, buildingId);
   if (!def) return '없는 건물입니다';
   if (onSite(content, buildingId)) return '월드맵의 알맞은 곳에만 지을 수 있습니다';
-  if (!def.many && Object.values(city.buildings).some(b => b.defId === buildingId)) return '한 도시에 하나만 지을 수 있습니다';
+  if (!openPlots(content, city, buildingId).length) {
+    const next = def.plots.find((p, i) => p.town > levelOf(city, 'town') && !Object.values(city.buildings).some(b => b.defId === buildingId && b.plot === i));
+    return def.plots.length < 2 ? '한 도시에 하나만 지을 수 있습니다' : next ? `중앙성 레벨 ${next.town}에 자리가 하나 더 열립니다` : '지을 자리를 모두 썼습니다';
+  }
   return levelBlock(state, content, city, buildingId, 0);
 }
 /** 도시 안의 건물이나 이 도시의 자원지에 있는 것. 올릴 수 없는 곳이면 undefined */
@@ -421,8 +411,6 @@ function levelBlock(state: GameState, content: Content, city: CityState, buildin
   if (cityTasks(state, city.id, 'build').length >= city.slots.build) return '건설 칸이 모두 찼습니다';
   return stepBlock(state, content, city, next);
 }
-/** 영지를 한 번 넓히는 값. 다 넓혔으면 undefined */
-export const landPrice = (content: Content, city: CityState): Amounts | undefined => content.rules.landPrices[city.land - content.rules.land];
 const stepBlock = (state: GameState, content: Content, city: CityState, step: Step): string | null =>
   step.requires.every(r => meets(state, content, city, r)) ? shortage(state, content, city, step.cost) : '필요한 조건을 채우지 못했습니다';
 export function shortage(state: GameState, content: Content, city: CityState, cost: Amounts): string | null {
@@ -1162,7 +1150,7 @@ function found(state: GameState, content: Content, army: ArmyState, def: RealmDe
   const captives = capturedHeroes(state, content, def), level = realmLevel(state, def), n = 1 + Math.floor(level / 3), many = (id: string) => Math.min(buildingDef(content, id).levels.length, Math.ceil(1 + (n - 1) / 0.6));
   const has = { town: n, house: many('house'), farm: many('farm'), warehouse: n, ...(n > 1 && { market: n - 1, lab: n - 1 }), barracks: n, ...(n > 3 && { archery: n - 2, stable: n - 3 }) };
   state.cities[def.id] = {
-    id: def.id, name: placeName(state, content, def.id), ownerId: army.ownerId, ageId: realmAge(content, level), land: content.rules.land, slots: startSlots(content),
+    id: def.id, name: placeName(state, content, def.id), ownerId: army.ownerId, ageId: realmAge(content, level), slots: startSlots(content),
     buildings: settle(content, has), resources: Object.fromEntries(content.resources.map(r => [r.id, r.unlimited || r.ageId !== content.ages[0]!.id ? 0 : Math.floor(400 * level * content.rules.captureKeep)])),
     accrued: {}, population: content.rules.startPopulation, troops: {}, wounded: {}, tavern: null, captives, shop: [],
   };
@@ -1495,9 +1483,9 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
       const block = buildBlock(state, content, city, cmd.buildingId);
       if (block) return fail(block);
       const def = buildingDef(content, cmd.buildingId);
-      if (!fits(content, city, def.size, cmd.x, cmd.y)) return fail('여기에는 지을 수 없습니다');
+      if (!openPlots(content, city, def.id).includes(cmd.plot)) return fail('이 자리에는 지을 수 없습니다');
       const at = `b${state.nextId++}`;
-      city.buildings[at] = { defId: def.id, level: 0, x: cmd.x, y: cmd.y };
+      city.buildings[at] = { defId: def.id, level: 0, plot: cmd.plot };
       return order({ kind: 'build', buildingId: def.id, at, level: 1 }, def.levels[0]!.cost);
     }
     case 'upgrade': {
@@ -1505,22 +1493,6 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
       if (block) return fail(block);
       const { defId, level } = standing(state, content, city, cmd.at)!;
       return order({ kind: 'build', buildingId: defId, at: cmd.at, level: level + 1 }, buildingDef(content, defId).levels[level]!.cost);
-    }
-    case 'moveBuilding': {
-      const b = own(city.buildings, cmd.at);
-      if (!b) return fail('없는 건물입니다');
-      if (!fits(content, city, buildingDef(content, b.defId).size, cmd.x, cmd.y, cmd.at)) return fail('여기로는 옮길 수 없습니다');
-      Object.assign(b, { x: cmd.x, y: cmd.y });
-      return { ok: true };
-    }
-    case 'expand': {
-      const price = landPrice(content, city);
-      if (!price) return fail('영지를 끝까지 넓혔습니다');
-      const block = shortage(state, content, city, price);
-      if (block) return fail(block);
-      pay(state, city, price);
-      city.land++;
-      return { ok: true };
     }
     case 'slot': {
       const price = slotPrice(content, city, cmd.kind);

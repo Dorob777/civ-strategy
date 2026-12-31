@@ -4,7 +4,7 @@ import { createGame } from '../src/app/game.ts';
 import { nextRandom, resolveBattle } from '../src/core/battle.ts';
 import { checkContent, type Content } from '../src/core/content.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { buildBlock, cityStats, cityTasks, execute, headcount, landPrice, marchTime, newGame, tick, troopCap, upgradeBlock, winChance, type Command, type GameState } from '../src/core/sim.ts';
+import { buildBlock, cityStats, cityTasks, execute, headcount, marchTime, newGame, tick, troopCap, upgradeBlock, winChance, type Command, type GameState } from '../src/core/sim.ts';
 import { CONTENT, put, toV3 } from './help.ts';
 
 // 실제 균형이 바뀌어도 깨지지 않게 종족의 효과를 없앤 자료를 쓴다
@@ -19,7 +19,7 @@ const fresh = (c = C, race?: string) => {
 };
 const go = (s: GameState, cmd: Command, c = C, actor = 'player') => execute(s, c, actor, cmd);
 const run = (s: GameState, n: number, c = C) => { while (n--) tick(s, c); };
-const build = (s: GameState, buildingId: string, x: number, y: number) => go(s, { type: 'build', cityId: 'home', buildingId, x, y });
+const build = (s: GameState, buildingId: string, plot = 0) => go(s, { type: 'build', cityId: 'home', buildingId, plot });
 const reload = (s: GameState, c = C) => decode(encode({ seq: 1, savedAt: 1, state: s }), c);
 const take = (s: GameState, toId: string, c = C) => {
   s.sites[toId]!.troops = {};
@@ -31,27 +31,37 @@ const take = (s: GameState, toId: string, c = C) => {
   assert.equal(s.heroes[heroId]!.cityId, 'home');
 };
 
-test('건물은 영지 안의 빈 타일에만 놓이고, 자유롭게 옮길 수 있다', () => {
+test('건물은 정해진 자리에만 서고, 하나뿐인 건물은 한 채만 짓는다', () => {
   const s = fresh(), c = s.cities.home!;
-  assert.deepEqual(c.buildings.town, { defId: 'town', level: 1, x: 0, y: 0 }); // 2x2
+  assert.deepEqual(c.buildings.town, { defId: 'town', level: 1, plot: 0 });
   const before = structuredClone(s);
-  for (const [x, y] of [[1, 1], [2, 0], [-1, 0], [4, 0], [0.5, 3], [NaN, 0]] as const) assert(!build(s, 'warehouse', x, y).ok, `${x},${y}`);
-  assert(!build(s, 'lumber', 3, 3).ok, '제재소는 도시 안에 지을 수 없다');
-  assert(!build(s, 'town', 3, 3).ok && !build(s, 'nope', 3, 3).ok);
+  for (const plot of [1, -1, 0.5, NaN]) assert(!build(s, 'warehouse', plot).ok, `${plot}`);
+  assert(!build(s, 'lumber').ok, '제재소는 도시 안에 지을 수 없다');
+  assert(!build(s, 'town').ok && !build(s, 'nope').ok && !build(s, 'house').ok, '이미 찬 자리');
   assert.deepEqual(s, before);
-  assert(build(s, 'warehouse', 3, 3).ok);
-  assert(!build(s, 'warehouse', 0, 3).ok, '짓는 중에도 하나로 센다');
-  assert(!build(s, 'house', 3, 3).ok, '짓는 중인 자리');
-  const move = (at: string, x: number, y: number) => go(s, { type: 'moveBuilding', cityId: 'home', at, x, y }).ok;
-  assert(!move('town', 3, 2) && !move('town', 2, 2) && !move('house', 1, 1) && !move('ghost', 0, 3));
-  assert(move('farm', 0, 3) && move('house', 2, 0) && move('town', 1, 2), '자기 자리와 겹치게 옮겨도 된다');
-  assert.deepEqual([c.buildings.town!.x, c.buildings.town!.y], [1, 2]);
+  assert(build(s, 'warehouse').ok);
+  assert(!build(s, 'warehouse').ok, '짓는 중에도 하나로 센다');
+  assert.deepEqual(checkState(s, C), []);
+});
+
+test('민가 자리는 중앙성의 레벨에 따라 하나씩 열리고, 다 쓰면 더 지을 수 없다', () => {
+  const s = fresh(), c = s.cities.home!, last = C.buildings.find(b => b.id === 'house')!.plots.length - 1;
+  assert(!build(s, 'house', 2).ok, '아직 열리지 않은 자리');
+  assert(build(s, 'house', 1).ok);
+  assert.equal(buildBlock(s, C, c, 'house'), '중앙성 레벨 2에 자리가 하나 더 열립니다');
+  c.buildings.b99 = { defId: 'house', level: 1, plot: 2 }; // 옛 저장에서 옮겨 온 건물은 열리지 않은 자리에도 선다
+  assert.equal(buildBlock(s, C, c, 'house'), '중앙성 레벨 3에 자리가 하나 더 열립니다');
+  delete c.buildings.b99;
+  c.buildings.town!.level = 12;
+  for (let plot = last; plot > 1; plot--) { assert(build(s, 'house', plot).ok, '순서와 상관없이 고른다'); run(s, 100); }
+  assert.equal(buildBlock(s, C, c, 'house'), '지을 자리를 모두 썼습니다');
   assert.deepEqual(checkState(s, C), []);
 });
 
 test('민가와 농장은 여러 채를 따로 레벨 20까지 올리고 효과를 더한다', () => {
   const s = fresh(), c = s.cities.home!, food = () => cityStats(s, C, c)['produce:food']!, one = food();
-  assert(build(s, 'farm', 3, 3).ok && build(s, 'farm', 0, 3).ok);
+  c.buildings.town!.level = 2;
+  assert(build(s, 'farm', 1).ok && build(s, 'farm', 2).ok);
   assert.equal(food(), one, '다 지어야 나온다');
   run(s, 100);
   assert.equal(Object.values(c.buildings).filter(b => b.defId === 'farm' && b.level === 1).length, 3);
@@ -61,33 +71,34 @@ test('민가와 농장은 여러 채를 따로 레벨 20까지 올리고 효과�
   assert(go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok);
   c.buildings.house!.level = 20;
   assert.equal(upgradeBlock(s, C, c, 'house'), '최고 레벨입니다');
-  assert.equal(C.buildings.filter(b => b.many).map(b => `${b.id}${b.levels.length}`).join(), 'house20,farm20');
+  assert.equal(C.buildings.filter(b => b.plots.length > 1).map(b => `${b.id}${b.levels.length}`).join(), 'house20,farm20');
 });
 
 test('처음 짓다가 취소하면 자리가 비고, 올리다가 취소하면 건물은 남는다', () => {
   const s = fresh(), c = s.cities.home!, before = Object.keys(c.buildings);
-  assert(build(s, 'warehouse', 3, 3).ok && go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok);
+  assert(build(s, 'warehouse').ok && go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok);
   assert(!go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok);
   for (const t of cityTasks(s, 'home', 'build')) assert(go(s, { type: 'cancelTask', taskId: t.id }).ok);
   assert.deepEqual(Object.keys(c.buildings), before);
   assert.equal(c.buildings.farm!.level, 1);
 });
 
-test('영지는 금화로만, 정해진 만큼 넓힌다', () => {
-  const s = fresh(), c = s.cities.home!, expand = () => go(s, { type: 'expand', cityId: 'home' }).ok;
-  assert(!build(s, 'house', 4, 4).ok);
-  const { gold, ...rest } = c.resources, price = landPrice(C, c)!;
-  assert.deepEqual(Object.keys(price), ['gold']);
-  assert(expand() && build(s, 'house', 4, 4).ok);
-  assert.equal(c.resources.gold, gold! - price.gold!);
-  assert.equal(c.resources.stone, rest.stone);
-  c.resources.gold = landPrice(C, c)!.gold! - 1;
-  assert(!expand());
-  c.resources.gold = RICH;
-  for (let i = 1; i < C.rules.landPrices.length; i++) assert(expand());
-  assert(!expand() && !landPrice(C, c));
-  assert.equal(c.land, C.rules.land + C.rules.landPrices.length);
-  assert(reload(s).ok);
+test('타일이 있던 버전 11의 저장은 건물이 저마다의 자리로 옮겨지고, 넓힌 값과 남는 건물의 값을 돌려받는다', () => {
+  const s = fresh(), old: any = structuredClone(s), c = old.cities.home;
+  c.land = 6;
+  c.buildings = { town: { defId: 'town', level: 5, x: 0, y: 0 }, farm: { defId: 'farm', level: 1, x: 2, y: 0 }, b1: { defId: 'lab', level: 3, x: 5, y: 5 } };
+  for (let i = 0; i < 10; i++) c.buildings[`b${i + 2}`] = { defId: 'house', level: i === 9 ? 0 : i + 1, x: i % 6, y: 2 + Math.floor(i / 6) };
+  old.nextId = 20;
+  old.tasks = { t1: { id: 't1', cityId: 'home', kind: 'build', buildingId: 'house', at: 'b11', level: 1, paid: { wood: 1 }, startedAt: 0, finishAt: 50 } };
+  const r = decode(JSON.stringify({ seq: 1, savedAt: 1, state: { ...old, schemaVersion: 11 } }), C);
+  assert(r.ok, JSON.stringify(r));
+  const home = r.file.state.cities.home!, houses = Object.values(home.buildings).filter(b => b.defId === 'house');
+  assert.deepEqual(home.buildings.b1, { defId: 'lab', level: 3, plot: 0 });
+  assert.deepEqual(houses.map(b => b.level).sort((a, b) => a - b), [0, 3, 4, 5, 6, 7, 8, 9], '짓던 것과 레벨이 높은 것이 남는다');
+  assert.deepEqual(houses.map(b => b.plot).sort(), [0, 1, 2, 3, 4, 5, 6, 7]);
+  const steps = C.buildings.find(b => b.id === 'house')!.levels, paid = steps[0]!.cost.wood! * 2 + steps[1]!.cost.wood!;
+  assert.deepEqual([home.resources.gold, home.resources.wood], [RICH + 2000, RICH + paid]);
+  assert(!('land' in home));
 });
 
 test('제재소는 차지한 숲에만 짓고, 채석장은 차지한 뒤 넣은 인부만큼 석재가 나온다', () => {
@@ -258,11 +269,11 @@ test('자원과 병력을 모두 잃어도 어느 종족이든 다시 채석장�
   }
 });
 
-test('영지와 자원지가 어긋난 저장을 거절한다', () => {
+test('건물의 자리와 자원지가 어긋난 저장을 거절한다', () => {
   for (const breakIt of [
-    (s: any) => { s.cities.home.buildings.farm.x = 1; s.cities.home.buildings.farm.y = 1; }, (s: any) => { s.cities.home.buildings.farm.x = 9; }, (s: any) => { s.cities.home.buildings.farm.level = 0; }, (s: any) => { s.cities.home.buildings.farm = null; },
-    (s: any) => { s.cities.home.land = 99; }, (s: any) => { delete s.cities.home.land; }, (s: any) => { s.cities.home.buildings.b9 = { defId: 'town', level: 1, x: 3, y: 3 }; }, (s: any) => { s.cities.home.buildings.b99 = { defId: 'house', level: 1, x: 3, y: 3 }; },
-    (s: any) => { s.cities.home.buildings.x1 = { defId: 'lumber', level: 1, x: 3, y: 3 }; }, (s: any) => { delete s.sites; }, (s: any) => { s.sites.ghost = { ...s.sites['home-forest'], id: 'ghost' }; }, (s: any) => { s.sites['home-forest'].cityId = 'middle'; },
+    (s: any) => { s.cities.home.buildings.farm.plot = 8; }, (s: any) => { delete s.cities.home.buildings.farm.plot; }, (s: any) => { s.cities.home.buildings.farm.level = 0; }, (s: any) => { s.cities.home.buildings.farm = null; },
+    (s: any) => { s.cities.home.buildings.b9 = { defId: 'farm', level: 1, plot: 0 }; }, (s: any) => { s.cities.home.buildings.b9 = { defId: 'town', level: 1, plot: 0 }; }, (s: any) => { s.cities.home.buildings.b99 = { defId: 'house', level: 1, plot: 1 }; },
+    (s: any) => { s.cities.home.buildings.x1 = { defId: 'lumber', level: 1, plot: 0 }; }, (s: any) => { delete s.sites; }, (s: any) => { s.sites.ghost = { ...s.sites['home-forest'], id: 'ghost' }; }, (s: any) => { s.sites['home-forest'].cityId = 'middle'; },
     (s: any) => { s.sites['home-forest'].workers = 3; }, (s: any) => { s.sites['home-quarry'].workers = 3; }, (s: any) => { s.sites['far-quarry'].workers = 9999; }, (s: any) => { s.sites['home-forest'].level = 99; }, (s: any) => { s.tasks.t1.at = 'home-quarry'; }, (s: any) => { s.tasks.t1.at = 'farm'; }, (s: any) => { s.factions.player.raceId = 'x'; },
   ]) {
     const s = fresh();
@@ -284,7 +295,7 @@ test('화면에서는 종족을 고를 때까지 시작하지 않고, 고른 종
   assert.equal(open().state!.factions.player!.raceId, 'elf');
 });
 
-test('무작위로 짓고 옮기고 넓히고 빼앗아도 저장이 규칙에 맞고, 막힌 명령은 상태를 바꾸지 않는다', () => {
+test('무작위로 짓고 올리고 빼앗아도 저장이 규칙에 맞고, 막힌 명령은 상태를 바꾸지 않는다', () => {
   let seed = 3;
   const random = (n: number) => { const [v, next] = nextRandom(seed); seed = next; return Math.floor(v * n); };
   const pick = <T>(list: T[]) => list[random(list.length)]!;
@@ -292,10 +303,10 @@ test('무작위로 짓고 옮기고 넓히고 빼앗아도 저장이 규칙에 �
     let s = fresh(CONTENT, pick(CONTENT.races).id);
     for (const x of Object.values(s.sites)) if (random(2)) x.troops = {};
     for (let i = 0; i < 120; i++) {
-      const c = s.cities.home!, was = structuredClone(s), site = pick(Object.keys(s.sites)), x = random(8), y = random(8), hero = pick(Object.keys(s.heroes)), b = pick(CONTENT.buildings).id;
+      const c = s.cities.home!, was = structuredClone(s), site = pick(Object.keys(s.sites)), plot = random(9), hero = pick(Object.keys(s.heroes)), b = pick(CONTENT.buildings).id;
       const cmd = pick<Command>([
-        { type: 'build', cityId: 'home', buildingId: b, x, y }, { type: 'upgrade', cityId: 'home', at: pick([site, ...Object.keys(c.buildings)]) },
-        { type: 'moveBuilding', cityId: 'home', at: pick(Object.keys(c.buildings)), x, y }, { type: 'expand', cityId: 'home' }, { type: 'workers', cityId: 'home', siteId: site, count: random(60) },
+        { type: 'build', cityId: 'home', buildingId: b, plot }, { type: 'upgrade', cityId: 'home', at: pick([site, ...Object.keys(c.buildings)]) },
+        { type: 'workers', cityId: 'home', siteId: site, count: random(60) },
         { type: 'march', fromCityId: 'home', toId: pick([site, 'middle']), heroId: hero, troops: { clubman: random(12), slinger: random(8) } }, { type: 'cancelTask', taskId: pick([...Object.keys(s.tasks), 'none']) },
         { type: 'train', cityId: 'home', unitId: 'clubman', count: 1 + random(10) },
       ]);
@@ -313,11 +324,11 @@ test('무작위로 짓고 옮기고 넓히고 빼앗아도 저장이 규칙에 �
   }
 });
 
-test('검사기가 잘못된 종족, 자원지, 영지를 잡는다', () => {
+test('검사기가 잘못된 종족, 자원지, 마을의 자리를 잡는다', () => {
   for (const breakIt of [
     (c: Content) => { c.races[0]!.effects = [{ stat: 'luck', value: 1 }]; }, (c: Content) => { c.races[0]!.effects = [{ stat: 'attack', value: -80 }]; }, (c: Content) => { c.races[1]!.id = 'human'; }, (c: Content) => { c.races[2]!.icon = ''; c.races[2]!.classes = []; }, (c: Content) => { c.scenarios[0]!.factions[0]!.raceId = 'x'; },
     (c: Content) => { c.scenarios[0]!.sites[0]!.kindId = 'x'; }, (c: Content) => { c.scenarios[0]!.sites[0]!.cityId = 'middle'; }, (c: Content) => { c.scenarios[0]!.sites[1]!.workers = 5; }, (c: Content) => { c.scenarios[0]!.sites[1]!.troops = { ghost: 1 }; }, (c: Content) => { c.scenarios[0]!.sites[1]!.id = 'home'; },
-    (c: Content) => { Object.assign(c.scenarios[0]!.sites[0]!, { x: 20, y: 82 }); }, (c: Content) => { c.siteKinds[0]!.resourceId = 'x'; }, (c: Content) => { delete c.siteKinds[1]!.perWorker; }, (c: Content) => { c.buildings[0]!.size = 9; }, (c: Content) => { c.rules.landPrices[0] = { gem: 1 }; }, (c: Content) => { c.rules.land = 0; },
+    (c: Content) => { Object.assign(c.scenarios[0]!.sites[0]!, { x: 20, y: 82 }); }, (c: Content) => { c.siteKinds[0]!.resourceId = 'x'; }, (c: Content) => { delete c.siteKinds[1]!.perWorker; }, (c: Content) => { c.buildings[0]!.size = 19; }, (c: Content) => { c.buildings[1]!.plots[0]!.x = 27; }, (c: Content) => { c.buildings[1]!.plots[0] = { ...c.buildings[1]!.plots[1]! }; }, (c: Content) => { c.buildings[1]!.plots[0]!.town = 0; }, (c: Content) => { c.buildings[0]!.plots = []; }, (c: Content) => { c.rules.village = 0; },
   ]) {
     const c = structuredClone(CONTENT);
     breakIt(c);

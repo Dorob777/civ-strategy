@@ -2,7 +2,7 @@
 import { STATS, type Content } from './content.ts';
 import { startHeroes } from './hero.ts';
 import { kindOf, optionMax } from './item.ts';
-import { ANNALS, baseTime, fits, laneOf, newGame, onSite, ownerOf, position, SCHEMA, settle, startSlots, type GameState, type Annal } from './sim.ts';
+import { ANNALS, baseTime, laneOf, newGame, onSite, ownerOf, position, SCHEMA, settle, startSlots, type GameState, type Annal } from './sim.ts';
 import { freshWorld, WHYS, type Why } from './realm.ts';
 
 export interface SaveFile { seq: number; savedAt: number; state: GameState }
@@ -17,7 +17,7 @@ export const MIGRATIONS: Migrations = {
   1: (s, content) => {
     const { cities: start } = newGame(content, s.scenarioId, 0), first = Object.values(start)[0]!;
     const buildings = { ...Object.fromEntries(content.buildings.filter(b => b.startLevel).map(b => [b.id, b.startLevel])), lumber: 1 }; // 그때의 건물은 종류마다 레벨 하나였다
-    return { ...s, nextId: 1, tasks: {}, cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => { const { land, troops, ...rest } = start[id] ?? first; return [id, { ...rest, buildings, ...c }]; })) };
+    return { ...s, nextId: 1, tasks: {}, cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => { const { troops, ...rest } = start[id] ?? first; return [id, { ...rest, buildings, ...c }]; })) };
   },
   // 3: 주둔군, 영웅, 부대, 전투 기록
   2: (s, content) => {
@@ -31,11 +31,11 @@ export const MIGRATIONS: Migrations = {
     for (const [id, c] of Object.entries<any>(s.cities)) {
       const { lumber = 0, quarry = 0, ...levels } = c.buildings;
       // 민가와 농장은 레벨이 12에서 20까지로 잘게 나뉘었다. 효과가 줄지 않게 올려서 맞춘다
-      const finer = (b: string, level: number) => level && content.buildings.find(d => d.id === b)!.many ? Math.min(20, Math.ceil(1 + (level - 1) / 0.6)) : level;
+      const finer = (b: string, level: number) => level && content.buildings.find(d => d.id === b)!.plots.length > 1 ? Math.min(20, Math.ceil(1 + (level - 1) / 0.6)) : level;
       for (const b of Object.keys(levels)) levels[b] = finer(b, levels[b]);
       // 처음 짓던 건물의 자리도 함께 잡는다
       const fresh: string[] = Object.values<any>(s.tasks).filter(t => t.cityId === id && t.kind === 'build' && !['lumber', 'quarry'].includes(t.buildingId) && !levels[t.buildingId]).map(t => t.buildingId);
-      const city = cities[id] = { ...c, resources: { ...c.resources }, land: content.rules.land, buildings: settle(content, { ...levels, ...Object.fromEntries(fresh.map(b => [b, 1])) }) };
+      const city = cities[id] = { ...c, resources: { ...c.resources }, buildings: settle(content, { ...levels, ...Object.fromEntries(fresh.map(b => [b, 1])) }) };
       for (const b of fresh) city.buildings[b].level = 0;
       // 도시 안에 있던 제재소는 가까운 숲으로, 채석장은 가까운 채석장으로 옮긴다. 높이 올린 채석장의 값은 석재로 돌려준다
       const near = (kindId: string) => { const def = content.scenarios.find(x => x.id === s.scenarioId)!.sites.find(x => x.id === `${id}-${kindId}`); return def && c.ownerId !== null ? sites[def.id] : undefined; };
@@ -116,17 +116,26 @@ export const MIGRATIONS: Migrations = {
   }),
   // 11: 속국, 친밀도가 바뀐 까닭, 돌발 사건, 연대기
   10: s => ({ ...s, event: null, fallen: [], annals: [], realms: Object.fromEntries(Object.entries<any>(s.realms).map(([id, r]) => [id, { ...r, vassal: false, why: [] }])) }),
+  // 12: 타일로 된 영지가 없어지고 건물마다 정해진 자리에 선다. 영지를 넓히는 데 쓴 금화와, 자리가 모자라 없어지는 건물의 값을 돌려준다
+  11: (s, content) => ({
+    ...s, cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, { land = 4, ...c }]) => {
+      const resources = { ...c.resources }, buildings: any = {}, used: Record<string, number> = {};
+      const busy = (at: string) => Object.values<any>(s.tasks).some(t => t.kind === 'build' && t.cityId === id && t.at === at) ? 1 : 0;
+      for (const gold of [500, 1500, 5000, 15000, 45000, 130000].slice(0, land - 4)) resources.gold = (resources.gold ?? 0) + gold;
+      for (const [at, b] of Object.entries<any>(c.buildings).sort(([p, a], [q, b]) => busy(q) - busy(p) || b.level - a.level)) {
+        const def = content.buildings.find(d => d.id === b.defId)!, plot = used[b.defId] ?? 0;
+        used[b.defId] = plot + 1;
+        if (plot < def.plots.length) buildings[at] = { defId: b.defId, level: b.level, plot };
+        else for (const step of def.levels.slice(0, b.level)) for (const [r, n] of Object.entries(step.cost)) resources[r] = (resources[r] ?? 0) + n;
+      }
+      return [id, { ...c, resources, buildings }];
+    })),
+  }),
 };
 
-/** 그때는 훈련소 없이도 훈련했다. 빈자리에 한 채를 세워 주고, 자리가 없으면 영지를 한 칸 넓힌다 */
-function barracks(c: any, content: Content): any {
-  if (Object.values<any>(c.buildings).some(b => b.defId === 'barracks') || !content.buildings.some(b => b.id === 'barracks')) return {};
-  for (const land of [c.land, c.land + 1]) for (let i = 0; i < land ** 2; i++) {
-    const x = i % land, y = Math.floor(i / land);
-    if (land <= content.rules.land + content.rules.landPrices.length && fits(content, { land, buildings: c.buildings }, 1, x, y)) return { land, buildings: { ...c.buildings, barracks: { defId: 'barracks', level: 1, x, y } } };
-  }
-  return {}; // 가장 넓은 영지를 빈틈없이 채웠다
-}
+/** 그때는 훈련소 없이도 훈련했다. 한 채를 세워 준다 */
+const barracks = (c: any, content: Content): any =>
+  Object.values<any>(c.buildings).some(b => b.defId === 'barracks') || !content.buildings.some(b => b.id === 'barracks') ? {} : { buildings: { ...c.buildings, barracks: { defId: 'barracks', level: 1 } } };
 /** 이제 건설과 연구는 칸마다, 훈련은 훈련소마다 함께 진행한다. 기다리던 것 가운데 새 줄의 맨 앞이 된 것을 시작한다 */
 function lanes(s: any, content: Content): any {
   const seen = new Set<string>();
@@ -214,14 +223,13 @@ export function checkState(s: any, content: Content): string[] {
   const isResource = (id: string) => content.resources.some(r => r.id === id);
   const isUnit = (id: string) => content.units.some(u => u.id === id);
   const maxLevel = (id: string) => content.buildings.find(b => b.id === id)?.levels.length ?? -1;
-  /** 자리가 겹치거나 영지를 벗어나지 않고, 하나만 있어야 하는 건물은 하나다. 레벨 0은 처음 짓는 중일 때만 있다 */
+  /** 저마다 정해진 자리에 하나씩만 선다. 레벨 0은 처음 짓는 중일 때만 있다 */
   const isPlaced = (c: any, id: string, b: any) => {
     const def = isObj(b) && content.buildings.find(d => d.id === b.defId);
     if (!def || !isInt(b.level) || (b.level as number) > def.levels.length || onSite(content, def.id) || !/^[a-z][a-z0-9-]*$/.test(id)) return false;
     if (/^b\d+$/.test(id) && Number(id.slice(1)) >= s.nextId) return false;
-    if (!def.many && Object.values<any>(c.buildings).filter(x => x?.defId === def.id).length > 1) return false;
-    if (b.level === 0 && !(isObj(s.tasks) && Object.values<any>(s.tasks).some(t => t?.kind === 'build' && t.cityId === c.id && t.at === id))) return false;
-    return Object.values<any>(c.buildings).every(x => content.buildings.some(d => d.id === x?.defId)) && fits(content, c, def.size, b.x as number, b.y as number, id);
+    if (!isInt(b.plot) || (b.plot as number) >= def.plots.length || Object.values<any>(c.buildings).filter(x => x?.defId === def.id && x.plot === b.plot).length > 1) return false;
+    return b.level !== 0 || (isObj(s.tasks) && Object.values<any>(s.tasks).some(t => t?.kind === 'build' && t.cityId === c.id && t.at === id));
   };
   for (const c of Object.values<any>(cities)) {
     if (!amounts(c.resources, isResource)) errors.push(`도시 "${c.id}"의 자원이 잘못됐습니다`);
@@ -230,7 +238,7 @@ export function checkState(s: any, content: Content): string[] {
     if (!amounts(c.troops, isUnit) || !amounts(c.wounded, isUnit)) errors.push(`도시 "${c.id}"의 병력이 잘못됐습니다`);
     const most = (k: 'build' | 'research') => startSlots(content)[k] + content.rules.slotPrices[k].length;
     if (!isObj(c.slots) || !(['build', 'research'] as const).every(k => isInt(c.slots[k]) && c.slots[k] >= startSlots(content)[k] && c.slots[k] <= most(k))) errors.push(`도시 "${c.id}"의 건설 칸이나 연구 칸이 잘못됐습니다`);
-    if (!isObj(c.buildings) || !isInt(c.land) || c.land < content.rules.land || c.land > content.rules.land + content.rules.landPrices.length || !Object.entries<any>(c.buildings).every(([id, b]) => isPlaced(c, id, b))) errors.push(`도시 "${c.id}"의 건물이 잘못됐습니다`);
+    if (!isObj(c.buildings) || !Object.entries<any>(c.buildings).every(([id, b]) => isPlaced(c, id, b))) errors.push(`도시 "${c.id}"의 건물이 잘못됐습니다`);
   }
   if (!isObj(s.sites)) return [...errors, '자원지가 없습니다'];
   const { sites } = s;

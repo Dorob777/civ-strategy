@@ -400,7 +400,6 @@ test('병종마다 맞는 훈련소가 있어야 하고, 훈련소마다 따로 
   c.population = 500;
   Object.assign(c.resources, { food: 1e5, wood: 1e5, stone: 1e5, metal: 1e5 });
   assert(train('iron-swordsman').ok && !train('longbowman').ok && !train('light-cavalry').ok && !train('catapult').ok);
-  c.land = 6;
   put(C, c, { archery: 1, stable: 1, workshop: 3 });
   assert(train('longbowman').ok && train('light-cavalry').ok && train('catapult').ok);
   assert(train('iron-swordsman').ok && !train('iron-swordsman').ok, '훈련소마다 둘까지');
@@ -420,7 +419,6 @@ test('병종마다 맞는 훈련소가 있어야 하고, 훈련소마다 따로 
 test('연구는 셋을 함께 하고, 금화를 내면 열까지 늘어난다', () => {
   const s = fresh(), c = s.cities.home!;
   c.ageId = s.factions.player!.ageId = 'iron';
-  c.land = 10;
   put(C, c, { lab: 12, town: 12, warehouse: 12 });
   const rich = () => Object.assign(c.resources, { food: 1e7, wood: 1e7, stone: 1e7, metal: 1e7, gold: 1e7 });
   rich();

@@ -19,10 +19,10 @@ const C: Content = {
     { id: 'wood', name: '목재', icon: '', ageId: 'primitive', start: 1000 },
   ],
   buildings: [
-    { id: 'town', name: '중앙성', icon: '', about: '', startLevel: 1, size: 1, many: false, levels: [1, 2, 3].map(n => level(n, [['store', 5000], ['buildSpeed', n === 1 ? 0 : 25]])) },
-    { id: 'house', name: '민가', icon: '', about: '', startLevel: 1, size: 1, many: false, levels: [1, 2, 3].map(n => level(n, [['popCap', 50 * n], ['popGrow', 10]])) },
-    { id: 'farm', name: '농장', icon: '', about: '', startLevel: 1, size: 1, many: false, levels: [1, 2, 3].map(n => level(n, [['produce:food', 70 * n]])) },
-    { id: 'mine', name: '광산', icon: '', about: '', startLevel: 0, size: 1, many: false, levels: [level(1, [], [{ type: 'building', id: 'town', level: 2 }, { type: 'population', min: 20 }])] },
+    { id: 'town', name: '중앙성', icon: '', about: '', startLevel: 1, size: 1, plots: [{ x: 0, y: 0, town: 1 }], levels: [1, 2, 3].map(n => level(n, [['store', 5000], ['buildSpeed', n === 1 ? 0 : 25]])) },
+    { id: 'house', name: '민가', icon: '', about: '', startLevel: 1, size: 1, plots: [{ x: 1, y: 0, town: 1 }], levels: [1, 2, 3].map(n => level(n, [['popCap', 50 * n], ['popGrow', 10]])) },
+    { id: 'farm', name: '농장', icon: '', about: '', startLevel: 1, size: 1, plots: [{ x: 2, y: 0, town: 1 }], levels: [1, 2, 3].map(n => level(n, [['produce:food', 70 * n]])) },
+    { id: 'mine', name: '광산', icon: '', about: '', startLevel: 0, size: 1, plots: [{ x: 3, y: 0, town: 1 }], levels: [level(1, [], [{ type: 'building', id: 'town', level: 2 }, { type: 'population', min: 20 }])] },
   ],
 };
 const fresh = () => newGame(C, 'first', 1);

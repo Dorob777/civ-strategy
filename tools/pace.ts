@@ -4,7 +4,7 @@
    들판 채석장은 이길 만하면 바로 차지하고, 땅이 차면 넓혀서 민가와 농장을 세 채까지 짓는다 */
 import { CONTENT } from '../src/content/index.ts';
 import { checkContent } from '../src/core/content.ts';
-import { advanceBlock, buildBlock, cityTasks, execute, fits, levelOf, newGame, nextAge, onSite, researchBlock, runClosed, tick, upgradeBlock, winChance, workers, type Command, type March } from '../src/core/sim.ts';
+import { advanceBlock, buildBlock, cityTasks, execute, levelOf, newGame, nextAge, onSite, openPlots, researchBlock, runClosed, tick, upgradeBlock, winChance, workers, type Command, type March } from '../src/core/sim.ts';
 
 const problems = checkContent(CONTENT);
 if (problems.length) { console.log(problems.join('\n')); process.exit(1); }
@@ -30,13 +30,11 @@ function act() {
   // 다음 시대의 조건(나라, 없으면 도시)을 모두 채웠으면 비용이 모일 때까지 쓰지 않는다
   const next = nextAge(CONTENT, me.ageId), saving = next && !cityTasks(s, city.id, 'nation').length && advanceBlock(s, CONTENT, city, 'nation')?.startsWith('자원') && me.ageId === city.ageId;
   if (saving) return;
-  const spot = Array.from({ length: city.land ** 2 }, (_, i) => ({ x: i % city.land, y: Math.floor(i / city.land) })).find(p => fits(CONTENT, city, 1, p.x, p.y));
-  if (!spot && city.resources.gold! > 2 * (CONTENT.rules.landPrices[city.land - CONTENT.rules.land]?.gold ?? Infinity) && go({ type: 'expand', cityId: city.id })) events.push(`영지 ${city.land}x${city.land} ${time(s.tick)}`);
   const open: { level: number; town: boolean; cmd: Command }[] = [
     ...[...Object.entries(city.buildings).map(([id, b]) => ({ id, level: b.level, defId: b.defId })), { id: 'home-forest', level: s.sites['home-forest']!.level, defId: 'lumber' }]
-      .filter(b => !upgradeBlock(s, CONTENT, city, b.id)).map(b => ({ level: b.level * (CONTENT.buildings.find(d => d.id === b.defId)!.many ? 0.6 : 1), town: b.defId === 'town', cmd: { type: 'upgrade' as const, cityId: city.id, at: b.id } })),
-    ...(spot ? CONTENT.buildings.filter(d => !onSite(CONTENT, d.id) && !buildBlock(s, CONTENT, city, d.id) && Object.values(city.buildings).filter(b => b.defId === d.id).length < 3)
-      .map(d => ({ level: 0, town: false, cmd: { type: 'build' as const, cityId: city.id, buildingId: d.id, ...spot } })) : []),
+      .filter(b => !upgradeBlock(s, CONTENT, city, b.id)).map(b => ({ level: b.level * (CONTENT.buildings.find(d => d.id === b.defId)!.plots.length > 1 ? 0.6 : 1), town: b.defId === 'town', cmd: { type: 'upgrade' as const, cityId: city.id, at: b.id } })),
+    ...CONTENT.buildings.filter(d => !onSite(CONTENT, d.id) && !buildBlock(s, CONTENT, city, d.id) && Object.values(city.buildings).filter(b => b.defId === d.id).length < 3)
+      .map(d => ({ level: 0, town: false, cmd: { type: 'build' as const, cityId: city.id, buildingId: d.id, plot: openPlots(CONTENT, city, d.id)[0]! } })),
   ];
   open.sort((a, b) => a.level - b.level || Number(b.town) - Number(a.town));
   if (open[0]) go(open[0].cmd);

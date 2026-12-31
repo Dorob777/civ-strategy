@@ -13,7 +13,6 @@ const valid = (s: GameState) => assert.deepEqual(checkState(s, C), []);
 /** 병원의 레벨을 정한 새 게임. 종족의 힘(부활)이 끼어들지 않게 인간으로 한다 */
 function fresh(hospital: number): GameState {
   const s = newGame(C, 'first', 1, 'human'), city = s.cities.home!;
-  city.land = 6;
   put(C, city, { town: 3, hospital });
   city.resources = { food: 2000, wood: 2000, stone: 2000, gold: 5000 };
   return s;

@@ -4,6 +4,7 @@ import { NAMES } from './names.ts';
 import { BOSS_TITLES, firstLand, START, WORLD } from './world.ts';
 import type { AgeDef, Amounts, BuildingDef, ClassDef, Content, GradeDef, RaceDef, ItemKindDef, Requirement, SiteDef, TechDef } from '../core/content.ts';
 import { events } from './events.ts';
+import { PLOTS, VILLAGE } from './village.ts';
 
 const LEVELS = 12;
 /** base에서 레벨마다 growth배. 읽기 쉽게 앞 두 자리만 남긴다 */
@@ -15,13 +16,13 @@ const curve = (base: number, growth: number, n: number) => {
 const need = (id: string, level: number): Requirement[] => level > 0 ? [{ type: 'building', id, level }] : [];
 
 /** 비용과 시간의 증가율은 모든 건물이 같다. 그래야 한 건물만 앞서거나 뒤처지지 않는다.
-    여러 채를 짓는 건물(many)은 레벨 20까지 있고 한 레벨의 폭이 좁아서, 중앙성이 12까지 가는 동안 20까지 간다 */
+    여러 채를 짓는 건물은 레벨 20까지 있고 한 레벨의 폭이 좁아서, 중앙성이 12까지 가는 동안 20까지 간다 */
 const SMALL = 0.6;
 function building(id: string, name: string, icon: string, startLevel: number, about: string,
-  cost: Amounts, time: number, effects: (n: number) => Amounts, requires: (n: number) => Requirement[], { size = 1, many = false } = {}): BuildingDef {
-  const pace = many ? SMALL : 1;
+  cost: Amounts, time: number, effects: (n: number) => Amounts, requires: (n: number) => Requirement[], size = 3): BuildingDef {
+  const plots = PLOTS[id]!, many = plots.length > 1, pace = many ? SMALL : 1;
   return {
-    id, name, icon, about, startLevel, size, many,
+    id, name, icon, about, startLevel, size, plots,
     levels: Array.from({ length: many ? 20 : LEVELS }, (_, i) => ({
       cost: Object.fromEntries(Object.entries(cost).map(([r, base]) => [r, curve(base, 1.8 ** pace, i + 1)])),
       time: curve(time, 2.1 ** pace, i + 1),
@@ -44,10 +45,10 @@ const buildings: BuildingDef[] = [
   building('town', '중앙성', '🏰', 1, '도시의 중심입니다. 레벨을 올리면 다른 건물을 더 높이 올릴 수 있고 건설이 빨라집니다.',
     { wood: 90, stone: 60, food: 60 }, 45, n => ({ store: 2500, buildSpeed: 5 * n, 'produce:gold': curve(60, 1.4, n) }),
     // 다른 건물은 모두 중앙성을 따라가므로 시대의 벽은 중앙성에만 둔다
-    n => n < 2 ? [] : [...(n > 8 ? [inAge('iron')] : n > 5 ? [inAge('bronze')] : []), ...need('house', n - 1), ...need('warehouse', n - 2), ...need('farm', n - 1), { type: 'population', min: Math.floor(people(n - 1) * 0.8) }], { size: 2 }),
+    n => n < 2 ? [] : [...(n > 8 ? [inAge('iron')] : n > 5 ? [inAge('bronze')] : []), ...need('house', n - 1), ...need('warehouse', n - 2), ...need('farm', n - 1), { type: 'population', min: Math.floor(people(n - 1) * 0.8) }], 5),
   building('house', '민가', '🛖', 1, '주민이 사는 곳입니다. 인구 한도가 늘고 주민이 더 빨리 모입니다. 여러 채 지을 수 있습니다.',
-    { wood: 60, food: 50 }, 25, n => ({ popCap: curve(80, 1.4 ** SMALL, n), popGrow: curve(80, 1.4 ** SMALL, n) }), manyAfterTown, { many: true }),
-  building('farm', '농장', '🌾', 1, '식량을 생산합니다. 여러 채 지을 수 있습니다.', { wood: 60, gold: 15 }, 25, n => ({ 'produce:food': curve(500, 1.45 ** SMALL, n) }), manyAfterTown, { many: true }),
+    { wood: 60, food: 50 }, 25, n => ({ popCap: curve(80, 1.4 ** SMALL, n), popGrow: curve(80, 1.4 ** SMALL, n) }), manyAfterTown, 2),
+  building('farm', '농장', '🌾', 1, '식량을 생산합니다. 여러 채 지을 수 있습니다.', { wood: 60, gold: 15 }, 25, n => ({ 'produce:food': curve(500, 1.45 ** SMALL, n) }), manyAfterTown, 2),
   // 식량만 든다. 목재와 석재를 다 쓰고 군대까지 잃어도 여기서부터 다시 일어설 수 있어야 한다
   building('lumber', '제재소', '🪵', 0, '목재를 생산합니다. 월드맵의 숲 옆에만 지을 수 있습니다.', { food: 80 }, 25, n => ({ 'produce:wood': output(n) }), afterTown),
   building('market', '시장', '🪙', 0, '장사로 금화를 벌어들입니다.', { wood: 50, stone: 40 }, 35, n => ({ 'produce:gold': curve(200, 1.45, n) }), n => need('town', Math.max(2, n - 1))),
@@ -190,10 +191,10 @@ const site = (id: string, name: string, kindId: string, x: number, y: number, ci
   ({ id, name, kindId, x: WORLD.x + x, y: WORLD.y + y, cityId, level: 0, workers: 0, maxWorkers: 0, troops, ...more });
 
 export const CONTENT: Content = {
-  version: '9',
+  version: '10',
   rules: {
     buildQueue: 3, refundStarted: 0.5, startPopulation: 80,
-    land: 4, landPrices: [500, 1500, 5000, 15000, 45000, 130000].map(gold => ({ gold })),
+    village: VILLAGE,
     researchQueue: 3, trainQueue: 2, slotPrices: { build: [3000, 15000].map(gold => ({ gold })), research: [1000, 3000, 8000, 20000, 45000, 90000, 180000].map(gold => ({ gold })) }, castleLevel: 1, castleAge: 10, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 0.5, heroesPerCity: 5, tavernOffers: 3, tavernSeconds: 4 * 3600,
     foreignSpeed: 60, pleaChance: 20, pleaMax: 3, pleaWait: 12 * 3600, pleaSeconds: { hunt: 2 * 3600, avenge: 6 * 3600 }, pleaFavor: { trade: 15, hunt: 20, avenge: 25, ransom: 30 }, pleaRefuse: 5, pleaFail: 10, tradeFavor: 10, tradeSeconds: 1800, proposeFavor: 30, offerFavor: 50, refuseFavor: 30, offerChance: 10, breakFavor: 30, breakChance: 3, fadeSeconds: 4 * 3600, allyMax: 20, leagueMin: 5, leagueShare: 15, leagueAid: 0.3, leagueAidMax: 5, vassalShare: 25, vassalAid: 0.3, vassalAidMax: 3, vassalFavor: 30, upkeepCity: 2, upkeepFar: 50, upkeepMax: 30, eventChance: 15, realmHeal: 2 * 3600,
     foeChance: 30, foeMax: 4, foeSeconds: 2 * 3600, foeRaid: 30, foeTown: 4, foeShare: 0.5, raidLoss: 15, wallBase: 100, wallLevel: 10, wallHit: 40, wallHeal: 5, shieldSeconds: 15 * 60, lossShare: 0.5, captiveChance: 50, woundShare: 0.5, healCost: 0.3, healTime: 0.5, scoutGold: 10, scoutSpeed: 90, scoutSeconds: 2 * 3600,

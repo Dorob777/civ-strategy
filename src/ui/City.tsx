@@ -3,31 +3,29 @@ import { useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { BuildingDef } from '../core/content.ts';
-import { buildBlock, cityStats, cityTasks, landPrice, levelOf, meets, onSite, stock, upkeep, workers, type CityState, type GameState } from '../core/sim.ts';
+import { buildBlock, cityStats, cityTasks, levelOf, meets, onSite, openPlots, stock, upkeep, workers, type CityState, type GameState } from '../core/sim.ts';
 import { Roster } from './Heroes.tsx';
 import { art, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
 import { Hospital, Train } from './Train.tsx';
-import { Building, Land, startGhost, Village, type Ghost } from './Village.tsx';
+import { Building, Village } from './Village.tsx';
 
 type Props = { state: GameState; city: CityState; game: Game };
 const TABS = [['money', '💰', '재정'], ['build', '🔨', '건설'], ['heroes', '🛡️', '영웅'], ['troops', '⚔️', '병력'], ['study', '📜', '연구']] as const;
 
 export function City({ state, city, game }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number][0] | null>(null);
-  const [ghost, setGhost] = useState<Ghost | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
   const page = (title: string, low: boolean, children: ReactNode) => <section className={`page${low ? ' low' : ''}`} aria-label={title}><div className="title"><h2>{title}</h2><button aria-label={`${title} 닫기`} onClick={() => setTab(null)}>✕</button></div>{children}</section>;
   return (
     <>
-      <Village state={state} city={city} game={game} ghost={ghost} setGhost={setGhost} />
-      {!ghost && <>
+      <Village state={state} city={city} game={game} focus={focus} />
         {tab === 'money' && page('재정', true, <Money state={state} city={city} />)}
-        {tab === 'build' && page('건설', true, <Build state={state} city={city} game={game} onPlace={id => { setTab(null); setGhost(startGhost(city, id)); }} />)}
+        {tab === 'build' && page('건설', true, <Build state={state} city={city} game={game} onBuilt={() => { setTab(null); setFocus(Object.keys(city.buildings).at(-1)!); }} />)}
         {tab === 'heroes' && page('영웅', false, <Roster state={state} city={city} game={game} />)}
         {tab === 'troops' && page('병력', false, <Army state={state} city={city} game={game} />)}
         {tab === 'study' && page('연구', false, <Progress state={state} city={city} game={game} />)}
         <nav>{TABS.map(([id, icon, name]) => <button key={id} aria-current={tab === id} onClick={() => setTab(tab === id ? null : id)}><span aria-hidden="true">{icon}</span>{name}{id === 'study' && canAdvance(state, city) && <i aria-label="시대 발전 가능" />}</button>)}</nav>
-      </>}
     </>
   );
 }
@@ -53,12 +51,13 @@ function Money({ state, city }: { state: GameState; city: CityState }) {
 }
 
 /** 지을 수 있는 건물. 회색: 레벨이나 시대 같은 조건이 부족함, 붉은색: 자원만 부족함, 제 색: 지을 수 있음 */
-function Build({ state, city, game, onPlace }: Props & { onPlace: (id: string) => void }) {
+function Build({ state, city, game, onBuilt }: Props & { onBuilt: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const race = state.factions[city.ownerId!]!.raceId, tasks = cityTasks(state, city.id, 'build'), full = tasks.length >= city.slots.build, held = stock(state, city);
-  const list = CONTENT.buildings.filter(d => !onSite(CONTENT, d.id) && (d.many || !Object.values(city.buildings).some(b => b.defId === d.id)));
-  const look = (d: BuildingDef) => !buildBlock(state, CONTENT, city, d.id) ? 'can' : full || d.levels[0]!.requires.some(r => !meets(state, CONTENT, city, r)) ? 'no' : 'poor';
-  const def = open && open !== 'land' ? CONTENT.buildings.find(b => b.id === open) : undefined;
+  const list = CONTENT.buildings.filter(d => !onSite(CONTENT, d.id) && (d.plots.length > 1 || !Object.values(city.buildings).some(b => b.defId === d.id)));
+  const look = (d: BuildingDef) => !buildBlock(state, CONTENT, city, d.id) ? 'can' : full || !openPlots(CONTENT, city, d.id).length || d.levels[0]!.requires.some(r => !meets(state, CONTENT, city, r)) ? 'no' : 'poor';
+  const def = CONTENT.buildings.find(b => b.id === open);
+  const cmd = (id: string) => ({ type: 'build', cityId: city.id, buildingId: id, plot: openPlots(CONTENT, city, id)[0] ?? 0 }) as const;
   return (
     <>
       <section className="queue"><Slots state={state} city={city} game={game} kind="build" used={tasks.length} /><Tasks state={state} tasks={tasks} game={game} /></section>
@@ -66,18 +65,16 @@ function Build({ state, city, game, onPlace }: Props & { onPlace: (id: string) =
         {list.map(d => {
           const s = look(d), cost = d.levels[0]!.cost;
           return (
-            <li key={d.id}><button className={s} onClick={() => s === 'can' ? onPlace(d.id) : setOpen(d.id)}>
+            <li key={d.id}><button className={s} onClick={() => s === 'can' && game.command(cmd(d.id)).ok ? onBuilt() : setOpen(d.id)}>
               <Pic src={art(d.id, race)} /><b>{d.name}</b>
               <small>{CONTENT.resources.filter(r => cost[r.id]).map(r => <span key={r.id} className={(held[r.id] ?? 0) < cost[r.id]! ? 'short' : ''}>{r.icon}{short(cost[r.id]!)}</span>)}</small>
-              <small>{s === 'can' ? '지을 수 있음' : s === 'poor' ? '자원 부족' : full ? '건설 칸이 참' : '조건 부족'}</small>
+              <small>{s === 'can' ? '지을 수 있음' : s === 'poor' ? '자원 부족' : full ? '건설 칸이 참' : openPlots(CONTENT, city, d.id).length ? '조건 부족' : '빈자리 없음'}</small>
             </button></li>
           );
         })}
       </ul>
-      {landPrice(CONTENT, city) && <button onClick={() => setOpen('land')}>영지 넓히기</button>}
-      <p><small>마을의 건물을 누르면 올리거나 옮길 수 있습니다. 제재소는 월드맵의 숲에 짓고, 석재는 월드맵의 채석장에서 캡니다.</small></p>
-      {open === 'land' && <Sheet key="land" title="영지 넓히기" onClose={() => setOpen(null)}><Land state={state} city={city} game={game} onDone={() => setOpen(null)} /></Sheet>}
-      {def && <Sheet key={def.id} title={def.name} onClose={() => setOpen(null)}><Building def={def} level={0} block={buildBlock(state, CONTENT, city, def.id)} state={state} city={city} game={game} cmd={() => onPlace(def.id)} /></Sheet>}
+      <p><small>누르면 마을의 정해진 자리에 바로 짓습니다. 마을에서 빈자리를 눌러 지어도 됩니다. 제재소는 월드맵의 숲에 짓고, 석재는 월드맵의 채석장에서 캡니다.</small></p>
+      {def && <Sheet key={def.id} title={def.name} onClose={() => setOpen(null)}><Building def={def} level={0} block={buildBlock(state, CONTENT, city, def.id)} state={state} city={city} game={game} cmd={cmd(def.id)} onDone={onBuilt} /></Sheet>}
     </>
   );
 }
