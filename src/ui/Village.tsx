@@ -2,12 +2,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
-import { VILLAGE } from '../content/village.ts';
-import type { BuildingDef, Plot } from '../core/content.ts';
+import { layout, VILLAGE } from '../content/village.ts';
+import type { BuildingDef } from '../core/content.ts';
 import { buildBlock, cityAge, cityTasks, levelOf, meets, openPlots, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
 import { Tavern } from './Heroes.tsx';
 import { Shop, Smithy } from './Items.tsx';
-import { Scenery } from './Scenery.tsx';
+import { Air, ROUGH, Scenery } from './Scenery.tsx';
 import { Hospital, Train } from './Train.tsx';
 import { art, building, duration, Needs, Sheet, statName, statValue } from './parts.tsx';
 
@@ -25,14 +25,14 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
   const width = Math.ceil(Math.max(VILLAGE * W + 420, view.w / zoom)), height = Math.ceil(Math.max(VILLAGE * H + 640, view.h / zoom));
   useEffect(() => { const b = box.current!, o = new ResizeObserver(() => setView({ w: b.clientWidth, h: b.clientHeight })); o.observe(b); return () => o.disconnect(); }, []);
 
-  const turn = mirrored(city.id), spot = (p: Plot) => turn ? { x: p.y, y: p.x } : { x: p.x, y: p.y };
+  const turn = mirrored(city.id), plan = layout(race, turn, id => building(id).size), spot = (id: string, plot: number) => plan.spots[id]![plot]!;
   const left = (x: number, y: number) => (x - y) * W / 2, top = (x: number, y: number) => (x + y - VILLAGE) * H / 2;
   // 처음 열거나 크기가 바뀌면 중앙성을, 새로 지으면 그 건물을 가운데에 보여 준다
   useEffect(() => {
-    const b = box.current!, one = focus ? city.buildings[focus] : undefined, def = building(one?.defId ?? 'town'), p = spot(def.plots[one?.plot ?? 0]!), s = def.size / 2;
+    const b = box.current!, one = focus ? city.buildings[focus] : undefined, def = building(one?.defId ?? 'town'), p = spot(def.id, one?.plot ?? 0), s = def.size / 2;
     b.scrollLeft = b.scrollWidth / 2 + left(p.x + s, p.y + s) * zoom - b.clientWidth / 2;
     b.scrollTop = b.scrollHeight / 2 + top(p.x + s, p.y + s) * zoom - b.clientHeight / 2;
-  }, [zoom, view, city.id, focus]);
+  }, [zoom, view, city.id, race, focus]);
 
   /** (x, y)에서 시작하는 바닥의 꼭짓점. up만큼 위로 솟은 모양도 만든다 */
   const floor = (x: number, y: number, size: number, up = 0) => {
@@ -52,7 +52,7 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
     return def.plots.flatMap((p, plot) => {
       const [id, b] = Object.entries(city.buildings).find(([, b]) => b.defId === def.id && b.plot === plot) ?? [];
       const look = b ? 'built' : plot === next || (free.includes(plot) && !ready) ? 'shut' : free.includes(plot) ? block ? 'poor' : 'can' : null;
-      return look ? [{ key: `${def.id}${plot}`, def, plot, id, b, look, ...spot(p) }] : [];
+      return look ? [{ key: `${def.id}${plot}`, def, plot, id, b, look, ...spot(def.id, plot) }] : [];
     });
   }).sort((a, b) => a.x + a.y + a.def.size - (b.x + b.y + b.def.size));
 
@@ -64,15 +64,20 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
   return (
     <>
       <div className="village">
+        <Air race={race} />
         <div className="ground" ref={box}>
           <div className="around" style={{ width: width * zoom, height: height * zoom }}>
-          {view.w > 0 && <Scenery race={race} seed={city.id} width={width} height={height} zoom={zoom} />}
+          {view.w > 0 && <Scenery race={race} seed={city.id} plan={plan} width={width} height={height} zoom={zoom} />}
           <svg viewBox={`${-width / 2} ${-height / 2} ${width} ${height}`}>
+            <defs><radialGradient id="shade"><stop offset=".3" stopOpacity=".6" /><stop offset=".6" stopOpacity=".36" /><stop offset=".82" stopOpacity=".12" /><stop offset="1" stopOpacity="0" /></radialGradient><radialGradient id="touch"><stop offset=".72" stopOpacity=".7" /><stop offset="1" stopOpacity="0" /></radialGradient></defs>
+            {/* 매끈한 땅에는 건물이 옅게 비친다. 비스듬히 내려다보므로 비친 모습은 짧다 */}
+            {(ROUGH[race] ?? 1) < 0.6 && spots.map(({ key, def, b, x, y }) => { const line = top(x, y) + H * def.size - 5; return b && b.level > 0 && <g key={key} opacity={0.3 - ROUGH[race]! * 0.3} transform={`matrix(1 0 0 -.55 0 ${line * 1.55})`}>{picture(b.defId, def.size, x, y)}</g>; })}
+            {/* 빛이 왼쪽 위에서 오므로 그림자는 모두 오른쪽 아래로 진다. touch: 건물이 땅에 닿는 곳의 어둠(앰비언트 오클루전) */}
             {spots.map(({ key, def, plot, id, b, look, x, y }) => {
               const s = def.size, cx = left(x, y), cy = top(x, y) + H * s / 2;
               return (
                 <g key={key}>
-                  {b ? <ellipse className="shadow" cx={cx + 2 * s} cy={cy + 3} rx={W * s * 0.44} ry={H * s * 0.44} /> : <ellipse className={`plot ${look}`} cx={cx} cy={cy} rx={W * s * 0.42} ry={H * s * 0.42} />}
+                  {b ? <><ellipse className="shadow" fill="url(#shade)" cx={cx + 10 * s} cy={cy + 4 * s} rx={W * s * 0.68} ry={H * s * 0.56} /><ellipse className="shadow" fill="url(#touch)" cx={cx} cy={cy + H * s * 0.24} rx={W * s * 0.54} ry={H * s * 0.34} /></> : <ellipse className={`plot ${look}`} cx={cx} cy={cy} rx={W * s * 0.42} ry={H * s * 0.42} />}
                   {b ? picture(b.level ? b.defId : 'build', s, x, y) : picture(def.id, s, x, y, 'unbuilt')}
                   <polygon className="hit" points={floor(x, y, s, 11 * s)} {...press(b ? `${def.name} 레벨 ${b.level}` : `${def.name} ${look === 'can' ? '짓기' : look === 'shut' ? '조건 부족' : '아직 지을 수 없음'}`, () => touch(def, plot, id))} />
                 </g>
