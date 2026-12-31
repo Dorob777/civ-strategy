@@ -51,12 +51,13 @@ header :is(button, select) { background: #14201bb3; border-color: #ffffff3d; }
 progress { flex-basis: 100%; width: 100%; height: 6px; margin-right: 8px; accent-color: var(--accent); }
 
 .village { position: absolute; inset: 0; }
-.ground { height: 100%; padding: calc(var(--head) + 6px) 30px calc(env(safe-area-inset-bottom) + 110px); overflow: auto; overscroll-behavior: contain; background: radial-gradient(circle at 50% 45%, #86a856, #5b8044 70%, #3f6238); display: grid; scrollbar-width: none; }
-.ground svg { display: block; margin: auto; }
-.ground .tile { fill: #93b45f; stroke: #6f9148; stroke-width: 1; }
-.ground .odd { fill: #8bad59; }
-.ground .cliff { fill: #5d4a30; }
-.ground .cliff.lit { fill: #7a6340; }
+.ground { height: 100%; overflow: auto; overscroll-behavior: contain; background: #3f4a3a; display: grid; scrollbar-width: none; }
+.around { position: relative; margin: auto; }
+.around :is(canvas, svg) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ground .tile { fill: #fff; fill-opacity: .1; stroke: #000; stroke-opacity: .22; stroke-width: 1; }
+.ground .odd { fill-opacity: .03; }
+.ground .cliff { fill: #000; fill-opacity: .5; }
+.ground .cliff.lit { fill-opacity: .32; }
 .ground .shadow { fill: #1d2b14; opacity: .3; pointer-events: none; }
 .ground .ghost { cursor: grab; touch-action: none; }
 .ground .ghost polygon { fill-opacity: .72; stroke-width: 3; }
@@ -64,7 +65,7 @@ progress { flex-basis: 100%; width: 100%; height: 6px; margin-right: 8px; accent
 .ground .bad polygon { fill: #f0392b; stroke: #ffd0ca; }
 .ground .ghost .grip { fill-opacity: 0; stroke: none; }
 .can { color: #9cc7ff; }
-.ground .locked { fill: #4d7040; stroke: #42633a; stroke-dasharray: 4 4; }
+.ground .locked { fill: #000; fill-opacity: .16; stroke-dasharray: 4 4; }
 .ground .hit { fill: transparent; }
 .ground [role='button'] { cursor: pointer; outline: none; }
 .ground [role='button']:focus-visible { stroke: var(--accent); stroke-width: 4; }

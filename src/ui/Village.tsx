@@ -7,9 +7,10 @@ import { cityTasks, fits, landPrice, stock, upgradeBlock, type CityState, type C
 import { Tavern } from './Heroes.tsx';
 import { Shop, Smithy } from './Items.tsx';
 import { Hospital, Train } from './Train.tsx';
+import { Scenery } from './Scenery.tsx';
 import { art, building, duration, Needs, num, Sheet, statName, statValue } from './parts.tsx';
 
-const W = 96, H = 48, SKY = 138; // 마름모 타일 하나의 크기와, 맨 뒤 건물이 솟을 위쪽 여백
+const W = 96, H = 48; // 마름모 타일 하나의 크기
 type Open = { at: string } | 'land' | null;
 /** 놓을 자리를 고르는 중인 건물. at: 옮기는 중인 건물의 이름 */
 export interface Ghost { defId: string; at?: string; x: number; y: number }
@@ -31,9 +32,12 @@ export function Village({ state, city, game, ghost, setGhost }: { state: GameSta
   const box = useRef<HTMLDivElement>(null);
   const tasks = cityTasks(state, city.id, 'build');
   const price = landPrice(CONTENT, city), side = city.land + (price ? 1 : 0); // 다음에 넓힐 땅까지 보여 준다
-  const width = side * W + 24, height = side * H + SKY + 28;
+  // 마을 둘레로 보일 풍경까지의 크기. 좌표의 원점은 마을 한가운데이고, 작게 봐도 화면을 채운다
+  const [view, setView] = useState({ w: 0, h: 0 });
+  const width = Math.ceil(Math.max(side * W + 360, view.w / zoom)), height = Math.ceil(Math.max(side * H + 620, view.h / zoom));
+  useEffect(() => { const b = box.current!, o = new ResizeObserver(() => setView({ w: b.clientWidth, h: b.clientHeight })); o.observe(b); return () => o.disconnect(); }, []);
   // 처음 열거나 크기가 바뀌면 마을 가운데를 보여 준다
-  useEffect(() => { const b = box.current!; b.scrollLeft = (b.scrollWidth - b.clientWidth) / 2; b.scrollTop = (b.scrollHeight - b.clientHeight) / 2; }, [side, zoom]);
+  useEffect(() => { const b = box.current!; b.scrollLeft = (b.scrollWidth - b.clientWidth) / 2; b.scrollTop = (b.scrollHeight - b.clientHeight) / 2; }, [side, zoom, view]);
 
   // 아이폰에서 건물을 끄는 동안 마을이 함께 밀리지 않게 한다. React의 onTouchStart로는 막을 수 없다
   useEffect(() => {
@@ -42,7 +46,7 @@ export function Village({ state, city, game, ghost, setGhost }: { state: GameSta
     return () => b.removeEventListener('touchstart', hold);
   }, []);
 
-  const left = (x: number, y: number) => width / 2 + (x - y) * W / 2, top = (x: number, y: number) => SKY + (x + y) * H / 2;
+  const left = (x: number, y: number) => (x - y) * W / 2, top = (x: number, y: number) => (x + y - side) * H / 2;
   /** (x, y)에서 시작하는 size칸짜리 바닥의 꼭짓점. up만큼 위로 솟은 모양도 만든다 */
   const floor = (x: number, y: number, size = 1, up = 0) => {
     const cx = left(x, y), t = top(x, y), w = W / 2 * size, h = H * size;
@@ -53,7 +57,7 @@ export function Village({ state, city, game, ghost, setGhost }: { state: GameSta
   /** 화면의 자리를 타일 좌표로 바꾼다 */
   const tileAt = (e: React.PointerEvent) => {
     const r = e.currentTarget.closest('svg')!.getBoundingClientRect();
-    const across = ((e.clientX - r.left) / zoom - width / 2) / (W / 2), down = ((e.clientY - r.top) / zoom - SKY) / (H / 2);
+    const across = ((e.clientX - r.left) / zoom - width / 2) / (W / 2), down = ((e.clientY - r.top) / zoom - height / 2) / (H / 2) + side;
     return { x: (across + down) / 2, y: (down - across) / 2 };
   };
   const place = (x: number, y: number) => { setReady(false); const keep = (n: number) => Math.min(side - size, Math.max(0, n)); setError(''); setGhost(g => g && { ...g, x: keep(x), y: keep(y) }); };
@@ -77,14 +81,16 @@ export function Village({ state, city, game, ghost, setGhost }: { state: GameSta
     <>
       <div className="village">
         <div className="ground" ref={box}>
-          <svg viewBox={`0 0 ${width} ${height}`} style={{ width: width * zoom, height: height * zoom }}>
+          <div className="around" style={{ width: width * zoom, height: height * zoom }}>
+          {view.w > 0 && <Scenery race={race} seed={city.id} side={side} width={width} height={height} zoom={zoom} W={W} H={H} />}
+          <svg viewBox={`${-width / 2} ${-height / 2} ${width} ${height}`}>
             {cliff(side).map((p, i) => <polygon key={i} className={`cliff${i ? ' lit' : ''}`} points={p} />)}
             {tiles.map(({ x, y }) => {
               const locked = x >= city.land || y >= city.land;
               if (locked) return (
                 <g key={`${x},${y}`}>
                   <polygon className="tile locked" points={floor(x, y)} {...press('영지 넓히기', () => ghost ? place(x, y) : setOpen('land'))} />
-                  {(x + y * 2) % 3 === 0 && <image className="art" href="b-forest.webp" x={left(x, y) - 26} y={top(x, y) - 14} width={52} opacity={0.55} />}
+                  {(x + y * 2) % 3 === 0 && <image className="art" href={`v-${race}-5.webp`} x={left(x, y) - 32} y={top(x, y) - 10} width={64} />}
                 </g>
               );
               return <polygon key={`${x},${y}`} className={`tile${(x + y) % 2 ? ' odd' : ''}`} points={floor(x, y)} {...(ghost ? press(`여기에 놓기 ${x + 1}열 ${y + 1}행`, () => place(x, y)) : {})} />;
@@ -120,6 +126,7 @@ export function Village({ state, city, game, ghost, setGhost }: { state: GameSta
               </foreignObject>
             )}
           </svg>
+          </div>
         </div>
         {!ghost && <div className="tools">
           <button aria-label="작게 보기" disabled={zoom <= 0.5} onClick={() => setZoom(z => Math.round((z - 0.2) * 10) / 10)}>−</button>
