@@ -3,9 +3,9 @@ import test from 'node:test';
 import { checkContent, type BuildingDef, type BuildingLevel, type Content } from '../src/core/content.ts';
 
 function fixture() {
-  const rules = { buildQueue: 1, refundStarted: 0.5, closedSeconds: 0, startPopulation: 1, trainQueue: 1, cityDefense: 0, retreat: 0, captureKeep: 0, heroXp: 1, heroMaxLevel: 1 };
+  const rules = { buildQueue: 1, researchQueue: 1, refundStarted: 0.5, closedSeconds: 0, startPopulation: 1, land: 2, landPrices: [], trainQueue: 1, cityDefense: 0, retreat: 0, captureKeep: 0, heroXp: 1, heroMaxLevel: 1 };
   const wood = { id: 'wood', name: '', icon: '', ageId: 'stone', start: 3 };
-  const base = { name: '', icon: '', about: '', startLevel: 0 };
+  const base = { name: '', icon: '', about: '', startLevel: 0, size: 1, many: false };
   const first: BuildingLevel = {
     cost: { wood: 3 }, time: 1, requires: [{ type: 'population', min: 1 }],
     effects: [{ stat: 'store', value: 4 }, { stat: 'popCap', value: 5 }],
@@ -23,7 +23,7 @@ function fixture() {
   }] };
   const content: Content = {
     version: '1', rules, ages: [{ id: 'stone', order: 1, name: '' }],
-    resources: [wood], buildings: [hall, mill], units: [], roles: [], heroes: [], scenarios: [],
+    resources: [wood], buildings: [hall, mill], siteKinds: [], races: [], techs: [], units: [], roles: [], heroes: [], scenarios: [],
   };
   return { content, rules, wood, hall, mill, first, second };
 }

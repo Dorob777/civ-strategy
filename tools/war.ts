@@ -13,10 +13,25 @@ for (const t of targets) {
   for (const level of [1, 5, 10]) {
     const s = structuredClone(start), hero = Object.values(s.heroes)[0]!;
     hero.level = level;
-    const cap = troopCap(CONTENT, hero);
+    const cap = troopCap(s, CONTENT, hero);
     console.log(`  영웅 Lv.${level}, 한도 ${cap}명`.padEnd(24), [0, 0.25, 0.5, 0.75, 1].map(f =>
-      String(Array.from({ length: 400 }, (_, i) => i + 1).find(n => winChance(s, CONTENT, { type: 'march', heroId: hero.id, fromCityId: 'home', toCityId: t.id, troops: mix(n, f) }) >= 0.8) ?? '-').padStart(5)).join(''));
+      String(Array.from({ length: 400 }, (_, i) => i + 1).find(n => winChance(s, CONTENT, { type: 'march', heroId: hero.id, fromCityId: 'home', toId: t.id, troops: mix(n, f) }) >= 0.8) ?? '-').padStart(5)).join(''));
   }
+}
+
+console.log('종족(공격형 영웅 Lv.5, 반반 구성)      건너편 성 공격에 필요한 병력 / 지키는 쪽일 때 상대에게 필요한 병력 / 이겼을 때 남는 병력(병력 80명) / 행군(초)');
+for (const r of CONTENT.races) {
+  const s = newGame(CONTENT, CONTENT.scenarios[0]!.id, 1, r.id), foe = newGame(CONTENT, CONTENT.scenarios[0]!.id, 1), id = `${r.id}-attack`;
+  s.factions.rival!.raceId = 'human';
+  foe.factions.rival!.raceId = r.id;
+  s.heroes[id]!.level = foe.heroes['human-attack']!.level = 5;
+  const march = (heroId: string, n: number): March => ({ type: 'march', heroId, fromCityId: 'home', toId: 'far', troops: mix(n, 0.5) });
+  const least = (state: GameState, heroId: string) => Array.from({ length: 200 }, (_, i) => i + 1).find(n => winChance(state, CONTENT, march(heroId, n)) >= 0.8);
+  s.cities.home!.troops = mix(80, 0.5);
+  const time = marchTime(s, CONTENT, march(id, 80)), needed = [least(s, id), least(foe, 'human-attack')];
+  execute(s, CONTENT, 'player', march(id, 80));
+  for (let i = 0; i < time; i++) tick(s, CONTENT);
+  console.log(`  ${r.name.padEnd(6)}`, [...needed, s.reports[0] ? headcount(s.reports[0].left) : '-', time].map(x => String(x).padStart(6)).join(''));
 }
 
 function play(seed: number): string {
@@ -30,8 +45,8 @@ function play(seed: number): string {
       for (const id of units) for (const n of [20, 5]) if (!trainBlock(s, CONTENT, city, id, n)) { execute(s, CONTENT, 'player', { type: 'train', cityId: city.id, unitId: id, count: n }); break; }
     const hero = Object.values(s.heroes)[0]!, city = hero.cityId ? s.cities[hero.cityId]! : null;
     if (!city) continue;
-    const cap = troopCap(CONTENT, hero), front = Math.min(city.troops[units[0]] ?? 0, Math.round(cap * 0.5));
-    const m: March = { type: 'march', heroId: hero.id, fromCityId: city.id, toCityId: goal.id, troops: { [units[0]]: front, [units[1]]: Math.min(city.troops[units[1]] ?? 0, cap - front) } };
+    const cap = troopCap(s, CONTENT, hero), front = Math.min(city.troops[units[0]] ?? 0, Math.round(cap * 0.5));
+    const m: March = { type: 'march', heroId: hero.id, fromCityId: city.id, toId: goal.id, troops: { [units[0]]: front, [units[1]]: Math.min(city.troops[units[1]] ?? 0, cap - front) } };
     if (winChance(s, CONTENT, m) < 0.8 && !(headcount(m.troops) >= cap)) continue;
     if (execute(s, CONTENT, 'player', m).ok) log.push(`${(s.tick / 60).toFixed(0)}분 ${goal.name}(${headcount(m.troops)}명, 영웅 Lv.${hero.level}, 행군 ${marchTime(s, CONTENT, m)}초)`);
   }

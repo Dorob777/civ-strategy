@@ -28,7 +28,7 @@ test('게임 자료에 문제가 없고, 검사기가 잘못된 자료를 잡는
   bad.scenarios[0]!.cities[0]!.ageId = 'nope';
   bad.scenarios[0]!.cities[1]!.ownerId = 'ghost';
   bad.scenarios[0]!.cities[2]!.id = 'middle';
-  assert.equal(checkContent(bad).length, 4);
+  assert.equal(checkContent(bad).length, 6); // 없어진 도시에 딸린 자원지 둘도 잡힌다
 });
 
 test('core는 화면, 실제 시계, Math.random을 쓰지 않는다', () => {
@@ -140,12 +140,15 @@ test('개발 1단계의 저장이 이름과 시간을 지키며 열린다', () =
   const old = (c: any, name = c.name) => ({ id: c.id, name, ownerId: c.ownerId, ageId: c.ageId });
   const raw = JSON.stringify({ seq: 3, savedAt: 5, state: {
     schemaVersion: 1, contentVersion: '1', tick: 77, rng: 7, scenarioId: 'first', playerFactionId: 'player',
-    factions: fresh().factions, cities: { home: old(home, '새벽성'), middle: old(middle), far: old(far) },
+    factions: Object.fromEntries(['player', 'rival'].map(id => [id, { id, ageId: 'primitive' }])), cities: { home: old(home, '새벽성'), middle: old(middle), far: old(far) },
   } });
   const r = decode(raw, CONTENT);
   assert(r.ok, JSON.stringify(r));
   assert.equal(r.migratedFrom, 1);
-  assert.deepEqual(r.file.state, { ...fresh(), tick: 77, cities: { home: { ...home, name: '새벽성' }, middle, far } });
+  const { sites } = fresh();
+  sites['home-forest']!.level = sites['far-forest']!.level = 1; // 그때는 도시마다 제재소가 있었다
+  sites['far-quarry']!.workers = 0;
+  assert.deepEqual(r.file.state, { ...fresh(), tick: 77, sites, cities: { home: { ...home, name: '새벽성' }, middle, far } });
 });
 
 test('업데이트로 도시와 세력이 늘어나도 진행 중인 게임이 이어진다', () => {
@@ -154,7 +157,7 @@ test('업데이트로 도시와 세력이 늘어나도 진행 중인 게임이 �
   s.cities.home!.name = '새벽성';
   s.cities.far!.ownerId = 'player';
   const bigger = structuredClone(CONTENT);
-  bigger.scenarios[0]!.factions.push({ id: 'north', name: '북쪽 세력', ageId: 'bronze' });
+  bigger.scenarios[0]!.factions.push({ id: 'north', name: '북쪽 세력', raceId: 'elf', ageId: 'bronze' });
   bigger.scenarios[0]!.cities.push({ id: 'north-gate', name: '북문', ownerId: 'north', ageId: 'bronze', x: 1, y: 1, troops: {} });
   const r = decode(encode({ seq: 1, savedAt: 1, state: s }), bigger);
   assert(r.ok);

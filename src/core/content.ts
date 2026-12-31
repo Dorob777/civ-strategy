@@ -4,23 +4,36 @@ export type Amounts = Record<string, number>; // 자원 ID → 수량. 없는 �
 export type Requirement =
   | { type: 'building'; id: string; level: number }
   | { type: 'age'; id: string }
+  | { type: 'tech'; id: string }
   | { type: 'population'; min: number };
 
-/** stat: produce:<자원 ID>(시간당), store(자원마다 보관 한도), popCap(인구 한도), popGrow(시간당 인구), buildSpeed(건설 속도 +%) */
+/** 도시의 값은 건물의 효과와 그 나라가 배운 연구의 효과를 stat마다 더한 것이다.
+    건물만: produce:<자원 ID>(시간당), store(자원마다 보관 한도), popCap(인구 한도), popGrow(시간당 인구)
+    건물, 연구, 종족(+%): buildSpeed, researchSpeed, trainSpeed
+    연구, 종족(+%): boost:<자원 ID>(생산), attack, defense(부대 전체), front:attack, front:defense(앞줄), back:attack, back:defense(뒷줄),
+    marchSpeed(행군), cityDefense(성을 지킬 때의 방어), troopCap(영웅의 병력 한도), revive(전투가 끝난 뒤 돌아오는 전사자) */
 export interface Effect { stat: string; value: number }
+/** 비용을 내고 시간이 지나면 끝나는 일. 조건은 비용을 내는 도시에서 본다. time: 초 */
+export interface Step { cost: Amounts; time: number; requires: Requirement[] }
 
-export interface AgeDef { id: string; order: number; name: string }
+/** nation: 나라가 이 시대를 여는 일. city: 그다음에 도시 하나가 이 시대로 발전하는 일. 첫 시대에는 없다 */
+export interface AgeDef { id: string; order: number; name: string; nation?: Step; city?: Step }
+/** 나라가 한 번 배우면 모든 도시가 함께 쓴다. ageId: 배울 수 있는 시대. series: 단계별로 이어지는 연구의 묶음 이름 */
+export interface TechDef extends Step { id: string; series?: string; name: string; icon: string; about: string; ageId: string; effects: Effect[] }
 /** ageId: 처음 나타나는 시대. start: 새 도시가 가진 양 */
 export interface ResourceDef { id: string; name: string; icon: string; ageId: string; start: number }
-/** levels[0]이 Lv.1이다. effects는 그 레벨에서의 전체 값이며 이전 레벨에 더하지 않는다. startLevel: 새 도시에서의 레벨(0은 아직 없음) */
-export interface BuildingDef { id: string; name: string; icon: string; about: string; startLevel: number; levels: BuildingLevel[] }
-/** time: 초 */
-export interface BuildingLevel { cost: Amounts; time: number; requires: Requirement[]; effects: Effect[] }
+/** levels[0]이 Lv.1이다. effects는 그 레벨에서의 전체 값이며 이전 레벨에 더하지 않는다. startLevel: 새 도시에서의 레벨(0은 아직 없음).
+    size: 가로세로 타일 수. many: 한 도시에 여러 채를 지을 수 있는지 */
+export interface BuildingDef { id: string; name: string; icon: string; about: string; startLevel: number; size: number; many: boolean; levels: BuildingLevel[] }
+export interface BuildingLevel extends Step { effects: Effect[] }
 export interface Rules {
   buildQueue: number; // 도시마다 진행 중인 것을 포함한 건설 대기열 길이
   refundStarted: number; // 시작한 작업을 취소할 때 돌려받는 비율
   closedSeconds: number; // 앱을 꺼 둔 동안 자원과 인구가 쌓이는 최대 시간
   startPopulation: number;
+  land: number; // 새 도시의 영지 한 변의 타일 수
+  landPrices: Amounts[]; // 한 변을 1타일씩 늘리는 값. 다 사면 더 늘릴 수 없다
+  researchQueue: number; // 도시마다 진행 중인 것을 포함한 연구 대기열 길이
   trainQueue: number; // 도시마다 진행 중인 것을 포함한 훈련 대기열 길이
   cityDefense: number; // 성을 지키는 쪽의 방어 보너스(%)
   retreat: number; // 공격군이 처음의 이 비율 이하로 줄면 물러난다
@@ -38,20 +51,30 @@ export interface Growth { base: number; perLevel: number } // Lv.1의 값과 레
 export interface RoleDef { id: string; name: string }
 /** attack, defense(%): 이끄는 부대. produce(%): 머무는 도시의 모든 자원 생산 */
 export type HeroStat = 'attack' | 'defense' | 'produce';
-export interface HeroDef { id: string; name: string; icon: string; roleId: string; troopCap: Growth; effects: Partial<Record<HeroStat, Growth>> }
+/** 세력이 고르는 종족. effects의 값은 음수(약점)도 된다 */
+export interface RaceDef { id: string; name: string; icon: string; about: string; effects: Effect[] }
+/** raceId의 세력이 처음부터 데리고 시작한다 */
+export interface HeroDef { id: string; raceId: string; name: string; icon: string; roleId: string; troopCap: Growth; effects: Partial<Record<HeroStat, Growth>> }
 
-export interface FactionDef { id: string; name: string; ageId: string }
+/** 월드맵의 자원지. buildingId가 있으면 그 건물을 지어야 나오고, 없으면 인부 한 명이 시간당 perWorker를 캔다 */
+export interface SiteKindDef { id: string; name: string; icon: string; resourceId: string; buildingId?: string; perWorker?: number }
+/** cityId: 처음에 자원을 받는 도시. null은 주인 없음. level: 처음부터 있는 건물의 레벨. maxWorkers: 넣을 수 있는 인부 */
+export interface SiteDef { id: string; name: string; kindId: string; x: number; y: number; cityId: string | null; level: number; workers: number; maxWorkers: number; troops: Amounts }
+/** raceId: 플레이어는 새 게임에서 고를 수 있다 */
+export interface FactionDef { id: string; name: string; raceId: string; ageId: string }
 /** x, y: 지도 위치. troops: 처음의 주둔군 */
 export interface CityDef { id: string; name: string; ownerId: string | null; ageId: string; x: number; y: number; troops: Amounts }
-/** heroes: 처음부터 있는 영웅과 그가 머무는 도시 */
-export interface ScenarioDef { id: string; name: string; playerFactionId: string; factions: FactionDef[]; cities: CityDef[]; heroes: { id: string; cityId: string }[] }
+export interface ScenarioDef { id: string; name: string; playerFactionId: string; factions: FactionDef[]; cities: CityDef[]; sites: SiteDef[] }
 export interface Content {
   version: string;
   rules: Rules;
   ages: AgeDef[];
   resources: ResourceDef[];
   buildings: BuildingDef[];
+  siteKinds: SiteKindDef[];
+  techs: TechDef[];
   units: UnitDef[];
+  races: RaceDef[];
   roles: RoleDef[];
   heroes: HeroDef[];
   scenarios: ScenarioDef[];
@@ -84,9 +107,35 @@ export function checkContent(c: Content): string[] {
   const resources = ids('자원', c.resources);
   ids('건물', c.buildings);
   const buildings = new Map(c.buildings.map(b => [b.id, b]));
-  const stats = new Set(['store', 'popCap', 'popGrow', 'buildSpeed']);
+  const techs = ids('연구', c.techs);
+  const speeds = ['buildSpeed', 'researchSpeed', 'trainSpeed'];
+  const stats = new Set(['store', 'popCap', 'popGrow', ...speeds]);
+  const techStats = new Set([...speeds, 'attack', 'defense', 'front:attack', 'front:defense', 'back:attack', 'back:defense', 'marchSpeed', 'cityDefense', 'troopCap', 'revive']);
+  const checkEffects = (where: string, effects: Effect[], known: Set<string>) => {
+    for (const { stat, value } of effects) {
+      if (!known.has(stat)) errors.push(`${where}: 없는 효과 "${stat}"`);
+      if (!integer(value, 1)) errors.push(`${where}: 잘못된 효과 값 "${stat}"`);
+    }
+  };
+  const checkStep = (where: string, step: Step) => {
+    for (const [id, amount] of Object.entries(step.cost)) {
+      if (!resources.has(id)) errors.push(`${where}: 없는 자원 "${id}"`);
+      if (!integer(amount, 1)) errors.push(`${where}: 잘못된 비용 "${id}"`);
+    }
+    if (!integer(step.time, 1)) errors.push(`${where}: 잘못된 시간(time)`);
+    for (const req of step.requires) {
+      if (req.type === 'building') {
+        const target = buildings.get(req.id);
+        if (!target) errors.push(`${where}: 없는 건물 "${req.id}"`);
+        else if (!integer(req.level, 1) || req.level > target.levels.length) errors.push(`${where}: 없는 레벨 "${req.id} Lv.${req.level}"`);
+      } else if (req.type === 'population') {
+        if (!integer(req.min, 1)) errors.push(`${where}: 잘못된 인구 조건`);
+      } else if (!(req.type === 'age' ? ages : techs).has(req.id)) errors.push(`${where}: 없는 ${req.type === 'age' ? '시대' : '연구'} "${req.id}"`);
+    }
+  };
   for (const r of c.resources) {
     stats.add(`produce:${r.id}`);
+    techStats.add(`boost:${r.id}`);
     if (!ages.has(r.ageId)) errors.push(`${r.id}: 없는 시대 "${r.ageId}"`);
     if (!integer(r.start, 0)) errors.push(`${r.id}: 잘못된 시작 수량(start)`);
   }
@@ -94,34 +143,32 @@ export function checkContent(c: Content): string[] {
     if (!b.levels.length) errors.push(`${b.id}: 레벨이 없다`);
     if (!integer(b.startLevel, 0) || b.startLevel > b.levels.length)
       errors.push(`${b.id}: 잘못된 시작 레벨(startLevel)`);
+    if (!integer(b.size, 1) || b.size > c.rules.land) errors.push(`${b.id}: 잘못된 크기(size)`);
     for (const [i, level] of b.levels.entries()) {
       const where = `${b.id} Lv.${i + 1}`;
-      for (const [id, amount] of Object.entries(level.cost)) {
-        if (!resources.has(id)) errors.push(`${where}: 없는 자원 "${id}"`);
-        if (!integer(amount, 1)) errors.push(`${where}: 잘못된 비용 "${id}"`);
-      }
-      if (!integer(level.time, 1)) errors.push(`${where}: 잘못된 건설 시간(time)`);
-      for (const req of level.requires) {
-        if (req.type === 'building') {
-          const target = buildings.get(req.id);
-          if (!target) errors.push(`${where}: 없는 건물 "${req.id}"`);
-          else if (!integer(req.level, 1) || req.level > target.levels.length)
-            errors.push(`${where}: 없는 레벨 "${req.id} Lv.${req.level}"`);
-        } else if (req.type === 'age' && !ages.has(req.id)) {
-          errors.push(`${where}: 없는 시대 "${req.id}"`);
-        } else if (req.type === 'population' && !integer(req.min, 1)) {
-          errors.push(`${where}: 잘못된 인구 조건`);
-        }
-      }
-      for (const { stat, value } of level.effects) {
-        if (!stats.has(stat)) errors.push(`${where}: 없는 효과 "${stat}"`);
-        if (!integer(value, 1)) errors.push(`${where}: 잘못된 효과 값 "${stat}"`);
-      }
+      checkStep(where, level);
+      checkEffects(where, level.effects, stats);
     }
   }
+  const kinds = ids('자원지 종류', c.siteKinds);
+  for (const k of c.siteKinds) {
+    if (!resources.has(k.resourceId)) errors.push(`${k.id}: 없는 자원 "${k.resourceId}"`);
+    if (k.buildingId ? !buildings.has(k.buildingId) || buildings.get(k.buildingId)!.startLevel > 0 : !integer(k.perWorker ?? 0, 1)) errors.push(`${k.id}: 자원을 얻는 방법이 잘못됐다`);
+  }
+  const firstAge = Math.min(...c.ages.map(a => a.order));
+  for (const a of c.ages) {
+    if (a.order > firstAge && !(a.nation && a.city)) errors.push(`${a.id}: 발전 조건이 없다`);
+    for (const [who, step] of [['나라', a.nation], ['도시', a.city]] as const) if (step) checkStep(`${a.id} ${who}`, step);
+  }
+  for (const x of c.techs) {
+    if (!ages.has(x.ageId)) errors.push(`${x.id}: 없는 시대 "${x.ageId}"`);
+    checkStep(x.id, x);
+    checkEffects(x.id, x.effects, techStats);
+  }
   const rules = c.rules;
-  for (const [key, min] of [['buildQueue', 1], ['closedSeconds', 0], ['startPopulation', 0], ['trainQueue', 1], ['cityDefense', 0], ['heroXp', 1], ['heroMaxLevel', 1]] as const)
+  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['closedSeconds', 0], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['cityDefense', 0], ['heroXp', 1], ['heroMaxLevel', 1]] as const)
     if (!integer(rules[key], min)) errors.push(`규칙: 잘못된 ${key}`);
+  for (const [i, price] of rules.landPrices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 영지 값 ${i + 1}`);
   for (const key of ['refundStarted', 'retreat', 'captureKeep'] as const)
     if (!(rules[key] >= 0 && rules[key] <= 1)) errors.push(`규칙: 잘못된 ${key}`);
 
@@ -136,8 +183,12 @@ export function checkContent(c: Content): string[] {
     }
   }
   const roles = ids('영웅 유형', c.roles);
-  const heroes = ids('영웅', c.heroes);
+  const races = ids('종족', c.races);
+  for (const r of c.races) for (const { stat, value } of r.effects)
+    if (!techStats.has(stat) || !Number.isInteger(value) || value === 0 || value < -50) errors.push(`${r.id}: 잘못된 종족 효과 "${stat}"`);
+  ids('영웅', c.heroes);
   for (const h of c.heroes) {
+    if (!races.has(h.raceId)) errors.push(`${h.id}: 없는 종족 "${h.raceId}"`);
     if (!roles.has(h.roleId)) errors.push(`${h.id}: 없는 유형 "${h.roleId}"`);
     for (const [key, g] of [['troopCap', h.troopCap], ...Object.entries(h.effects)] as const)
       if (!integer(g.base, key === 'troopCap' ? 1 : 0) || !integer(g.perLevel, key === 'troopCap' ? 1 : 0)) errors.push(`${h.id}: 잘못된 ${key}`);
@@ -148,45 +199,51 @@ export function checkContent(c: Content): string[] {
       if (s.cities.some(y => y !== x && y.x === x.x && y.y === x.y)) errors.push(`${s.id} ${x.id}: 다른 도시와 위치가 겹친다`);
       for (const [id, n] of Object.entries(x.troops)) if (!units.has(id) || !integer(n, 1)) errors.push(`${s.id} ${x.id}: 잘못된 주둔군 "${id}"`);
     }
-    ids(`${s.id} 영웅`, s.heroes);
-    for (const h of s.heroes) {
-      if (!heroes.has(h.id)) errors.push(`${s.id}: 없는 영웅 "${h.id}"`);
-      if (!s.cities.some(x => x.id === h.cityId && x.ownerId !== null)) errors.push(`${s.id} ${h.id}: 머물 수 없는 도시 "${h.cityId}"`);
+    for (const x of s.sites) {
+      if (s.cities.some(y => y.id === x.id) || s.sites.some(y => y !== x && y.id === x.id)) errors.push(`${s.id}: 겹치는 자원지 ID "${x.id}"`);
+      if (!kinds.has(x.kindId)) errors.push(`${s.id} ${x.id}: 없는 자원지 종류 "${x.kindId}"`);
+      if (![x.x, x.y, x.level, x.workers, x.maxWorkers].every(n => integer(n, 0)) || x.workers > x.maxWorkers) errors.push(`${s.id} ${x.id}: 잘못된 자원지`);
+      if (x.cityId === null ? x.level + x.workers > 0 : !s.cities.some(y => y.id === x.cityId && y.ownerId !== null)) errors.push(`${s.id} ${x.id}: 잘못된 도시 "${x.cityId}"`);
+      if ([...s.cities, ...s.sites].some(y => y !== x && y.x === x.x && y.y === x.y)) errors.push(`${s.id} ${x.id}: 다른 곳과 위치가 겹친다`);
+      for (const [id, n] of Object.entries(x.troops)) if (!units.has(id) || !integer(n, 1)) errors.push(`${s.id} ${x.id}: 잘못된 수비군 "${id}"`);
     }
+    for (const f of s.factions) if (!races.has(f.raceId)) errors.push(`${s.id} ${f.id}: 없는 종족 "${f.raceId}"`);
   }
-  return errors.length ? errors : unreachableLevels(c);
+  return errors.length ? errors : unreachable(c);
 }
 
-function unreachableLevels(c: Content): string[] {
+/** 처음부터 할 수 있는 것을 모두 해 나가며, 끝내 할 수 없는 건물 레벨, 연구, 시대를 찾는다 */
+function unreachable(c: Content): string[] {
   const starts = new Map(c.resources.map(r => [r.id, r.start]));
   const built = new Map(c.buildings.map(b => [b.id, b.startLevel]));
-  while (true) {
-    // 이전 레벨의 효과는 더하지 않는다.
-    const totals = new Map<string, number>();
-    for (const b of c.buildings) {
-      const current = b.levels[built.get(b.id)! - 1];
-      for (const { stat, value } of current?.effects ?? [])
-        totals.set(stat, (totals.get(stat) ?? 0) + value);
-    }
+  const known = new Set<string>();
+  const ages = c.ages.toSorted((a, b) => a.order - b.order);
+  let age = 0;
+  for (let more = true; more;) {
+    more = false;
+    // 이전 레벨의 효과는 더하지 않는다
+    const totals = new Map<string, number>(c.siteKinds.filter(k => !k.buildingId).map(k => [`produce:${k.resourceId}`, 1])); // 채석장은 언제든 차지할 수 있다고 본다
+    for (const b of c.buildings)
+      for (const { stat, value } of b.levels[built.get(b.id)! - 1]?.effects ?? []) totals.set(stat, (totals.get(stat) ?? 0) + value);
     const store = totals.get('store') ?? 0;
     const population = Math.max(c.rules.startPopulation, totals.get('popCap') ?? 0);
-    const met = (req: Requirement) => {
-      if (req.type === 'building') return built.get(req.id)! >= req.level;
-      if (req.type === 'population') return population >= req.min;
-      return true; // 모든 시대에 도달할 수 있다고 가정한다.
-    };
-    const upgrades = c.buildings.filter(b => {
-      const next = b.levels[built.get(b.id)!];
-      return next && next.requires.every(met) && Object.entries(next.cost).every(([id, cost]) =>
-        cost <= starts.get(id)! || (cost <= store && totals.has(`produce:${id}`)));
-    });
-    if (!upgrades.length) break;
-    for (const b of upgrades) built.set(b.id, built.get(b.id)! + 1);
+    const inAge = (id: string) => ages.findIndex(a => a.id === id) <= age;
+    const can = (step: Step) => step.requires.every(r =>
+      r.type === 'building' ? built.get(r.id)! >= r.level : r.type === 'population' ? population >= r.min : r.type === 'age' ? inAge(r.id) : known.has(r.id))
+      && Object.entries(step.cost).every(([id, cost]) => cost <= starts.get(id)! || (cost <= store && totals.has(`produce:${id}`)));
+    // 이번 바퀴의 판단이 섞이지 않게 먼저 다 고른 뒤 반영한다
+    const levels = c.buildings.filter(b => { const next = b.levels[built.get(b.id)!]; return next && can(next); });
+    const learned = c.techs.filter(x => !known.has(x.id) && inAge(x.ageId) && can(x));
+    const next = ages[age + 1];
+    const advance = next && can(next.nation!) && can(next.city!);
+    for (const b of levels) built.set(b.id, built.get(b.id)! + 1);
+    for (const x of learned) known.add(x.id);
+    if (advance) age++;
+    more = levels.length > 0 || learned.length > 0 || !!advance;
   }
-  const errors: string[] = [];
-  for (const b of c.buildings) {
-    for (let n = built.get(b.id)! + 1; n <= b.levels.length; n++)
-      errors.push(`${b.id} Lv.${n}: 도달할 수 없다`);
-  }
-  return errors;
+  return [
+    ...c.buildings.flatMap(b => b.levels.flatMap((_, i) => i >= built.get(b.id)! ? [`${b.id} Lv.${i + 1}: 도달할 수 없다`] : [])),
+    ...c.techs.filter(x => !known.has(x.id)).map(x => `${x.id}: 배울 수 없다`),
+    ...ages.slice(age + 1).map(x => `${x.id}: 발전할 수 없다`),
+  ];
 }

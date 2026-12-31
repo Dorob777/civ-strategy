@@ -1,5 +1,9 @@
 /* 여러 화면이 함께 쓰는 조각 */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Game } from '../app/game.ts';
+import { CONTENT } from '../content/index.ts';
+import type { Effect, Requirement, Step } from '../core/content.ts';
+import { cityStats, meets, taskName, taskTime, type CityState, type GameState, type Task } from '../core/sim.ts';
 
 export const num = (n: number) => n.toLocaleString('ko');
 export function duration(s: number) {
@@ -28,5 +32,74 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
         {children}
       </div>
     </dialog>
+  );
+}
+
+export const ageName = (id: string) => `${CONTENT.ages.find(a => a.id === id)!.name} 시대`;
+export const building = (id: string) => CONTENT.buildings.find(b => b.id === id)!;
+
+const STATS: Record<string, [name: string, unit: string]> = {
+  store: ['자원별 보관 한도', ''], popCap: ['인구 한도', ''], popGrow: ['인구 증가', '/시간'],
+  buildSpeed: ['건설 속도', '%'], researchSpeed: ['연구 속도', '%'], trainSpeed: ['훈련 속도', '%'], attack: ['부대 공격', '%'], defense: ['부대 방어', '%'],
+  'front:attack': ['보병 공격', '%'], 'front:defense': ['보병 방어', '%'], 'back:attack': ['원거리 공격', '%'], 'back:defense': ['원거리 방어', '%'],
+  marchSpeed: ['행군 속도', '%'], cityDefense: ['성을 지킬 때 방어', '%'], troopCap: ['영웅의 병력 한도', '%'], revive: ['전투 뒤 돌아오는 전사자', '%'],
+};
+for (const r of CONTENT.resources) { STATS[`produce:${r.id}`] = [`${r.name} 생산`, '/시간']; STATS[`boost:${r.id}`] = [`${r.name} 생산`, '%']; }
+export const statName = (stat: string) => STATS[stat]?.[0] ?? stat;
+export const statValue = (stat: string, n: number) => `${num(n)}${STATS[stat]?.[1] ?? ''}`;
+export const effectText = (effects: Effect[]) => effects.map(e => `${statName(e.stat)} ${e.value > 0 ? '+' : ''}${statValue(e.stat, e.value)}`).join(' · ');
+/** 건물이나 월드맵의 그림. 파일은 public에 있다 */
+export const Pic = ({ id }: { id: string }) => <img className="pic" src={`b-${id}.png`} alt="" />;
+
+function requirement(r: Requirement): string {
+  switch (r.type) {
+    case 'building': return `${building(r.id).name} Lv.${r.level}`;
+    case 'age': return ageName(r.id);
+    case 'tech': return `${CONTENT.techs.find(x => x.id === r.id)!.name} 연구`;
+    case 'population': return `인구 ${num(r.min)}`;
+  }
+}
+
+/** 비용, 조건, 걸리는 시간. 채우지 못한 것과 자원이 모이는 때를 함께 보여 준다 */
+export function Needs({ state, city, step, kind }: { state: GameState; city: CityState; step: Step; kind: Task['kind'] }) {
+  const stats = cityStats(state, CONTENT, city);
+  const wait = (id: string, cost: number) => {
+    const rate = stats[`produce:${id}`] ?? 0;
+    if (cost > (stats.store ?? 0)) return '보관 한도 부족';
+    return rate ? `약 ${duration(Math.ceil((cost - (city.resources[id] ?? 0)) / rate * 60) * 60)} 뒤` : '생산 건물 없음';
+  };
+  return (
+    <ul className="needs">
+      {CONTENT.resources.filter(r => step.cost[r.id]).map(r => {
+        const cost = step.cost[r.id]!, have = city.resources[r.id] ?? 0, ok = have >= cost;
+        return <li key={r.id} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {r.name} {num(cost)}{!ok && <small> (보유 {num(have)}, {wait(r.id, cost)})</small>}</li>;
+      })}
+      {step.requires.map(r => {
+        const ok = meets(state, CONTENT, city, r);
+        return <li key={requirement(r)} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {requirement(r)}</li>;
+      })}
+      <li>⏱ {duration(taskTime(state, CONTENT, city, kind, step.time))}</li>
+    </ul>
+  );
+}
+
+/** 진행 중이거나 기다리는 작업들. 취소할 수 있다. where: 작업이 있는 도시의 이름도 보여 줄지 */
+export function Tasks({ state, tasks, game, where }: { state: GameState; tasks: Task[]; game: Game; where?: boolean }) {
+  return (
+    <ul>
+      {tasks.map(t => {
+        const active = t.finishAt !== null;
+        const total = active ? t.finishAt! - t.startedAt! : 1, left = active ? t.finishAt! - state.tick : 1;
+        const back = active ? `자원의 ${CONTENT.rules.refundStarted * 100}%만 돌려받습니다.` : '자원을 모두 돌려받습니다.';
+        return (
+          <li key={t.id}>
+            <span>{taskName(CONTENT, t)}<small>{where && `${state.cities[t.cityId]!.name} · `}{active ? `${duration(left)} 남음` : '순서 대기'}</small></span>
+            <Confirm label="취소" text={`${back}${t.kind === 'train' ? ' 인구는 모두 돌아옵니다.' : ''} 취소할까요?`} yes="취소하기" no="계속하기"
+              onYes={() => { game.command({ type: 'cancelTask', taskId: t.id }); }} />
+            {active && <progress max={total} value={total - left} aria-label="진행" />}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

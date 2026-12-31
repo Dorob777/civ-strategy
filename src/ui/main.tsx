@@ -15,7 +15,7 @@ const store = {
   setItem: (k: string, v: string) => localStorage.setItem(k, v),
   removeItem: (k: string) => localStorage.removeItem(k),
 };
-const game = createGame(CONTENT, store, () => Date.now(), () => crypto.getRandomValues(new Uint32Array(1))[0]!);
+const game = createGame(CONTENT, store, () => Date.now(), () => crypto.getRandomValues(new Uint32Array(1))[0]!, true);
 
 const loop = () => {
   if (!document.hidden) game.frame();

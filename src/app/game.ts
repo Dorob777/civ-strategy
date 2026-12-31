@@ -1,13 +1,13 @@
 /* 실제 시간과 규칙을 잇는다: 시계, 꺼 둔 시간, 자동 저장, 백업, 화면에 알리기. DOM을 쓰지 않아 시험에서 그대로 돌린다 */
 import type { Content } from '../core/content.ts';
 import { decode, encode } from '../core/save.ts';
-import { execute, newGame, runClosed, tick, type Command, type GameState, type Result } from '../core/sim.ts';
+import { execute, newGame, runClosed, taskName, tick, type Command, type GameState, type Result, type Task } from '../core/sim.ts';
 import { createSaver, type Store } from './storage.ts';
 
 const AUTOSAVE_MS = 15_000;
 const AWAY_SECONDS = 60; // 이만큼 비어 있었으면 자리를 비운 것으로 보고 결과를 알린다
 
-export function createGame(content: Content, store: Store, now: () => number, seed: () => number) {
+export function createGame(content: Content, store: Store, now: () => number, seed: () => number, askRace = false) {
   const saver = createSaver(store, content);
   const listeners = new Set<() => void>();
   let state: GameState | null = null;
@@ -35,7 +35,7 @@ export function createGame(content: Content, store: Store, now: () => number, se
     save();
     changed();
   }
-  const start = () => begin(newGame(content, content.scenarios[0]!.id, seed()));
+  const start = (raceId?: string) => begin(newGame(content, content.scenarios[0]!.id, seed(), raceId));
 
   /** 상태를 지금 시각까지 진행한다 */
   function catchUp() {
@@ -45,9 +45,22 @@ export function createGame(content: Content, store: Store, now: () => number, se
     if (!seconds) return;
     at += seconds * 1000;
     if (seconds >= AWAY_SECONDS) comeBack(state, seconds);
-    else for (let i = 0; i < seconds; i++) tick(state, content);
+    else {
+      // 연구와 시대 발전은 드물고 새로 할 일이 생기므로 보고 있을 때도 알린다
+      const done = finished(state, state => { for (let i = 0; i < seconds; i++) tick(state, content); }, ['research', 'nation', 'age']);
+      if (done) notice = [warning, done].filter(Boolean).join('. ');
+    }
     if (at < savedAt || at - savedAt >= AUTOSAVE_MS) save();
     changed();
+  }
+
+  /** 시간을 보내고(run) 그동안 끝난 내 작업을 알려 줄 말로 돌려준다. 취소되거나 성을 잃은 것은 뺀다 */
+  function finished(s: GameState, run: (s: GameState) => void, kinds?: Task['kind'][]): string {
+    const mine = (t: Task) => s.cities[t.cityId]!.ownerId === s.playerFactionId;
+    const tasks = Object.values(s.tasks).filter(t => mine(t) && (!kinds || kinds.includes(t.kind)));
+    run(s);
+    const done = tasks.filter(t => !Object.hasOwn(s.tasks, t.id) && mine(t));
+    return done.length ? `완료: ${done.map(t => taskName(content, t)).join(', ')}` : '';
   }
 
   /** 꺼 둔 시간을 반영하고 무엇이 달라졌는지 알린다 */
@@ -55,21 +68,19 @@ export function createGame(content: Content, store: Store, now: () => number, se
     const mine = () => Object.values(s.cities).filter(c => c.ownerId === s.playerFactionId);
     const total = (id: string) => mine().reduce((n, c) => n + (c.resources[id] ?? 0), 0);
     const before = content.resources.map(r => total(r.id));
-    const tasks = Object.values(s.tasks).filter(t => s.cities[t.cityId]!.ownerId === s.playerFactionId);
-    runClosed(s, content, seconds);
+    const done = finished(s, s => runClosed(s, content, seconds));
     const gains = content.resources.flatMap((r, i) => { const n = total(r.id) - before[i]!; return n > 0 ? [`${r.name} +${n.toLocaleString('ko')}`] : []; });
-    const done = tasks.filter(t => !Object.hasOwn(s.tasks, t.id)).map(t => t.kind === 'build' ? `${content.buildings.find(b => b.id === t.buildingId)!.name} Lv.${t.level}` : `${content.units.find(u => u.id === t.unitId)!.name} ${t.count}명`);
     notice = [
       warning,
       gains.length ? `자리를 비운 동안 ${gains.join(', ')}` : '',
-      done.length ? `완료: ${done.join(', ')}` : '',
+      done,
     ].filter(Boolean).join('. ');
   }
 
   const loaded = saver.load();
   if (loaded.kind === 'ok') { state = loaded.state; at = savedAt = loaded.savedAt; notice = warning = loaded.warning ?? ''; }
   else if (loaded.kind === 'broken') error = loaded.error;
-  else start();
+  else if (!askRace) start(); // 화면에서는 종족을 고른 뒤 restart로 시작한다
 
   return {
     get state() { return state; },
@@ -82,9 +93,9 @@ export function createGame(content: Content, store: Store, now: () => number, se
     save,
     dismiss() { notice = warning = ''; changed(); },
     /** 새 게임. 읽지 못한 저장이 있으면 먼저 따로 보관하고, 보관에 실패하면 시작하지 않는다 */
-    restart(): boolean {
+    restart(raceId?: string): boolean {
       if (error && !saver.setAside()) return false;
-      start();
+      start(raceId);
       return true;
     },
     /** 백업 파일의 내용 */

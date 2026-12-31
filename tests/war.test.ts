@@ -4,10 +4,12 @@ import { CONTENT } from '../src/content/index.ts';
 import { nextRandom } from '../src/core/battle.ts';
 import { checkContent, type Content } from '../src/core/content.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
+import { put, raise, toV3 } from './help.ts';
 import { cityStats, cityTasks, execute, headcount, newGame, runClosed, tick, troopCap, winChance, type Command, type GameState } from '../src/core/sim.ts';
 
 // 실제 균형이 바뀌어도 깨지지 않게 수치를 정해 둔다
 const C: Content = structuredClone(CONTENT);
+for (const r of C.races) r.effects = [];
 Object.assign(C.rules, { trainQueue: 2, cityDefense: 0, retreat: 0.3, captureKeep: 0.5, heroXp: 10, heroMaxLevel: 5, startPopulation: 80 });
 Object.assign(C.units[0]!, { attack: 2, defense: 0, hp: 10, speed: 60, cost: { food: 10 }, time: 5, population: 1 });
 Object.assign(C.units[1]!, { attack: 4, defense: 0, hp: 5, speed: 120, cost: { food: 10, wood: 10 }, time: 5, population: 1 });
@@ -21,7 +23,7 @@ Object.assign(far, { x: 60, y: 80, troops: { clubman: 100 } });
 const fresh = () => newGame(C, 'first', 1);
 const run = (s: GameState, n: number) => { while (n--) tick(s, C); };
 const go = (s: GameState, cmd: Command, actor = 'player') => execute(s, C, actor, cmd);
-const march = (s: GameState, heroId: string, toCityId: string, troops: Record<string, number>, fromCityId = 'home') => go(s, { type: 'march', heroId, fromCityId, toCityId, troops });
+const march = (s: GameState, heroId: string, toId: string, troops: Record<string, number>, fromCityId = 'home') => go(s, { type: 'march', heroId, fromCityId, toId, troops });
 const A = 'human-attack', F = 'human-finance';
 
 test('시험용 자료와 시작 상태가 정상이다', () => {
@@ -34,7 +36,6 @@ test('검사기가 잘못된 병종, 영웅, 시작 배치를 잡는다', () => 
     (c: Content) => { c.units[0]!.hp = 0; }, (c: Content) => { c.units[0]!.cost.gem = 1; }, (c: Content) => { c.units[0]!.speed = 0; }, (c: Content) => { c.units[1]!.id = 'clubman'; },
     (c: Content) => { c.heroes[0]!.roleId = 'cook'; }, (c: Content) => { c.heroes[0]!.troopCap.perLevel = 0; }, (c: Content) => { c.heroes[0]!.effects.attack!.base = 0.5; },
     (c: Content) => { c.scenarios[0]!.cities[1]!.troops = { ghost: 1 }; }, (c: Content) => { Object.assign(c.scenarios[0]!.cities[1]!, { x: 0, y: 0 }); },
-    (c: Content) => { c.scenarios[0]!.heroes[0]!.id = 'nobody'; }, (c: Content) => { c.scenarios[0]!.heroes[0]!.cityId = 'middle'; }, (c: Content) => { c.scenarios[0]!.heroes[1]!.id = A; },
     (c: Content) => { c.rules.retreat = 2; }, (c: Content) => { c.rules.heroXp = 0; },
   ]) {
     const c = structuredClone(C);
@@ -45,7 +46,7 @@ test('검사기가 잘못된 병종, 영웅, 시작 배치를 잡는다', () => 
 
 test('훈련은 비용과 인구를 한 번 내고, 끝나면 한 번에 들어온다. 건설과 따로 진행한다', () => {
   const s = fresh(), c = s.cities.home!;
-  assert(go(s, { type: 'build', cityId: 'home', buildingId: 'house' }).ok);
+  assert(raise(s, C, 'home', 'house').ok);
   const food = c.resources.food!;
   assert(go(s, { type: 'train', cityId: 'home', unitId: 'clubman', count: 20 }).ok);
   assert.deepEqual([c.resources.food, c.population], [food - 200, 60]);
@@ -90,8 +91,8 @@ test('이기면 성을 빼앗아 바로 운영하고, 영웅과 남은 병력이
   assert(r.won && r.xp === 10 && r.levels === 1);
   assert.deepEqual(c.troops, r.left);
   assert(Math.abs(c.resources.wood! - wood / 2) <= 5); // 행군하는 동안의 생산이 조금 더해진다
-  assert.equal(troopCap(C, s.heroes[A]!), 60);
-  assert(go(s, { type: 'build', cityId: 'middle', buildingId: 'farm' }).ok);
+  assert.equal(troopCap(s, C, s.heroes[A]!), 60);
+  assert(raise(s, C, 'middle', 'farm').ok);
   assert(go(s, { type: 'train', cityId: 'middle', unitId: 'clubman', count: 5 }).ok);
   assert.deepEqual(checkState(s, C), []);
 });
@@ -130,8 +131,10 @@ test('재정형 영웅의 생산 효과는 도시에 있을 때만 있다', () =
 test('점령당한 성의 작업은 취소되고 비용은 자원과 같은 비율로 넘어간다', () => {
   const s = fresh(), c = s.cities.far!;
   c.troops = {};
+  s.sites['far-quarry']!.workers = 0;
+  s.sites['far-forest']!.level = 0;
   const wood = c.resources.wood!;
-  assert(go(s, { type: 'build', cityId: 'far', buildingId: 'quarry' }, 'rival').ok);
+  assert(raise(s, C, 'far', 'warehouse', 'rival').ok);
   assert(go(s, { type: 'train', cityId: 'far', unitId: 'slinger', count: 40 }, 'rival').ok);
   s.tasks[cityTasks(s, 'far', 'build')[0]!.id]!.finishAt = 1e6;
   assert(march(s, A, 'far', { slinger: 1 }).ok);
@@ -158,7 +161,7 @@ test('꺼 둔 동안 행군과 전투는 멈추고 훈련은 끝난다', () => {
 
 test('승률 예상은 상태를 바꾸지 않고, 병력이 많으면 높다', () => {
   const s = fresh(), before = structuredClone(s);
-  const chance = (n: number) => winChance(s, C, { type: 'march', heroId: A, fromCityId: 'home', toCityId: 'middle', troops: { clubman: n } });
+  const chance = (n: number) => winChance(s, C, { type: 'march', heroId: A, fromCityId: 'home', toId: 'middle', troops: { clubman: n } });
   assert.equal(chance(40), 1);
   assert.equal(chance(3), 0);
   assert.deepEqual(s, before);
@@ -167,9 +170,11 @@ test('승률 예상은 상태를 바꾸지 않고, 병력이 많으면 높다', 
 test('2단계의 저장이 진행을 지키며 열리고 병력과 영웅을 얻는다', () => {
   const now = fresh();
   now.cities.home!.name = '새벽성';
-  now.cities.home!.buildings.farm = 4;
-  go(now, { type: 'build', cityId: 'home', buildingId: 'house' });
-  const old: any = structuredClone(now);
+  put(C, now.cities.home!, { farm: 5 });
+  now.sites['home-forest']!.level = 2;
+  now.sites['far-quarry']!.workers = 0;
+  raise(now, C, 'home', 'house');
+  const old = toV3(now);
   old.schemaVersion = 2;
   for (const k of ['heroes', 'armies', 'reports']) delete old[k];
   for (const c of Object.values<any>(old.cities)) delete c.troops;
@@ -182,7 +187,7 @@ test('영웅, 부대, 병력이 어긋난 저장을 거절한다', () => {
   for (const breakIt of [
     (s: any) => { s.cities.home.troops.clubman = -1; }, (s: any) => { s.cities.home.troops.ghost = 1; }, (s: any) => { delete s.cities.home.troops; },
     (s: any) => { s.heroes[A].cityId = 'home'; }, (s: any) => { s.heroes[F].cityId = null; }, (s: any) => { s.heroes[F].cityId = 'far'; }, (s: any) => { s.heroes[F].level = 0; }, (s: any) => { s.heroes[F].level = 99; },
-    (s: any) => { s.armies = {}; }, (s: any) => { s.armies.a1.heroId = F; }, (s: any) => { s.armies.a1.toCityId = 'x'; }, (s: any) => { s.armies.a1.troops.clubman = 0.5; }, (s: any) => { s.armies.a1.arriveAt = null; },
+    (s: any) => { s.armies = {}; }, (s: any) => { s.armies.a1.heroId = F; }, (s: any) => { s.armies.a1.toId = 'x'; }, (s: any) => { s.armies.a1.troops.clubman = 0.5; }, (s: any) => { s.armies.a1.arriveAt = null; },
     (s: any) => { s.armies.a9 = { ...s.armies.a1, id: 'a9' }; }, (s: any) => { s.tasks.t2.count = 0; }, (s: any) => { s.tasks.t2.unitId = 'ghost'; }, (s: any) => { s.reports = [{}]; }, (s: any) => { s.reports = null; },
   ]) {
     const s = fresh();
@@ -205,7 +210,7 @@ test('무작위로 플레이해도 병력과 영웅이 복제되거나 사라지
       const cities = Object.keys(s.cities), before = mine();
       const at = pick(Object.values(s.heroes)).cityId ?? 'home';
       const kind = random(4);
-      if (kind < 2) march(s, pick([A, F]), pick(cities), { clubman: random(40), slinger: random(20) }, at);
+      if (kind < 2) march(s, pick([A, F]), pick([...cities, ...Object.keys(s.sites)]), { clubman: random(40), slinger: random(20) }, at);
       else if (kind === 2) go(s, { type: 'train', cityId: pick(cities), unitId: pick(['clubman', 'slinger']), count: 1 + random(15) });
       else if (Object.keys(s.tasks).length) go(s, { type: 'cancelTask', taskId: pick(Object.keys(s.tasks)) });
       assert.equal(mine(), before, '명령만으로 병력 수가 바뀌지 않는다');

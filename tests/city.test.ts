@@ -5,28 +5,29 @@ import type { Store } from '../src/app/storage.ts';
 import { CONTENT } from '../src/content/index.ts';
 import type { Content } from '../src/core/content.ts';
 import { decode, encode } from '../src/core/save.ts';
-import { cityStats, cityTasks, execute, newGame, runClosed, tick, type GameState } from '../src/core/sim.ts';
+import { put, raise } from './help.ts';
+import { cityStats, cityTasks, execute, levelOf, newGame, runClosed, tick, type GameState } from '../src/core/sim.ts';
 
 // 실제 밸런스가 바뀌어도 깨지지 않게 시험용 자료를 쓴다
 const level = (n: number, effects: [string, number][], requires: any[] = []) =>
   ({ cost: { wood: 100 * n }, time: 100 * n, requires, effects: effects.map(([stat, value]) => ({ stat, value })) });
 const C: Content = {
   ...CONTENT,
-  heroes: [], scenarios: CONTENT.scenarios.map(x => ({ ...x, heroes: [] })),
+  heroes: [], siteKinds: [], races: CONTENT.races.map(r => ({ ...r, effects: [] })), scenarios: CONTENT.scenarios.map(x => ({ ...x, sites: [] })),
   rules: { ...CONTENT.rules, buildQueue: 3, refundStarted: 0.5, closedSeconds: 8 * 3600, startPopulation: 10 },
   resources: [
     { id: 'food', name: '식량', icon: '', ageId: 'primitive', start: 0 },
     { id: 'wood', name: '목재', icon: '', ageId: 'primitive', start: 1000 },
   ],
   buildings: [
-    { id: 'town', name: '중앙성', icon: '', about: '', startLevel: 1, levels: [1, 2, 3].map(n => level(n, [['store', 5000], ['buildSpeed', n === 1 ? 0 : 25]])) },
-    { id: 'house', name: '민가', icon: '', about: '', startLevel: 1, levels: [1, 2, 3].map(n => level(n, [['popCap', 50 * n], ['popGrow', 10]])) },
-    { id: 'farm', name: '농장', icon: '', about: '', startLevel: 1, levels: [1, 2, 3].map(n => level(n, [['produce:food', 70 * n]])) },
-    { id: 'mine', name: '광산', icon: '', about: '', startLevel: 0, levels: [level(1, [], [{ type: 'building', id: 'town', level: 2 }, { type: 'population', min: 20 }])] },
+    { id: 'town', name: '중앙성', icon: '', about: '', startLevel: 1, size: 1, many: false, levels: [1, 2, 3].map(n => level(n, [['store', 5000], ['buildSpeed', n === 1 ? 0 : 25]])) },
+    { id: 'house', name: '민가', icon: '', about: '', startLevel: 1, size: 1, many: false, levels: [1, 2, 3].map(n => level(n, [['popCap', 50 * n], ['popGrow', 10]])) },
+    { id: 'farm', name: '농장', icon: '', about: '', startLevel: 1, size: 1, many: false, levels: [1, 2, 3].map(n => level(n, [['produce:food', 70 * n]])) },
+    { id: 'mine', name: '광산', icon: '', about: '', startLevel: 0, size: 1, many: false, levels: [level(1, [], [{ type: 'building', id: 'town', level: 2 }, { type: 'population', min: 20 }])] },
   ],
 };
 const fresh = () => newGame(C, 'first', 1);
-const build = (s: GameState, buildingId: string, cityId = 'home') => execute(s, C, 'player', { type: 'build', cityId, buildingId });
+const build = (s: GameState, buildingId: string, cityId = 'home') => raise(s, C, cityId, buildingId);
 const cancel = (s: GameState, taskId: string) => execute(s, C, 'player', { type: 'cancelTask', taskId });
 const run = (s: GameState, n: number) => { while (n--) tick(s, C); };
 const wood = (s: GameState) => s.cities.home!.resources.wood;
@@ -49,11 +50,11 @@ test('건설은 비용을 한 번 내고, 끝날 때 한 번만 올라간다', (
   assert(build(s, 'farm').ok);
   assert.equal(wood(s), 800);
   run(s, 199);
-  assert.equal(c.buildings.farm, 1);
+  assert.equal(levelOf(c, 'farm'), 1);
   run(s, 1);
-  assert.equal(c.buildings.farm, 2);
+  assert.equal(levelOf(c, 'farm'), 2);
   run(s, 1000);
-  assert.equal(c.buildings.farm, 2);
+  assert.equal(levelOf(c, 'farm'), 2);
   assert.equal(wood(s), 800);
   assert.deepEqual(s.tasks, {});
 });
@@ -66,11 +67,11 @@ test('대기열은 넣은 순서대로 이어지고, 같은 건물과 네 번째
   assert(!build(s, 'farm').ok && !build(s, 'mine').ok);
   assert.deepEqual(s, before);
   run(s, 200); // 중앙성 완료. 그다음부터 건설 속도 +25%
-  assert.equal(c.buildings.town, 2);
+  assert.equal(levelOf(c, 'town'), 2);
   run(s, 160);
-  assert.equal(c.buildings.house, 2);
+  assert.equal(levelOf(c, 'house'), 2);
   run(s, 160);
-  assert.equal(c.buildings.farm, 2);
+  assert.equal(levelOf(c, 'farm'), 2);
 });
 
 test('조건, 자원, 소유권이 맞지 않으면 상태가 그대로다', () => {
@@ -84,7 +85,7 @@ test('조건, 자원, 소유권이 맞지 않으면 상태가 그대로다', () 
   assert(!build(s, 'farm', 'far').ok, '남의 도시');
   assert(!cancel(s, 't1').ok && !cancel(s, 'constructor').ok);
   assert.deepEqual(s, before);
-  s.cities.home!.buildings.town = 2;
+  put(C, s.cities.home!, { town: 2 });
   s.cities.home!.resources.wood = 100;
   assert(build(s, 'mine').ok);
   assert.equal(wood(s), 0);
@@ -110,9 +111,9 @@ test('여러 도시가 서로 영향 없이 함께 돌아간다', () => {
   s.cities.far!.ownerId = 'player';
   assert(build(s, 'farm', 'far').ok && build(s, 'house', 'home').ok);
   run(s, 200);
-  assert.equal(s.cities.far!.buildings.farm, 2);
-  assert.equal(s.cities.home!.buildings.farm, 1);
-  assert.equal(s.cities.home!.buildings.house, 2);
+  assert.equal(levelOf(s.cities.far!, 'farm'), 2);
+  assert.equal(levelOf(s.cities.home!, 'farm'), 1);
+  assert.equal(levelOf(s.cities.home!, 'house'), 2);
   assert.equal(wood(s), 800);
 });
 
@@ -125,12 +126,12 @@ test('꺼 둔 동안: 8시간까지는 켜 둔 것과 같고, 그 뒤에는 건�
 
   const c = fresh(), d = structuredClone(C);
   d.buildings[2]!.levels[1]!.time = 40 * 3600;
-  execute(c, d, 'player', { type: 'build', cityId: 'home', buildingId: 'farm' });
-  execute(c, d, 'player', { type: 'build', cityId: 'home', buildingId: 'house' });
+  raise(c, d, 'home', 'farm');
+  raise(c, d, 'home', 'house');
   runClosed(c, d, 72 * 3600);
   assert.equal(c.tick, 72 * 3600);
   assert.equal(c.cities.home!.resources.food, 70 * 8);
-  assert.deepEqual([c.cities.home!.buildings.farm, c.cities.home!.buildings.house], [2, 2]);
+  assert.deepEqual([levelOf(c.cities.home!, 'farm'), levelOf(c.cities.home!, 'house')], [2, 2]);
 });
 
 const memory = () => {
@@ -169,7 +170,7 @@ test('앱이 가려지거나 꺼진 시간은 정확히 한 번만 반영된다'
 test('백업을 내보냈다가 불러오면 같고, 잘못된 파일은 지금 진행을 건드리지 않는다', () => {
   let now = 0;
   const g = createGame(C, memory(), () => now, () => 1);
-  g.command({ type: 'build', cityId: 'home', buildingId: 'farm' });
+  g.command({ type: 'upgrade', cityId: 'home', at: 'farm' });
   const backup = g.exportSave()!, saved = structuredClone(g.state);
   g.restart();
   const current = structuredClone(g.state);
@@ -185,7 +186,7 @@ test('백업을 내보냈다가 불러오면 같고, 잘못된 파일은 지금 
 test('건물과 작업이 규칙에 어긋난 저장을 거절한다', () => {
   for (const breakIt of [
     (s: any) => { s.cities.home.resources.wood = -1; }, (s: any) => { s.cities.home.resources.gem = 5; }, (s: any) => { s.cities.home.population = 1.5; },
-    (s: any) => { s.cities.home.buildings.farm = 99; }, (s: any) => { s.cities.home.buildings.nope = 1; }, (s: any) => { delete s.cities.home.accrued; },
+    (s: any) => { s.cities.home.buildings.farm.level = 99; }, (s: any) => { s.cities.home.buildings.nope = 1; }, (s: any) => { delete s.cities.home.accrued; },
     (s: any) => { s.tasks.t1.level = 3; }, (s: any) => { s.tasks.t1.cityId = 'nope'; }, (s: any) => { s.tasks.t1.finishAt = null; }, (s: any) => { s.tasks.t2.startedAt = 0; },
     (s: any) => { s.tasks.t2.buildingId = 'farm'; }, (s: any) => { s.tasks.t1.paid.wood = 'x'; }, (s: any) => { s.nextId = 1; }, (s: any) => { s.tasks = null; }, (s: any) => { s.tasks.t1 = null; },
   ]) {
@@ -199,6 +200,6 @@ test('건물과 작업이 규칙에 어긋난 저장을 거절한다', () => {
 
 test('건물 효과는 레벨에 적힌 전체 값이다', () => {
   const s = fresh();
-  s.cities.home!.buildings.farm = 3;
+  put(C, s.cities.home!, { farm: 3 });
   assert.equal(cityStats(s, C, s.cities.home!)['produce:food'], 210);
 });
