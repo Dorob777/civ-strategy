@@ -11408,7 +11408,9 @@ function checkContent(c) {
 	};
 	for (const id of ["attack", "finance"]) if (c.races.length && !roles.has(id)) errors.push(`영웅 유형: 시작 영웅의 유형 "${id}"가 없다`);
 	if (!(rules.heroRatio >= 0)) errors.push("규칙: 잘못된 heroRatio");
+	for (const u of units) techStats.add(`unit:${u}`);
 	for (const r of c.races) {
+		for (const [id, name] of Object.entries(r.troops)) if (!units.has(id) || !name) errors.push(`${r.id}: 잘못된 병종 이름 "${id}"`);
 		mixed(r.id, r.effects);
 		if (r.sun !== "day" && r.sun !== "night") errors.push(`${r.id}: 힘을 내는 때가 없다`);
 		if (!r.classes.length || r.classes.some((x) => !classes.has(x))) errors.push(`${r.id}: 잘못된 직업`);
@@ -11511,9 +11513,12 @@ function unreachable(c) {
 		...ages.slice(age + 1).map((x) => `${x.id}: 발전할 수 없다`)
 	];
 }
+/** 이 종족이 부르는 병종의 이름 */
+var unitName = (c, raceId, unitId) => c.races.find((r) => r.id === raceId)?.troops[unitId] ?? c.units.find((u) => u.id === unitId).name;
 // src/core/battle.ts
 var MAX_ROUNDS = 50;
 var boosted = (s) => 1 + (s.boost ?? 0) / 100;
+var star$1 = (s, id) => 1 + (s.units?.[id] ?? 0) / 100;
 var heroes = (sides, key) => sides.reduce((n, s) => n + (s.hero?.[key] ?? 0) * boosted(s), 0);
 /** 0 이상 1 미만의 값과 다음 난수 상태(mulberry32) */
 function nextRandom(rng) {
@@ -11538,9 +11543,9 @@ function army(units, sides) {
 			id,
 			row,
 			party,
-			attack: attack * (100 + side.attack + (side.rows?.[row].attack ?? 0)) * (1 + heroAttack * ratio / 100) * boosted(side),
+			attack: attack * (100 + side.attack + (side.rows?.[row].attack ?? 0)) * (1 + heroAttack * ratio / 100) * boosted(side) * star$1(side, id),
 			count: Object.hasOwn(side.troops, id) ? side.troops[id] : 0,
-			health: hp * (100 + defense + side.defense + (side.rows?.[row].defense ?? 0)) / 100 * (1 + heroDefense * ratio / 100) * boosted(side),
+			health: hp * (100 + defense + side.defense + (side.rows?.[row].defense ?? 0)) / 100 * (1 + heroDefense * ratio / 100) * boosted(side) * star$1(side, id),
 			wounds: 0
 		}));
 	});
@@ -12111,12 +12116,14 @@ function stow(state, content, city, goods) {
 }
 var headcount = (troops) => Object.values(troops).reduce((a, b) => a + b, 0);
 var cityTasks = (state, cityId, kind) => Object.values(state.tasks).filter((t) => t.cityId === cityId && t.kind === kind);
+/** 이 나라 병력의 종족 */
+var troopRace = (state, factionId) => factionId !== null && state.factions[factionId]?.raceId || "human";
 /** 화면과 알림에 쓰는 작업 이름 */
-function taskName(content, t) {
+function taskName(state, content, t) {
 	const age = (id) => `${content.ages.find((a) => a.id === id).name} 시대`;
 	switch (t.kind) {
 		case "build": return `${content.buildings.find((b) => b.id === t.buildingId).name} Lv.${t.level}`;
-		case "train": return `${content.units.find((u) => u.id === t.unitId).name} ${t.count}명`;
+		case "train": return `${unitName(content, troopRace(state, state.cities[t.cityId].ownerId), t.unitId)} ${t.count}명`;
 		case "heal": return `부상병 ${headcount(t.troops)}명 치료`;
 		case "research": return `${content.techs.find((x) => x.id === t.techId).name} 연구`;
 		case "nation": return `나라의 ${age(t.ageId)}`;
@@ -12470,6 +12477,7 @@ function sides(state, content, parties, placeId, raider, at = state.tick) {
 					defense: n("back:defense")
 				}
 			},
+			units: Object.fromEntries(content.units.map((u) => [u.id, n(`unit:${u.id}`)])),
 			...all.length && { hero: {
 				attack: all.reduce((n, h) => n + h.attack, 0),
 				defense: all.reduce((n, h) => n + h.defense, 0),
@@ -14720,7 +14728,7 @@ function createGame(content, store, now, seed, askRace = false) {
 		run(s);
 		const done = tasks.filter((t) => !Object.hasOwn(s.tasks, t.id) && mine(t));
 		const empty = dug.filter((x) => s.sites[x.id].cityId === null && mine(x)).map((x) => placeName(s, content, x.id));
-		return [done.length ? `완료: ${done.map((t) => taskName(content, t)).join(", ")}` : "", empty.length ? `매장량이 바닥나 사라짐: ${empty.join(", ")}` : ""].filter(Boolean).join(". ");
+		return [done.length ? `완료: ${done.map((t) => taskName(s, content, t)).join(", ")}` : "", empty.length ? `매장량이 바닥나 사라짐: ${empty.join(", ")}` : ""].filter(Boolean).join(". ");
 	}
 	/** 꺼 둔 시간을 반영하고 무엇이 달라졌는지 알린다 */
 	function comeBack(s, seconds) {
@@ -15904,6 +15912,32 @@ techs.push(...lore("human", "인간의 규율", "📐", "일을 나누고 순서
 	"boost:metal": 10,
 	cityDefense: 5
 }), ...lore("orc", "오크의 함성", "👹", "함성으로 겁을 몰아냅니다.", { trainSpeed: 10 }, { "front:attack": 8 }), ...lore("beast", "수인족의 발걸음", "🐾", "지치지 않고 달리는 법입니다.", { "boost:food": 10 }, { marchSpeed: 12 }), ...lore("dragon", "드래곤족의 숨결", "🐉", "힘을 한 점에 모읍니다.", { "front:defense": 5 }, { attack: 5 }), ...lore("angel", "천족의 축복", "🕊️", "성벽에 빛을 두릅니다.", { cityDefense: 10 }, { "boost:gold": 10 }), ...lore("demon", "마족의 계약", "😈", "더 많은 병사가 영웅을 따릅니다.", { troopCap: 4 }, { troopCap: 6 }), ...lore("undead", "언데드의 의식", "💀", "쓰러진 병사를 다시 부릅니다.", { revive: 4 }, { revive: 6 }));
+/** 종족마다의 병종 이름(UNIT_IDS의 순서)과, 시대마다 하나씩 있는 대표 병종. 병종의 능력치는 모든 종족이 같고 대표 병종만 STAR%만큼 세다 */
+var STAR = 10;
+var TROOPS = {
+	human: ["곤봉 민병, 투석 민병, 왕국 창병, 왕국 궁병, 왕국 전차, 공성추, 왕국 검사, 장궁병, 왕국 기사, 투석기", "clubman bronze-spearman light-cavalry"],
+	elf: ["숲 파수병, 숲 투석꾼, 잎새 창병, 숲 궁수, 사슴 전차, 고목 공성추, 달빛 검사, 은빛 명궁, 사슴 기병, 뿌리 투석기", "slinger bronze-archer longbowman"],
+	darkelf: ["동굴 파수병, 독돌 투척병, 그림자 창병, 밤의 궁수, 거미 전차, 흑요석 공성추, 그림자 검객, 독화살 저격수, 밤그늘 기병, 독안개 투석기", "slinger bronze-archer light-cavalry"],
+	dwarf: ["망치 광부, 돌팔매 광부, 방패 창병, 산악 사수, 산양 전차, 굴착 공성추, 강철 방패병, 강철 쇠뇌병, 산양 기병, 룬 투석기", "clubman ram catapult"],
+	orc: ["뼈몽둥이 전사, 바위 투척꾼, 붉은 창 전사, 큰활 사냥꾼, 멧돼지 전차, 해골 공성추, 대도 광전사, 거궁 전사, 멧돼지 기병, 바위 투석기", "clubman chariot iron-swordsman"],
+	beast: ["발톱 전사, 돌팔매 사냥꾼, 송곳니 창병, 매눈 사냥꾼, 늑대 전차, 코뿔소 공성추, 사자 검사, 매깃 명궁, 늑대 기병, 코끼리 투석기", "clubman chariot light-cavalry"],
+	dragon: ["비늘 전사, 불돌 투척병, 용아 창병, 화염 궁수, 도마뱀 전차, 용머리 공성추, 용비늘 검사, 용염 명궁, 비룡 기병, 용암 투석기", "slinger bronze-spearman catapult"],
+	angel: ["빛의 수호병, 빛돌 투척병, 은총의 창병, 깃털 궁수, 천마 전차, 빛의 공성추, 성광 검사, 심판의 명궁, 천마 기병, 별빛 투석기", "clubman bronze-spearman longbowman"],
+	demon: ["뿔몽둥이 전사, 불씨 투척병, 지옥 창병, 저주 궁수, 지옥마 전차, 지옥문 공성추, 마검사, 업화 명궁, 악몽 기병, 업화 투석기", "slinger ram iron-swordsman"],
+	undead: ["해골 몽둥이병, 해골 투척병, 해골 창병, 망령 궁수, 해골마 전차, 관짝 공성추, 죽음의 기사, 망자 명궁, 유령 기병, 역병 투석기", "clubman bronze-archer iron-swordsman"]
+};
+var UNIT_IDS = [
+	"clubman",
+	"slinger",
+	"bronze-spearman",
+	"bronze-archer",
+	"chariot",
+	"ram",
+	"iron-swordsman",
+	"longbowman",
+	"light-cavalry",
+	"catapult"
+];
 var effects = (list) => Object.entries(list).map(([stat, value]) => ({
 	stat,
 	value
@@ -15920,7 +15954,11 @@ var race = (id, name, icon, about, more, classes, m, f) => ({
 	name,
 	icon,
 	about,
-	effects: effects(more),
+	effects: [...effects(more), ...TROOPS[id][1].split(" ").map((u) => ({
+		stat: `unit:${u}`,
+		value: STAR
+	}))],
+	troops: Object.fromEntries(TROOPS[id][0].split(", ").map((n, i) => [UNIT_IDS[i], n])),
 	classes,
 	names: {
 		m: m.split(" "),
@@ -17167,23 +17205,34 @@ for (const r of CONTENT.resources) {
 	STATS[`find:${r.id}`] = [`${r.name} 발견(평균)`, "/시간"];
 }
 for (const b of CONTENT.buildings) STATS[`drill:${b.id}`] = [b.id === "hospital" ? "치료 속도" : "이곳의 훈련 속도", "%"];
-var troopText = (t) => CONTENT.units.filter((u) => t[u.id]).map((u) => `${u.name} ${num(t[u.id])}`).join(", ") || "없음";
+var troopText = (t, race) => CONTENT.units.filter((u) => t[u.id]).map((u) => `${unitName(CONTENT, race, u.id)} ${num(t[u.id])}`).join(", ") || "없음";
 var amountText = (t) => CONTENT.resources.filter((r) => t[r.id]).map((r) => `${r.name} ${num(t[r.id])}`).join(", ") || "없음";
 var statName = (stat) => STATS[stat]?.[0] ?? stat;
 var statValue = (stat, n) => `${num(n)}${STATS[stat]?.[1] ?? ""}`;
-var effectText = (effects) => effects.map((e) => `${statName(e.stat)} ${e.value > 0 ? "+" : ""}${statValue(e.stat, e.value)}`).join(" · ");
+var effectText = (effects) => effects.filter((e) => !e.stat.startsWith("unit:")).map((e) => `${statName(e.stat)} ${e.value > 0 ? "+" : ""}${statValue(e.stat, e.value)}`).join(" · ");
+/** 이 종족의 대표 병종이면 그 보너스(%), 아니면 0 */
+var star = (race, unitId) => CONTENT.races.find((r) => r.id === race)?.effects.find((e) => e.stat === `unit:${unitId}`)?.value ?? 0;
+/** 종족마다 다른 병종의 그림 */
+var Unit = ({ id, race }) => /* @__PURE__ */ import_jsx_runtime.jsx("img", {
+	className: "unit",
+	src: `u-${race}-${id}.webp`,
+	alt: ""
+});
 /** 병종의 그림 위에 수를 적은 줄 */
-var Troops = ({ troops }) => {
+var Troops = ({ troops, race }) => {
 	const list = CONTENT.units.filter((u) => troops[u.id]);
 	return list.length ? /* @__PURE__ */ import_jsx_runtime.jsx("ul", {
 		className: "troops",
 		children: list.map((u) => /* @__PURE__ */ import_jsx_runtime.jsxs("li", { children: [
 			/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: num(troops[u.id]) }),
-			/* @__PURE__ */ import_jsx_runtime.jsx("span", {
-				"aria-hidden": "true",
-				children: u.icon
+			/* @__PURE__ */ import_jsx_runtime.jsx(Unit, {
+				id: u.id,
+				race
 			}),
-			/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: u.name })
+			/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [unitName(CONTENT, race, u.id), star(race, u.id) > 0 && /* @__PURE__ */ import_jsx_runtime.jsx("span", {
+				className: "can",
+				children: " ★"
+			})] })
 		] }, u.id))
 	}) : /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: "병력이 없습니다." });
 };
@@ -17307,7 +17356,7 @@ function Tasks({ state, tasks, game, where }) {
 		const total = active ? t.finishAt - t.startedAt : 1, left = active ? t.finishAt - state.tick : 1;
 		const back = active ? `자원의 ${CONTENT.rules.refundStarted * 100}%만 돌려받습니다.` : "자원을 모두 돌려받습니다.";
 		return /* @__PURE__ */ import_jsx_runtime.jsxs("li", { children: [
-			/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [taskName(CONTENT, t), /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [where && `${state.cities[t.cityId].name} · `, active ? `${duration(left)} 남음` : "순서 대기"] })] }),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [taskName(state, CONTENT, t), /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [where && `${state.cities[t.cityId].name} · `, active ? `${duration(left)} 남음` : "순서 대기"] })] }),
 			/* @__PURE__ */ import_jsx_runtime.jsx(Confirm, {
 				label: "취소",
 				text: `${back}${t.kind === "train" ? " 인구는 모두 돌아옵니다." : t.kind === "heal" ? " 부상병은 병원에 남습니다." : ""} 취소할까요?`,
@@ -17355,7 +17404,10 @@ function Slots({ state, city, game, kind, used }) {
 	});
 }
 /** 이 종족이 힘을 더 내는 때 */
-var sunText = (raceId) => CONTENT.races.find((r) => r.id === raceId).sun === "day" ? `☀️ 낮에 공격·방어 +${CONTENT.rules.sunBonus}%` : `🌙 밤에 공격·방어 +${CONTENT.rules.sunBonus}%`;
+var sunText = (raceId) => {
+	const best = CONTENT.units.filter((u) => star(raceId, u.id));
+	return `${CONTENT.races.find((r) => r.id === raceId).sun === "day" ? "☀️ 낮" : "🌙 밤"}에 공격·방어 +${CONTENT.rules.sunBonus}%${best.length ? ` · ★ 대표 병종 ${best.map((u) => unitName(CONTENT, raceId, u.id)).join(", ")}` : ""}`;
+};
 // src/ui/Items.tsx
 var SLOTS = [
 	["weapon", "무기"],
@@ -18326,7 +18378,10 @@ function HeroDetail({ state, hero, game }) {
 			hero,
 			game
 		}),
-		army && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "함께 다니는 병력" }), /* @__PURE__ */ import_jsx_runtime.jsx(Troops, { troops: army.troops })] })
+		army && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "함께 다니는 병력" }), /* @__PURE__ */ import_jsx_runtime.jsx(Troops, {
+			troops: army.troops,
+			race: troopRace(state, army.ownerId)
+		})] })
 	] });
 }
 /** HP는 전투에서 영웅이 버티는 힘(방어)이다. 전투력은 영웅 혼자의 공격과 방어의 합 */
@@ -18767,9 +18822,9 @@ function Progress({ state, city, game }) {
 	] });
 }
 /** 그 시대가 열리면 새로 생기는 것 */
-function unlocks(age) {
+function unlocks(age, race) {
 	return `${[
-		...CONTENT.units.filter((u) => u.ageId === age.id).map((u) => u.name),
+		...CONTENT.units.filter((u) => u.ageId === age.id).map((u) => unitName(CONTENT, race, u.id)),
 		...CONTENT.buildings.filter((b) => b.levels[0].requires.some((r) => r.type === "age" && r.id === age.id)).map((b) => b.name),
 		...CONTENT.buildings.flatMap((b) => {
 			const n = b.levels.findIndex((l) => l.requires.some((r) => r.type === "age" && r.id === age.id));
@@ -18810,7 +18865,7 @@ function Advance({ state, city, game, kind }) {
 				onClose: () => setAsked(false),
 				children: [
 					/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: nation ? "나라가 새 시대를 열면 도시마다 그 시대로 발전시킬 수 있습니다." : "이 도시에서 새 시대의 것을 쓸 수 있게 됩니다." }),
-					/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["새로 열리는 것: ", unlocks(next)] }),
+					/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["새로 열리는 것: ", unlocks(next, troopRace(state, city.ownerId))] }),
 					/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
 						"비용과 조건은 ",
 						city.name,
@@ -18904,12 +18959,12 @@ function Tech({ def, state, city, game, onDone }) {
 }
 // src/ui/Train.tsx
 /** 수를 밀거나 직접 적어 고른다 */
-function Amount({ label, value, max, onChange }) {
+function Amount({ label, pic, value, max, onChange }) {
 	const set = (n) => onChange(Math.max(0, Math.min(max, Math.floor(n) || 0)));
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 		className: "amount",
 		children: [
-			/* @__PURE__ */ import_jsx_runtime.jsx("span", { children: label }),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [pic, label] }),
 			/* @__PURE__ */ import_jsx_runtime.jsxs("b", { children: [
 				/* @__PURE__ */ import_jsx_runtime.jsx("input", {
 					type: "number",
@@ -18942,6 +18997,7 @@ function Train({ state, city, game, buildingId }) {
 		type: "age",
 		id: u.ageId
 	}));
+	const race = troopRace(state, city.ownerId);
 	const [unitId, setUnitId] = import_react.useState(units.at(-1)?.id);
 	const [wanted, setWanted] = import_react.useState(20);
 	const unit = units.find((u) => u.id === unitId) ?? units[0];
@@ -18971,12 +19027,21 @@ function Train({ state, city, game, buildingId }) {
 				children: units.map((u) => /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 					"aria-pressed": u === unit,
 					onClick: () => setUnitId(u.id),
-					children: [
-						u.icon,
-						" ",
-						u.name
-					]
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx(Unit, {
+						id: u.id,
+						race
+					}), unitName(CONTENT, race, u.id)]
 				}, u.id))
+			}),
+			star(race, unit.id) > 0 && /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+				className: "can",
+				children: [
+					"★ ",
+					CONTENT.races.find((r) => r.id === race).name,
+					"의 대표 병종: 공격과 체력 +",
+					star(race, unit.id),
+					"%"
+				]
 			}),
 			/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
 				unit.row === "front" ? "앞줄: 튼튼해서 뒷줄을 지킵니다." : "뒷줄: 공격이 강하지만 앞줄이 무너지면 약합니다.",
@@ -18992,7 +19057,7 @@ function Train({ state, city, game, buildingId }) {
 				time(1)
 			] }) }),
 			/* @__PURE__ */ import_jsx_runtime.jsx(Amount, {
-				label: unit.name,
+				label: unitName(CONTENT, race, unit.id),
 				value: count,
 				max,
 				onChange: setWanted
@@ -19088,7 +19153,11 @@ function Hospital({ state, city, game }) {
 				"%가 자리가 있는 만큼 이곳으로 옵니다."
 			] }),
 			units.map((u) => /* @__PURE__ */ import_jsx_runtime.jsx(Amount, {
-				label: `${u.icon} ${u.name}`,
+				pic: /* @__PURE__ */ import_jsx_runtime.jsx(Unit, {
+					id: u.id,
+					race: troopRace(state, city.ownerId)
+				}),
+				label: unitName(CONTENT, troopRace(state, city.ownerId), u.id),
 				value: troops[u.id],
 				max: city.wounded[u.id],
 				onChange: (n) => setPicked({
@@ -20258,12 +20327,18 @@ function Army({ state, city, game }) {
 			id: city.id
 		}),
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "성의 병력" }),
-		/* @__PURE__ */ import_jsx_runtime.jsx(Troops, { troops: city.troops }),
+		/* @__PURE__ */ import_jsx_runtime.jsx(Troops, {
+			troops: city.troops,
+			race: troopRace(state, city.ownerId)
+		}),
 		out.map((a) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("h3", { children: [
 			state.heroes[a.heroId].name,
 			"의 부대 ",
 			/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: a.camped ? "들판에서 대기 중" : a.toId === a.homeId ? "돌아오는 중" : "파견 중" })
-		] }), /* @__PURE__ */ import_jsx_runtime.jsx(Troops, { troops: a.troops })] }, a.id)),
+		] }), /* @__PURE__ */ import_jsx_runtime.jsx(Troops, {
+			troops: a.troops,
+			race: troopRace(state, city.ownerId)
+		})] }, a.id)),
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "병원" }),
 		levelOf(city, "hospital") ? /* @__PURE__ */ import_jsx_runtime.jsx(Hospital, {
 			state,
@@ -20389,7 +20464,7 @@ function Realm({ state, def, game, onGo }) {
 			"수비군: 영웅 ",
 			realmHeroes(realmLevel(state, def)),
 			"명, 병력 ",
-			troopText(realmTroops(state, CONTENT, def)),
+			troopText(realmTroops(state, CONTENT, def), def.raceId),
 			r.hurt && r.hurt.until > state.tick && /* @__PURE__ */ import_jsx_runtime.jsxs("small", {
 				className: "ready",
 				children: [
@@ -21462,7 +21537,7 @@ function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
 							if (a.camped) return /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
 								state.heroes[a.heroId].name,
 								" · 들판에서 대기 중",
-								/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: troopText(a.troops) })
+								/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: troopText(a.troops, troopRace(state, a.ownerId)) })
 							] }) }, a.id);
 							const total = a.arriveAt - a.departAt, left = Math.max(0, a.arriveAt - state.tick);
 							return /* @__PURE__ */ import_jsx_runtime.jsxs("li", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
@@ -21470,7 +21545,7 @@ function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
 								" → ",
 								placeName(state, CONTENT, a.toId),
 								/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
-									troopText(a.troops),
+									troopText(a.troops, troopRace(state, a.ownerId)),
 									" · ",
 									left ? `${duration(left)} 남음` : "도착",
 									a.fightAt > a.arriveAt && ` · 연합이 모이는 ${duration(a.fightAt - state.tick)} 뒤에 공격`,
@@ -21581,7 +21656,7 @@ function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
 			title: city.name,
 			onClose: () => setOpen(null),
 			children: [
-				/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["수비군: ", troopText(city.troops)] }),
+				/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["수비군: ", troopText(city.troops, troopRace(state, city.ownerId))] }),
 				/* @__PURE__ */ import_jsx_runtime.jsx(Wall, {
 					state,
 					id: city.id
@@ -21766,7 +21841,7 @@ function Foe({ state, foe, onGo }) {
 				/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
 					placeName(state, CONTENT, def.id),
 					"의 부대 · ",
-					troopText(foe.troops)
+					troopText(foe.troops, def.raceId)
 				] })
 			] })]
 		}),
@@ -22065,7 +22140,11 @@ function Rally({ state, game, toId, first, onDone }) {
 						/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: on ? "✓" : "" })
 					]
 				}), m && have && CONTENT.units.filter((u) => have[u.id]).map((u) => /* @__PURE__ */ import_jsx_runtime.jsx(Amount, {
-					label: `${u.icon} ${u.name}`,
+					pic: /* @__PURE__ */ import_jsx_runtime.jsx(Unit, {
+						id: u.id,
+						race: troopRace(state, state.playerFactionId)
+					}),
+					label: unitName(CONTENT, troopRace(state, state.playerFactionId), u.id),
 					value: m.troops[u.id] ?? 0,
 					max: have[u.id],
 					onChange: (n) => setPicks((p) => ({
@@ -22172,7 +22251,11 @@ function Send({ state, game, toId, first, onDone }) {
 			"명"
 		] }),
 		!camp && CONTENT.units.filter((u) => from.troops[u.id]).map((u) => /* @__PURE__ */ import_jsx_runtime.jsx(Amount, {
-			label: `${u.icon} ${u.name}`,
+			pic: /* @__PURE__ */ import_jsx_runtime.jsx(Unit, {
+				id: u.id,
+				race: troopRace(state, state.playerFactionId)
+			}),
+			label: unitName(CONTENT, troopRace(state, state.playerFactionId), u.id),
 			value: troops[u.id] ?? 0,
 			max: from.troops[u.id] ?? 0,
 			onChange: (n) => {
@@ -22221,7 +22304,7 @@ function Send({ state, game, toId, first, onDone }) {
 }
 function Battle({ state, r }) {
 	const field = !r.defend && !!r.rival && r.title === r.rival.name, fell = r.wall?.left === 0, prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? "");
-	const enemy = (t) => prey ? t[prey.id] ? `${prey.name}${prey.count > 1 ? ` ${t[prey.id]}마리` : ""}` : "없음" : troopText(t);
+	const enemy = (t) => prey ? t[prey.id] ? `${prey.name}${prey.count > 1 ? ` ${t[prey.id]}마리` : ""}` : "없음" : troopText(t, r.rival?.raceId ?? realm(state, CONTENT, r.placeId)?.raceId ?? "human");
 	const rounds = [[headcount(r.sent), headcount(r.enemy)], ...r.rounds];
 	const most = Math.max(1, ...rounds[0]);
 	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
@@ -22235,8 +22318,8 @@ function Battle({ state, r }) {
 			/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "남은 병력" })
 		] }) }), /* @__PURE__ */ import_jsx_runtime.jsxs("tbody", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("tr", { children: [
 			/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "우리" }),
-			/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: troopText(r.sent) }),
-			/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: troopText(r.left) })
+			/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: troopText(r.sent, troopRace(state, r.ownerId)) }),
+			/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: troopText(r.left, troopRace(state, r.ownerId)) })
 		] }), /* @__PURE__ */ import_jsx_runtime.jsxs("tr", { children: [
 			/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "상대" }),
 			/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: enemy(r.enemy) }),
