@@ -15968,7 +15968,9 @@ var race = (id, name, icon, about, more, classes, m, f) => ({
 var races = [
 	race("human", "인간", "🧑", "빨리 짓고 빨리 배웁니다. 약점이 없습니다.", {
 		buildSpeed: 20,
-		researchSpeed: 20
+		researchSpeed: 20,
+		attack: 4,
+		defense: 4
 	}, [
 		"sword",
 		"spear",
@@ -15976,9 +15978,9 @@ var races = [
 		"mage"
 	], "카엘 로웬 다리안 에드릭 토빈 가레스", "미라 엘렌 로잘린 이소벨 케이트 브리엔"),
 	race("elf", "엘프", "🧝", "숲을 다루고 활을 잘 쏩니다.", {
-		"back:attack": 20,
+		"back:attack": 19,
 		"boost:wood": 25,
-		"front:defense": -10
+		"front:defense": -11
 	}, [
 		"bow",
 		"blade",
@@ -15987,8 +15989,8 @@ var races = [
 	], "실린 타엘론 에란디르 파엘 루시온 아르웰", "페어나 네리엘 실비아 이스라 엘라린 미리엔"),
 	race("darkelf", "다크 엘프", "🌘", "빠르게 다가가 먼저 칩니다.", {
 		marchSpeed: 20,
-		attack: 12,
-		cityDefense: -15
+		attack: 10,
+		cityDefense: -5
 	}, [
 		"blade",
 		"bow",
@@ -15998,7 +16000,9 @@ var races = [
 	race("dwarf", "드워프", "⛏️", "돌과 쇠를 잘 캐고 성을 단단히 지킵니다.", {
 		"boost:stone": 30,
 		"boost:metal": 25,
-		cityDefense: 20,
+		attack: 5,
+		defense: 4,
+		cityDefense: 10,
 		marchSpeed: -15
 	}, [
 		"mace",
@@ -16008,6 +16012,7 @@ var races = [
 	], "토르간 두린다 발가르 그림볼트 오릭 하르덴", "브리나 헬가 잉그라 토라 군나 마그다"),
 	race("orc", "오크", "👹", "앞줄이 거세고 병사를 빨리 모읍니다.", {
 		"front:attack": 25,
+		"front:defense": 5,
 		trainSpeed: 25,
 		researchSpeed: -15
 	}, [
@@ -16019,8 +16024,8 @@ var races = [
 	race("beast", "수인족", "🐺", "누구보다 빨리 움직이고 식량을 많이 거둡니다.", {
 		marchSpeed: 40,
 		"boost:food": 20,
-		attack: 5,
-		cityDefense: -15
+		attack: 7,
+		cityDefense: -5
 	}, [
 		"spear",
 		"axe",
@@ -16028,8 +16033,7 @@ var races = [
 		"warlock"
 	], "라칸 울가르 펜릭 카이오 시로 바루크", "니아 루파 타마라 시라 라이카 유나"),
 	race("dragon", "드래곤족", "🐉", "강한 힘으로 무너뜨리지만 병사를 모으는 데 오래 걸립니다.", {
-		attack: 18,
-		cityDefense: -10,
+		attack: 10,
 		trainSpeed: -25
 	}, [
 		"blade",
@@ -16038,18 +16042,19 @@ var races = [
 		"mage"
 	], "이그나스 드라코스 아즈란 바하룬 케르온 솔락", "벨리아 이르마 스카디아 아즈라 루비나 티아마"),
 	race("angel", "천족", "🕊️", "성을 지키는 데 가장 강하고 순례자가 금화를 가져옵니다.", {
-		cityDefense: 60,
-		"boost:gold": 15,
-		attack: -8
+		cityDefense: 20,
+		defense: 5,
+		"boost:gold": 15
 	}, [
 		"sword",
 		"spear",
 		"bow",
 		"mage"
 	], "세라딘 우리온 카시엘 라미온 아리엔 테오른", "오리엘 세라피나 루미엘 아델라 셀레스 이리나"),
-	race("demon", "마족", "😈", "영웅이 더 많은 병력을 이끕니다.", {
-		troopCap: 20,
-		attack: 5,
+	race("demon", "마족", "😈", "영웅이 더 많은 병력을 이끌지만 한 명씩은 조금 약합니다.", {
+		troopCap: 15,
+		attack: -12,
+		defense: -11,
 		"boost:food": -10
 	}, [
 		"axe",
@@ -16059,6 +16064,8 @@ var races = [
 	], "제르반 아자젤론 모락스 벨제온 카르둔 라그노스", "리테아 릴리안 모르가나 바네사 이자벨라 나마"),
 	race("undead", "언데드", "💀", "쓰러진 병사 일부가 다시 일어납니다.", {
 		revive: 25,
+		attack: 5,
+		defense: 5,
 		"boost:gold": -10
 	}, [
 		"sword",
