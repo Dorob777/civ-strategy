@@ -17,6 +17,9 @@ export const LANDS: Record<string, string> = { snow: '설원', ice: '빙하 지�
 const landOf = (state: GameState, p: Point): string => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? 'meadow' : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? 'm']!;
 export const landAt = (state: GameState, id: string): string => landOf(state, position(state, CONTENT, id));
 
+/** 성 이름표의 [바탕, 글자] 색. 동맹은 파랑, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
+const tone = (ally: boolean, favor: number): [string, string] => ally ? ['#1f5fbf', '#fff'] : favor >= 100 ? ['#8fd6ff', '#10202c'] : [`color-mix(in srgb, #fff ${favor}%, #b3261e)`, favor < 25 ? '#fff' : '#2a1210'];
+
 /** 영웅이 지금 있는 자리 */
 export const heroSpot = (state: GameState, h: HeroState): Point => h.cityId !== null ? position(state, CONTENT, h.cityId) : armyAt(state, CONTENT, Object.values(state.armies).find(a => a.heroId === h.id)!);
 export function heroDoing(state: GameState, h: HeroState): string {
@@ -61,9 +64,9 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
   const at = (id: string) => position(state, CONTENT, id);
   const spot = (p: Point) => ({ left: left(p.x), top: top(p.y), zIndex: Math.round(p.y) + 1 });
   const shield = (id: string) => siege(state, CONTENT, id).shield ? '🛡️ ' : '';
-  const button = (id: string, className: string, src: string, name: string, about: string, width = 62) => {
+  const button = (id: string, className: string, src: string, name: string, about: string, width = 62, [back, ink]: [string?, string?] = []) => {
     const p = at(id);
-    return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px` } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}><Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
+    return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px`, '--back': back, '--ink': ink } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}><Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
   };
   const tile = (key: string, src: string, x: number, y: number, soft: boolean) => {
     const o = soft ? FADE : 0;
@@ -85,10 +88,10 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           {tile('home', 'map.jpg', state.origin.x, state.origin.y, true)}
           {night && <div className="dark" />}
           {realms.filter(r => !state.cities[r.id] && seen(at(r.id))).map(r => {
-            const { ally } = realmState(state, r.id);
-            return button(r.id, `city ${ally ? 'ally' : ''}`, art('town', r.raceId), placeName(state, CONTENT, r.id), `${shield(r.id)}${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(' 시대', '')} Lv.${realmLevel(state, r)}${ally ? (state.league ? ' 연합' : ' 동맹') : ''}`, 72);
+            const { ally, favor } = realmState(state, r.id);
+            return button(r.id, 'city', art('town', r.raceId), placeName(state, CONTENT, r.id), `${shield(r.id)}${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(' 시대', '')} Lv.${realmLevel(state, r)}${ally ? (state.league ? ' 연합' : ' 동맹') : ''}`, 72, tone(ally, favor));
           })}
-          {Object.values(state.cities).map(c => button(c.id, `city ${c.ownerId === me ? 'mine' : 'enemy'}`, art('town', c.ownerId ? state.factions[c.ownerId]!.raceId : 'human'), c.name, `${shield(c.id)}${c.ownerId === me ? '내 성' : '적'} · ${num(headcount(c.troops))}명`, 88))}
+          {Object.values(state.cities).map(c => button(c.id, `city ${c.ownerId === me ? 'mine' : ''}`, art('town', c.ownerId ? state.factions[c.ownerId]!.raceId : 'human'), c.name, `${shield(c.id)}${c.ownerId === me ? '내 성' : '적'} · ${num(headcount(c.troops))}명`, 88, c.ownerId === me ? [] : tone(false, 0)))}
           {sites.map(d => {
             if (!seen(at(d.id))) return null;
             const x = state.sites[d.id]!, kind = siteKind(state, CONTENT, d.id), mine = ownerOf(state, d.id) === me;
