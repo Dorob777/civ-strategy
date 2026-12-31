@@ -5,7 +5,7 @@ import { baseCap, classOf, gradeOf, heroPower, recruit, roleStat, startHeroes, t
 import { enhanceStep, gearSum, itemGrade, itemOdds, kindOf, rollItem, sellPrice, type Item, type OwnedItem } from './item.ts';
 import { bloc, freshWorld, realmAge, realmHero, realmIncome, realmLevel, realmState, realmTroops, type News, type RealmState, type WorldState } from './realm.ts';
 
-export const SCHEMA = 8;
+export const SCHEMA = 9;
 
 /** techs: 배운 연구의 ID */
 export interface FactionState { id: string; raceId: string; ageId: string; techs: string[] }
@@ -52,6 +52,9 @@ export interface Siege { lost: number; at: number; shield: number }
 /** 들판에 나온 다른 성의 영웅과 부대. 자기 성에서 toId까지 곧게 가고, 그 사이에 막아서 싸울 수 있다. toId가 내 성이면 도착해서 공격한다.
     goneAt: 쓰러지거나 도착해 사라진 시각. 이곳으로 오가는 부대가 남아 있는 동안만 지우지 않는다 */
 export interface FoeState { id: string; realmId: string; name: string; sex: 'm' | 'f'; classId: string; level: number; troops: Amounts; toId: string; departAt: number; arriveAt: number; goneAt: number | null }
+/** 다른 성이 먼저 보낸 요청. trade: targetId 자원을 주고 take 자원을 받는다. hunt: 몬스터 targetId를 잡는다. avenge: 성 targetId를 한 번 이긴다. ransom: 포로 targetId를 돌려보낸다.
+    state: asked(답을 기다림) → taken(맡음) → done(해냄)이나 failed(못 해냄). 끝난 것은 확인하면 지운다. until: 답하거나 해내야 하는 때 */
+export interface Plea { id: string; kind: 'trade' | 'hunt' | 'avenge' | 'ransom'; realmId: string; targetId: string; take: string; state: 'asked' | 'taken' | 'done' | 'failed'; until: number }
 /** 전투 장면에 나올 영웅의 모습 */
 export interface Look { name: string; raceId: string; sex: 'm' | 'f'; classId: string; level: number }
 /** 플레이어가 본 전투 기록. defend: 내 성을 지킨 싸움. title: 상대나 장소의 이름. heroes: 우리 영웅들. rival: 상대 영웅. rounds: 라운드마다 남은 [우리, 상대]. xp: 영웅마다 얻은 경험치. levels: 오른 레벨의 합. health: 상대에게 남은 체력(%). items: 주운 장비. wall: 성이 졌을 때 남은 내구도. 0이면 함락됐다 */
@@ -79,6 +82,7 @@ export interface GameState {
   realms: Record<string, RealmState>; // 플레이어와 얽힌 다른 성. 점령한 성은 cities에 있다
   world: WorldState; // 다른 성끼리 벌인 일
   league: { name: string; cityId: string } | null; // 플레이어가 창설한 연합. 모든 동맹이 들어 있고 cityId가 연합장인 성이다
+  pleas: Record<string, Plea>;
   foes: Record<string, FoeState>;
   sieges: Record<string, Siege>; // 성마다. 공격받은 적이 없으면 없다
   slain: Record<string, number>; // 쓰러진 몬스터 → 다시 나타나는 시각
@@ -107,6 +111,7 @@ export type Command =
   | { type: 'enhance'; cityId: string; itemId: string }
   | { type: 'nameRealm'; realmId: string; name: string }
   | { type: 'trade'; cityId: string; realmId: string; give: string; take: string }
+  | { type: 'plea'; pleaId: string; accept: boolean } // 요청에 답한다. 끝난 요청에는 어느 쪽이든 확인했다는 뜻이다
   | { type: 'propose'; realmId: string } // 동맹을 제안한다. 거절당할 수 있다
   | { type: 'answer'; realmId: string; accept: boolean } // 상대의 제안에 답한다. 동맹이 깨진 소식에는 어느 쪽이든 확인했다는 뜻이다
   | { type: 'breakPact'; realmId: string }
@@ -164,6 +169,7 @@ export function newGame(content: Content, scenarioId: string, seed: number, race
     armies: {},
     items: {},
     slain: {},
+    pleas: {},
     foes: {},
     sieges: {},
     realms: {},
@@ -780,6 +786,7 @@ function arrive(state: GameState, content: Content, army: ArmyState) {
   else if (site) site.troops = { ...b.defender };
   else state.realms[other!.id] = { ...realmState(state, other!.id), favor: 0, word: null, hurt: { troops: { ...b.defender }, until: state.tick + content.rules.realmHeal } };
   const title = placeName(state, content, army.toId), wall = b.won && !site ? strike(state, content, army.toId) : null;
+  if (wall) fulfil(state, content, 'avenge', army.toId);
   let loot: Amounts = {};
   if (wall && !wall.left) {
     if (other) found(state, content, army, other); else capture(state, content, army);
@@ -922,7 +929,10 @@ function hunt(state: GameState, content: Content, group: ArmyState[], prey: Mons
       // 부대를 잃은 성은 한동안 수비가 줄어든다
       foe.goneAt = state.tick;
       bleed(state, content, foeHome(state, content, foe), enemy, {});
-    } else state.slain[prey.id] = state.tick + prey.respawn;
+    } else {
+      state.slain[prey.id] = state.tick + prey.respawn;
+      fulfil(state, content, 'hunt', prey.id);
+    }
     const random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; };
     const homes = group.map(a => state.cities[a.homeId]!);
     const bonus = Math.max(...parties.map(p => gear(state, content, p.hero.id).gold ?? 0));
@@ -1024,6 +1034,9 @@ function found(state: GameState, content: Content, army: ArmyState, def: RealmDe
     accrued: {}, population: content.rules.startPopulation, troops: {}, tavern: null, captives, shop: [],
   };
   add(state.cities[def.id]!.resources, { gold: 100 * level });
+  // 가까운 같은 종족의 성이 붙잡힌 영웅을 돌려 달라고 한다
+  const kin = near(state, content, def.id, neutral(state, content).filter(r => r !== def && r.raceId === def.raceId))[0];
+  if (captives[0] && kin && content.rules.pleaMax && !resting(state, content)) ask(state, content, { kind: 'ransom', realmId: kin.id, targetId: captives[0].id, take: '' });
   delete state.realms[def.id];
   // 이 성이 차지했던 곳들은 풀려나고, 다른 성과의 동맹도 끝난다
   const w = state.world;
@@ -1080,6 +1093,64 @@ function diplomacy(state: GameState, content: Content) {
   }
 }
 
+/** 친밀도를 바꾼다. 충분히 친해진 순간 상대가 먼저 동맹을 제안한다 */
+function warm(state: GameState, content: Content, id: string, by: number, giftAt?: number) {
+  const r = realmState(state, id), favor = Math.max(0, Math.min(100, r.favor + by)), { offerFavor } = content.rules;
+  state.realms[id] = { ...r, favor, giftAt: giftAt ?? r.giftAt };
+  if (r.favor < offerFavor && favor >= offerFavor && !resting(state, content) && !proposeBlock(state, content, id)) state.realms[id]!.word = 'offer';
+}
+/** 값이 같은 자원을 서로 바꾼다 */
+function barter(state: GameState, content: Content, city: CityState, def: RealmDef, give: string, take: string, favor: number) {
+  const goods = tradeGoods(state, content, city, def);
+  pay(state, city, { [give]: goods[give]! });
+  stow(state, content, city, { [take]: goods[take]! });
+  warm(state, content, def.id, favor, state.tick + content.rules.tradeSeconds);
+}
+
+// ---- 다른 성이 먼저 보내는 요청 ----
+
+/** 내 것이 아닌 다른 성 */
+const neutral = (state: GameState, content: Content): RealmDef[] => scenario(state, content).realms.filter(r => !own(state.cities, r.id));
+/** 이곳에서 가까운 순서 */
+function near<T extends { id: string }>(state: GameState, content: Content, id: string, list: T[]): T[] {
+  const p = position(state, content, id), far = (x: T) => { const q = position(state, content, x.id); return Math.hypot(p.x - q.x, p.y - q.y); };
+  return list.map(x => [far(x), x] as const).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+}
+function ask(state: GameState, content: Content, p: Pick<Plea, 'kind' | 'realmId' | 'targetId' | 'take'>) {
+  const id = `p${state.nextId++}`;
+  state.pleas[id] = { id, ...p, state: 'asked', until: state.tick + content.rules.pleaWait };
+}
+/** 한 시간마다: 가까운 성 하나가 요청을 보낸다. 요즘 나와 싸운 성은 부탁하지 않고, 들어줄 수 없는 것도 부탁하지 않는다 */
+function plead(state: GameState, content: Content) {
+  const { rules } = content, open = Object.values(state.pleas), random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]): T | undefined => list[Math.floor(random() * list.length)];
+  if (resting(state, content) || open.length >= rules.pleaMax || random() * 100 >= rules.pleaChance) return;
+  const home = Object.values(state.cities).find(c => c.ownerId === state.playerFactionId)!, best = Math.max(...Object.values(state.heroes).filter(h => h.ownerId === state.playerFactionId).map(h => h.level));
+  const def = pick(near(state, content, home.id, neutral(state, content)).slice(0, 12).filter(r => !own(state.world.lords, r.id) && !realmState(state, r.id).word && !open.some(p => p.realmId === r.id || p.targetId === r.id) && !state.reports.some(x => x.placeId === r.id)));
+  if (!def) return;
+  const goods = Object.keys(tradeGoods(state, content, home, def));
+  const swap = pick(goods.flatMap(give => goods.filter(take => !tradeBlock(state, content, home, def, give, take)).map(take => ({ give, take }))));
+  const prey = pick(near(state, content, def.id, scenario(state, content).monsters.filter(m => !m.boss && m.level <= best && !respawnIn(state, m.id) && !open.some(p => p.targetId === m.id))).slice(0, 3));
+  const rival = near(state, content, def.id, neutral(state, content).filter(r => r !== def && realmLevel(state, r) <= best && realmState(state, r.id).favor < rules.proposeFavor && !open.some(p => p.realmId === r.id || p.targetId === r.id) && hostile(state, content, def, r) && !realmState(state, r.id).ally))[0];
+  const wish = pick([swap && { kind: 'trade' as const, targetId: swap.give, take: swap.take }, prey && { kind: 'hunt' as const, targetId: prey.id, take: '' }, rival && { kind: 'avenge' as const, targetId: rival.id, take: '' }].filter(x => !!x));
+  if (wish) ask(state, content, { realmId: def.id, ...wish });
+}
+/** 맡은 부탁이 끝났다 */
+function close(state: GameState, content: Content, p: Plea, good: boolean) {
+  p.state = good ? 'done' : 'failed';
+  warm(state, content, p.realmId, good ? content.rules.pleaFavor[p.kind] : -content.rules.pleaFail);
+}
+const fulfil = (state: GameState, content: Content, kind: Plea['kind'], targetId: string) => { for (const p of Object.values(state.pleas)) if (p.kind === kind && p.targetId === targetId && p.state === 'taken' && p.until >= state.tick) close(state, content, p, true); };
+/** 때가 지났거나 이제 뜻이 없는 요청을 정리한다. 남이 먼저 해결한 부탁은 벌 없이 없던 일이 된다 */
+function sift(state: GameState, content: Content) {
+  for (const p of Object.values(state.pleas)) {
+    if (own(state.cities, p.realmId)) { delete state.pleas[p.id]; continue; }
+    if (p.state === 'done' || p.state === 'failed') continue;
+    const real = p.kind === 'trade' || (p.kind === 'hunt' ? !respawnIn(state, p.targetId) : p.kind === 'avenge' ? !own(state.cities, p.targetId) && !realmState(state, p.targetId).ally : Object.values(state.cities).some(c => c.captives.some(h => h.id === p.targetId)));
+    if (!real || (p.state === 'asked' && p.until <= state.tick)) delete state.pleas[p.id];
+    else if (p.until <= state.tick) close(state, content, p, false);
+  }
+}
+
 const NEWS_MAX = 12;
 function tell(state: GameState, kind: News['kind'], a: string, b: string) { state.world.news.unshift({ tick: state.tick, kind, a, b }); state.world.news.splice(NEWS_MAX); }
 /** 한 시간마다: 다른 성끼리 이웃을 점령하고 동맹을 맺는다. 플레이어의 성과 동맹은 건드리지 않는다 */
@@ -1124,13 +1195,14 @@ function advance(state: GameState, content: Content, seconds: number) {
   state.tick += seconds;
   finishTasks(state, content);
   visit(state, content);
-  if (state.tick % HOUR === 0) { diplomacy(state, content); rivalry(state, content); sally(state, content); }
+  if (state.tick % HOUR === 0) { diplomacy(state, content); rivalry(state, content); sally(state, content); plead(state, content); }
   // 먼저 도착한 부대의 전투와 점령을 끝까지 마친 뒤 다음 부대로 간다
   for (const a of Object.values(state.armies)) if (!a.camped && a.fightAt <= state.tick && state.armies[a.id] === a) arrive(state, content, a);
   for (const f of Object.values(state.foes)) {
     if (f.goneAt === null && f.arriveAt <= state.tick) raid(state, content, f);
     if (f.goneAt !== null && !Object.values(state.armies).some(a => a.toId === f.id)) delete state.foes[f.id];
   }
+  sift(state, content);
 }
 
 /** 게임 시간을 1초 보낸다 */
@@ -1142,7 +1214,7 @@ export function runClosed(state: GameState, content: Content, seconds: number): 
     const events = [
       ...Object.values(state.tasks).map(t => t.finishAt ?? Infinity), ...Object.values(state.armies).filter(a => !a.camped).map(a => a.fightAt),
       ...Object.values(state.cities).filter(c => c.ownerId !== null && levelOf(c, 'tavern')).map(c => c.tavern?.until ?? 0),
-      ...Object.values(state.foes).map(f => f.arriveAt), (Math.floor(state.tick / HOUR) + 1) * HOUR,
+      ...Object.values(state.foes).map(f => f.arriveAt), ...Object.values(state.pleas).filter(p => p.state === 'asked' || p.state === 'taken').map(p => p.until), (Math.floor(state.tick / HOUR) + 1) * HOUR,
     ];
     const step = Math.max(1, Math.min(left, ...events.map(at => at - state.tick)));
     advance(state, content, step);
@@ -1162,6 +1234,24 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
     // 가장 늦던 영웅이 빠졌으면 남은 연합은 더 기다리지 않는다
     const rest = a.rallyId === null ? [] : Object.values(state.armies).filter(x => x.rallyId === a.rallyId), fightAt = Math.max(state.tick, ...rest.map(x => x.arriveAt));
     for (const x of rest) x.fightAt = fightAt;
+    return { ok: true };
+  }
+  if (cmd.type === 'plea') {
+    const p = own(state.pleas, cmd.pleaId), def = p && realm(state, content, p.realmId), home = Object.values(state.cities).find(c => c.ownerId === actorId);
+    if (!p || !def || !home || actorId !== state.playerFactionId) return fail('이미 지나간 요청입니다');
+    if (p.state === 'taken') return fail('이미 맡은 부탁입니다');
+    if (p.state === 'asked' && !cmd.accept) warm(state, content, p.realmId, -content.rules.pleaRefuse);
+    else if (p.state === 'asked') {
+      if (p.kind === 'hunt' || p.kind === 'avenge') { Object.assign(p, { state: 'taken', until: state.tick + content.rules.pleaSeconds[p.kind] }); return { ok: true }; }
+      const block = p.kind === 'trade' ? tradeBlock(state, content, home, def, p.targetId, p.take) : null, favor = content.rules.pleaFavor[p.kind];
+      if (block) return fail(block);
+      if (p.kind === 'trade') barter(state, content, home, def, p.targetId, p.take, favor);
+      else {
+        for (const c of Object.values(state.cities)) c.captives = c.captives.filter(h => h.id !== p.targetId);
+        warm(state, content, p.realmId, favor);
+      }
+    }
+    delete state.pleas[p.id];
     return { ok: true };
   }
   const task = cmd.type === 'cancelTask' ? own(state.tasks, cmd.taskId) : undefined;
@@ -1307,13 +1397,7 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
     case 'trade': {
       const block = tradeBlock(state, content, city, other!, cmd.give, cmd.take);
       if (block) return fail(block);
-      const r = realmState(state, other!.id), goods = tradeGoods(state, content, city, other!);
-      pay(state, city, { [cmd.give]: goods[cmd.give]! });
-      stow(state, content, city, { [cmd.take]: goods[cmd.take]! });
-      const { tradeFavor, tradeSeconds, offerFavor } = content.rules, favor = Math.min(100, r.favor + tradeFavor);
-      state.realms[other!.id] = { ...r, favor, giftAt: state.tick + tradeSeconds };
-      // 충분히 친해진 순간 상대가 먼저 동맹을 제안한다
-      if (r.favor < offerFavor && favor >= offerFavor && !resting(state, content) && !proposeBlock(state, content, other!.id)) state.realms[other!.id]!.word = 'offer';
+      barter(state, content, city, other!, cmd.give, cmd.take, content.rules.tradeFavor);
       return { ok: true };
     }
     case 'propose': {
@@ -1408,6 +1492,8 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
       if (!hero) return fail('사로잡은 영웅이 아닙니다');
       if (cmd.accept && housed(state, city.id) >= content.rules.heroesPerCity) return fail(`한 성에는 영웅을 ${content.rules.heroesPerCity}명까지 둘 수 있습니다`);
       city.captives = city.captives.filter(h => h !== hero);
+      // 돌려 달라던 성은 실망하고, 처형하면 원한을 품는다
+      for (const p of Object.values(state.pleas)) if (p.kind === 'ransom' && p.targetId === hero.id) { warm(state, content, p.realmId, -(cmd.accept ? content.rules.pleaRefuse : content.rules.pleaFavor.ransom)); delete state.pleas[p.id]; }
       if (cmd.accept) state.heroes[hero.id] = { ...hero, ownerId: actorId, cityId: city.id };
       return { ok: true };
     }

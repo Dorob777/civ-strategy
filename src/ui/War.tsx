@@ -7,7 +7,7 @@ import type { Amounts, MonsterDef } from '../core/content.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmLevel, realmState } from '../core/realm.ts';
 import { allied, bounty, campOf, foeHome, headcount, isNight, lossRate, marchBlock, marchTime, monster, ownerOf, placeName, position, powers, rallyBlock, realm, recallBlock, respawnIn, scenario, siege, siteDef, siteKind, sunPower, troopCap, upgradeBlock, winChance, type FoeState, type GameState, type March, type Report, type SiteState } from '../core/sim.ts';
-import { League, Realm } from './Diplomacy.tsx';
+import { League, pleaText, Realm } from './Diplomacy.tsx';
 import { face, Hero, HeroDetail } from './Heroes.tsx';
 import { ItemCard } from './Items.tsx';
 import { amountText, building, duration, num, Pic, Sheet, statName, statValue, troopText, Wall } from './parts.tsx';
@@ -28,6 +28,7 @@ export function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene
   const [focus, setFocus] = useState<Point & { n: number }>(() => ({ ...spot(cityId), n: 0 }));
   const look = (p: Point) => setFocus(f => ({ ...p, n: f.n + 1 }));
   const armies = Object.values(state.armies).filter(a => a.ownerId === me);
+  const tasks = Object.values(state.pleas).filter(p => p.state === 'taken');
   const reports = state.reports.filter(r => r.ownerId === me);
   const city = open ? state.cities[open] : undefined, site = open ? state.sites[open] : undefined, other = open ? realm(state, CONTENT, open) : undefined, prey = open ? monster(state, CONTENT, open) : undefined, foe = open ? state.foes[open] : undefined;
   const hero = heroId ? state.heroes[heroId] : undefined, castle = picked && state.cities[picked]?.ownerId === me ? state.cities[picked] : undefined;
@@ -63,6 +64,10 @@ export function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene
 
       {sheet === 'news' && (
         <Sheet title="소식" onClose={close}>
+          {tasks.length > 0 && <section className="queue">
+            <h3>맡은 부탁</h3>
+            <ul>{tasks.map(p => <li key={p.id}><span>{placeName(state, CONTENT, p.realmId)}<small>{pleaText(state, p)} · {duration(p.until - state.tick)} 남음</small></span><button onClick={() => { close(); pick(p.targetId); look(spot(p.targetId)); }}>찾아가기</button></li>)}</ul>
+          </section>}
           <section className="queue">
             <h3>행군</h3>
             {!armies.length && <p>지도의 성, 자원지, 몬스터를 눌러 출정하세요. 앱을 꺼 두어도 행군과 전투는 그대로 진행됩니다.</p>}

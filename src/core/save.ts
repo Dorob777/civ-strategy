@@ -106,6 +106,8 @@ export const MIGRATIONS: Migrations = {
     })),
     reports: s.reports.map((r: any) => ({ ...r, wall: null })),
   }),
+  // 9: 다른 성이 먼저 보내는 요청
+  8: s => ({ ...s, pleas: {} }),
 };
 
 /** 그때는 훈련소 없이도 훈련했다. 빈자리에 한 채를 세워 주고, 자리가 없으면 영지를 한 칸 넓힌다 */
@@ -276,6 +278,8 @@ export function checkState(s: any, content: Content): string[] {
   const isLook = (x: any) => isObj(x) && typeof x.name === 'string' && !!x.name && (x.sex === 'm' || x.sex === 'f') && content.classes.some(c => c.id === x.classId) && isInt(x.level) && (x.level as number) > 0;
   if (!isObj(s.foes) || !Object.entries<any>(s.foes).every(([id, f]) => isLook(f) && f.id === id && numbered('f', id) && isRealm(f.realmId) && (isRealm(f.toId) || isMonster(f.toId) || Object.hasOwn(cities, f.toId)) && f.toId !== f.realmId && amounts(f.troops, isUnit)
     && isInt(f.departAt) && isInt(f.arriveAt) && f.arriveAt > f.departAt && (f.goneAt === null || (isInt(f.goneAt) && f.goneAt >= f.departAt)))) return [...errors, '들판의 부대가 잘못됐습니다'];
+  if (!isObj(s.pleas) || !Object.entries<any>(s.pleas).every(([id, p]) => isObj(p) && p.id === id && numbered('p', id) && isRealm(p.realmId) && isInt(p.until) && ['asked', 'taken', 'done', 'failed'].includes(p.state as string)
+    && (p.kind === 'trade' ? isResource(p.targetId as string) && isResource(p.take as string) : p.take === '' && (p.kind === 'hunt' ? isMonster(p.targetId) : p.kind === 'avenge' ? isRealm(p.targetId) : p.kind === 'ransom' && typeof p.targetId === 'string')))) errors.push('다른 성의 요청이 잘못됐습니다');
   const life: any = s.world, isPair = (list: any) => Array.isArray(list) && list.length === 2 && list.every(isRealm) && list[0] !== list[1];
   if (!isInt(s.epoch) || !isObj(life) || !isObj(life.lords) || !Object.entries(life.lords).every(isPair) || !isObj(life.rise) || !Object.entries(life.rise).every(([id, n]) => isRealm(id) && isInt(n)) || !Array.isArray(life.pacts) || !life.pacts.every(isPair)
     || !Array.isArray(life.news) || !life.news.every((n: any) => isObj(n) && isInt(n.tick) && ['take', 'raid', 'pact', 'hunt'].includes(n.kind as string) && isRealm(n.a) && (n.kind === 'hunt' ? isMonster(n.b) : isRealm(n.b)))) errors.push('다른 성끼리 벌인 일이 잘못됐습니다');

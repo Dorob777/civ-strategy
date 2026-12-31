@@ -4,7 +4,7 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { josa, oath } from '../content/lines.ts';
 import { gradeOf, type Recruit } from '../core/hero.ts';
-import { housed, type CityState, type GameState } from '../core/sim.ts';
+import { housed, placeName, type CityState, type GameState } from '../core/sim.ts';
 import { face, Hero } from './Heroes.tsx';
 import { Ask, Sheet } from './parts.tsx';
 
@@ -40,12 +40,15 @@ export function Captives({ state, city, game, onMoment }: { state: GameState; ci
     setError(r.ok ? '' : r.reason);
     if (r.ok) onMoment({ kind: accept ? 'join' : 'death', hero, city: city.name });
   };
+  const plea = (h: Recruit) => Object.values(state.pleas).find(p => p.kind === 'ransom' && p.targetId === h.id);
   return (
     <>
       <p>{josa(`${city.name}을(를)`)} 지키다 사로잡힌 영웅입니다. 받아들이면 이 성에 머뭅니다.{full && <b className="short"> 이 성의 영웅 자리가 다 찼습니다.</b>}</p>
       <ul className="heroes">
         {city.captives.map(h => (
           <Hero key={h.id} state={state} hero={h}>
+            {plea(h) && <><p>“{h.name}, 우리 종족의 영웅입니다. 돌려보내 주십시오.” <small>{placeName(state, CONTENT, plea(h)!.realmId)}의 부탁입니다. 처형하면 친밀도 -{CONTENT.rules.pleaFavor.ransom}</small></p>
+              <button onClick={() => { const r = game.command({ type: 'plea', pleaId: plea(h)!.id, accept: true }); setError(r.ok ? '' : r.reason); }}>돌려보내기 (친밀도 +{CONTENT.rules.pleaFavor.ransom})</button></>}
             {asking === h.id
               ? <Ask text={`${h.name}을(를) 처형하면 되돌릴 수 없습니다.`} yes="처형하기" no="그만두기" onYes={() => settle(h, false)} onNo={() => setAsking(null)} />
               : <div className="row2"><button className="primary" disabled={full} onClick={() => settle(h, true)}>받아들이기</button><button className="danger" onClick={() => setAsking(h.id)}>처형하기</button></div>}
