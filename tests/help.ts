@@ -8,7 +8,7 @@ export const CONTENT: Content = structuredClone(REAL);
 {
   const s = CONTENT.scenarios[0]!, site = (id: string, more: object) => Object.assign(s.sites.find(x => x.id === id)!, more);
   delete s.world;
-  CONTENT.rules.foeChance = CONTENT.rules.sunBonus = CONTENT.rules.realmWars = CONTENT.rules.realmPactChance = CONTENT.rules.pleaChance = 0; // 나와서 돌아다니는 부대는 world.test.ts에서 따로 본다
+  CONTENT.rules.foeChance = CONTENT.rules.sunBonus = CONTENT.rules.realmWars = CONTENT.rules.realmPactChance = CONTENT.rules.pleaChance = CONTENT.rules.eventChance = CONTENT.rules.upkeepCity = CONTENT.rules.upkeepMax = 0; // 나와서 돌아다니는 부대는 world.test.ts에서 따로 본다
   Object.assign(CONTENT.rules, { wallHit: 1000, shieldSeconds: 0, captiveChance: 0 }); // 한 번 지면 함락된다. 내구도와 보호막과 포로는 siege.test.ts에서 따로 본다
   s.sites = s.sites.filter(x => !x.id.startsWith('l1-'));
   for (const x of [...s.cities, ...s.sites]) { x.x -= 400; x.y -= 300; }
@@ -35,7 +35,7 @@ export function raise(s: GameState, content: Content, cityId: string, buildingId
 }
 /** 공개했던 개발 2.5단계(버전 3)의 저장 모양으로 되돌린다. 건물은 종류마다 레벨 하나였고 제재소가 도시 안에 있었다 */
 export function toV3(state: GameState): any {
-  const { sites, items, slain, realms, league, origin, foes, epoch, world, sieges, pleas, scouts, ...s }: any = structuredClone(state);
+  const { sites, items, slain, realms, league, origin, foes, epoch, world, sieges, pleas, scouts, event, fallen, annals, ...s }: any = structuredClone(state);
   for (const f of Object.values<any>(s.factions)) { delete f.techs; delete f.raceId; }
   for (const c of Object.values<any>(s.cities)) { c.buildings = { ...levels(c), lumber: sites[`${c.id}-forest`]?.level ?? 1 };
     for (const b of ['house', 'farm']) c.buildings[b] = Math.floor(1 + (c.buildings[b] - 1) * 0.6); delete c.land; delete c.tavern; delete c.shop; delete c.slots; delete c.captives; delete c.wounded; }

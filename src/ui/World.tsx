@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { CONTENT } from '../content/index.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmAge, realmLevel, realmState } from '../core/realm.ts';
-import { armyAt, foeHome, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, siege, siteKind, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
+import { armyAt, foeHome, friendly, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, siege, siteKind, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
 import { ageName, art, duration, num, Pic } from './parts.tsx';
 
@@ -17,8 +17,8 @@ export const LANDS: Record<string, string> = { snow: '설원', ice: '빙하 지�
 const landOf = (state: GameState, p: Point): string => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? 'meadow' : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? 'm']!;
 export const landAt = (state: GameState, id: string): string => landOf(state, position(state, CONTENT, id));
 
-/** 성 이름표의 [바탕, 글자] 색. 동맹은 파랑, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
-const tone = (ally: boolean, favor: number): [string, string] => ally ? ['#1f5fbf', '#fff'] : favor >= 100 ? ['#8fd6ff', '#10202c'] : [`color-mix(in srgb, #fff ${favor}%, #b3261e)`, favor < 25 ? '#fff' : '#2a1210'];
+/** 성 이름표의 [바탕, 글자] 색. 동맹은 파랑, 속국은 보라, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
+const tone = (ally: boolean, favor: number, vassal = false): [string, string] => vassal ? ['#6a3d9e', '#fff'] : ally ? ['#1f5fbf', '#fff'] : favor >= 100 ? ['#8fd6ff', '#10202c'] : [`color-mix(in srgb, #fff ${favor}%, #b3261e)`, favor < 25 ? '#fff' : '#2a1210'];
 
 /** 영웅이 지금 있는 자리 */
 export const heroSpot = (state: GameState, h: HeroState): Point => h.cityId !== null ? position(state, CONTENT, h.cityId) : armyAt(state, CONTENT, Object.values(state.armies).find(a => a.heroId === h.id)!);
@@ -88,8 +88,8 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           {tile('home', 'map.jpg', state.origin.x, state.origin.y, true)}
           {night && <div className="dark" />}
           {realms.filter(r => !state.cities[r.id] && seen(at(r.id))).map(r => {
-            const { ally, favor } = realmState(state, r.id);
-            return button(r.id, 'city', art('town', r.raceId), placeName(state, CONTENT, r.id), `${shield(r.id)}${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(' 시대', '')} Lv.${realmLevel(state, r)}${ally ? (state.league ? ' 연합' : ' 동맹') : ''}`, 72, tone(ally, favor));
+            const { ally, favor, vassal } = realmState(state, r.id);
+            return button(r.id, 'city', art('town', r.raceId), placeName(state, CONTENT, r.id), `${shield(r.id)}${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(' 시대', '')} Lv.${realmLevel(state, r)}${vassal ? ' 속국' : ally ? (state.league ? ' 연합' : ' 동맹') : ''}`, 72, tone(ally, favor, vassal));
           })}
           {Object.values(state.cities).map(c => button(c.id, `city ${c.ownerId === me ? 'mine' : ''}`, art('town', c.ownerId ? state.factions[c.ownerId]!.raceId : 'human'), c.name, `${shield(c.id)}${c.ownerId === me ? '내 성' : '적'} · ${num(headcount(c.troops))}명`, 88, c.ownerId === me ? [] : tone(false, 0)))}
           {sites.map(d => {
@@ -103,7 +103,7 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           })}
           {Object.values(state.foes).filter(f => f.goneAt === null).map(f => {
             const def = foeHome(state, CONTENT, f), raid = state.cities[f.toId]?.ownerId === me;
-            return button(f.id, `foe${realmState(state, f.realmId).ally ? ' ally' : ''}`, `h-${def.raceId}-${f.sex}.webp`, f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46);
+            return button(f.id, `foe${friendly(state, f.realmId) ? ' ally' : ''}`, `h-${def.raceId}-${f.sex}.webp`, f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46);
           })}
           {heroes.map(h => {
             const p = heroSpot(state, h), up = flash[h.id];

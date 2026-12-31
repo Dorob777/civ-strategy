@@ -7,7 +7,7 @@ import { checkState, decode } from '../src/core/save.ts';
 import { execute, newGame, resting, runClosed, scenario, tick, tradeGoods, realm, type Command, type GameState, type Plea } from '../src/core/sim.ts';
 
 const quiet = { foeChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, offerChance: 0 };
-const C: Content = { ...REAL, rules: { ...REAL.rules, ...quiet, pleaChance: 0 } }, ASK: Content = { ...C, rules: { ...C.rules, pleaChance: 100 } }, R = C.rules;
+const C: Content = { ...REAL, rules: { ...REAL.rules, ...quiet, pleaChance: 0, eventChance: 0 } }, ASK: Content = { ...C, rules: { ...C.rules, pleaChance: 100 } }, R = C.rules;
 const fresh = (seed = 1): GameState => ({ ...newGame(C, 'first', seed, 'human'), nextId: 200 });
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);
 const valid = (s: GameState) => assert.deepEqual(checkState(s, C), []);
@@ -56,7 +56,7 @@ test('맡은 사냥을 해내면 친해지고, 때를 넘기면 실망한다. �
   for (const how of ['win', 'late', 'other'] as const) {
     const s = fresh(), hero = Object.values(s.heroes)[0]!;
     hero.level = 20;
-    s.realms.middle = { name: null, favor: 40, ally: false, word: null, giftAt: 0, hurt: null };
+    s.realms.middle = { name: null, favor: 40, ally: false, word: null, giftAt: 0, hurt: null, vassal: false, why: [] };
     plea(s, { kind: 'hunt', targetId: wild.id, take: '' });
     assert(go(s, { type: 'plea', pleaId: 'p1', accept: true }).ok);
     assert.deepEqual([s.pleas.p1!.state, s.pleas.p1!.until], ['taken', s.tick + R.pleaSeconds.hunt]);
@@ -93,7 +93,7 @@ test('포로를 돌려보내면 크게 친해지고, 처형하면 크게 나빠�
   for (const how of ['free', 'keep', 'kill'] as const) {
     const s = fresh(), { ownerId: _o, cityId: _c, ...hero } = Object.values(s.heroes)[0]!;
     s.cities.home!.captives = [{ ...hero, id: 'h99', name: '포로' }];
-    s.realms.middle = { name: null, favor: 40, ally: false, word: null, giftAt: 0, hurt: null };
+    s.realms.middle = { name: null, favor: 40, ally: false, word: null, giftAt: 0, hurt: null, vassal: false, why: [] };
     plea(s, { kind: 'ransom', targetId: 'h99', take: '' });
     valid(s);
     assert(go(s, how === 'free' ? { type: 'plea', pleaId: 'p1', accept: true } : { type: 'captive', cityId: 'home', heroId: 'h99', accept: how === 'keep' }).ok);

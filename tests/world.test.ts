@@ -12,7 +12,7 @@ import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome,
 import { CONTENT as OLD, put } from './help.ts';
 
 /** 다른 시험에 끼어들지 않게, 들판에 나오는 부대는 WILD로 하는 시험에서만 본다 */
-const C: Content = { ...REAL, rules: { ...REAL.rules, captiveChance: 0, foeChance: 0, pleaChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0 } }, WILD: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 100, foeRaid: 60, foeTown: 1 } };
+const C: Content = { ...REAL, rules: { ...REAL.rules, captiveChance: 0, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0 } }, WILD: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 100, foeRaid: 60, foeTown: 1 } };
 const S = C.scenarios[0]!, A = 'human-attack', F = 'human-finance';
 const fresh = (seed = 1) => newGame(C, 'first', seed, 'human');
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);
@@ -288,7 +288,7 @@ test('다른 성은 시간이 지나면 스스로 강해진다', () => {
 });
 
 const trade = (s: GameState, realmId: string, give = 'food', take = 'gold') => { s.tick += C.rules.tradeSeconds; return go(s, { type: 'trade', cityId: 'home', realmId, give, take }); };
-const befriend = (s: GameState, ids: string[], favor = 60) => { for (const id of ids) s.realms[id] = { name: null, favor, ally: true, word: null, giftAt: 0, hurt: null }; };
+const befriend = (s: GameState, ids: string[], favor = 60) => { for (const id of ids) s.realms[id] = { name: null, favor, ally: true, word: null, giftAt: 0, hurt: null, vassal: false, why: [] }; };
 
 test('무역은 값이 같은 자원을 서로 바꾸고 친밀도를 올린다. 모자라거나 담을 자리가 없으면 할 수 없다', () => {
   const s = fresh(), home = s.cities.home!, goods = tradeGoods(s, C, home, realm(s, C, 'middle')!);
@@ -336,7 +336,7 @@ test('내가 제안하면 친밀도만큼의 확률로 받아들이고, 거절�
   let yes = 0;
   for (let seed = 1; seed <= 400; seed++) {
     const s = fresh(seed * 31);
-    s.realms.middle = { name: null, favor: 40, ally: false, word: null, giftAt: 0, hurt: null };
+    s.realms.middle = { name: null, favor: 40, ally: false, word: null, giftAt: 0, hurt: null, vassal: false, why: [] };
     assert(go(s, { type: 'propose', realmId: 'middle' }).ok);
     const r = s.realms.middle!;
     if (r.ally) yes++; else assert.equal(r.favor, 10);
@@ -344,13 +344,13 @@ test('내가 제안하면 친밀도만큼의 확률로 받아들이고, 거절�
   assert(yes > 120 && yes < 200, String(yes));
   const s = fresh();
   befriend(s, S.realms.slice(2, 2 + C.rules.allyMax).map(r => r.id));
-  s.realms.middle = { name: null, favor: 100, ally: false, word: 'offer', giftAt: 0, hurt: null };
+  s.realms.middle = { name: null, favor: 100, ally: false, word: 'offer', giftAt: 0, hurt: null, vassal: false, why: [] };
   assert(!go(s, { type: 'propose', realmId: 'middle' }).ok && !go(s, { type: 'answer', realmId: 'middle', accept: true }).ok, '동맹의 수에 한도가 있다');
 });
 
 test('친한 성은 먼저 제안하기도 하고, 친밀도가 식은 동맹은 스스로 동맹을 깬다', () => {
   const s = fresh();
-  s.realms.middle = { name: null, favor: 60, ally: false, word: null, giftAt: 0, hurt: null };
+  s.realms.middle = { name: null, favor: 60, ally: false, word: null, giftAt: 0, hurt: null, vassal: false, why: [] };
   befriend(s, ['far'], 31);
   runClosed(s, C, 20 * 86400);
   assert.equal(s.realms.middle!.word, 'offer');
@@ -555,7 +555,7 @@ test('손상된 저장을 거절한다', () => {
   const s = fresh();
   give(s, 'helm', 3, 2, { str: 2 }).heroId = A;
   befriend(s, S.realms.slice(2, 7).map(r => r.id));
-  s.realms.middle = { name: null, favor: 50, ally: false, word: 'offer', giftAt: 0, hurt: null };
+  s.realms.middle = { name: null, favor: 50, ally: false, word: 'offer', giftAt: 0, hurt: null, vassal: false, why: [] };
   go(s, { type: 'league', cityId: 'home', name: '새벽' });
   put(C, s.cities.home!, { shop: 1 });
   go(s, { type: 'browse', cityId: 'home' });

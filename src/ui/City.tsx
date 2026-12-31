@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { BuildingDef } from '../core/content.ts';
-import { buildBlock, cityStats, cityTasks, landPrice, levelOf, meets, onSite, stock, workers, type CityState, type GameState } from '../core/sim.ts';
+import { buildBlock, cityStats, cityTasks, landPrice, levelOf, meets, onSite, stock, upkeep, workers, type CityState, type GameState } from '../core/sim.ts';
 import { Roster } from './Heroes.tsx';
 import { art, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
@@ -35,7 +35,7 @@ export function City({ state, city, game }: Props) {
 /** 자원마다 창고 최대량, 가진 양, 시간당 수급량. 막대의 전체 길이가 최대량이다 */
 function Money({ state, city }: { state: GameState; city: CityState }) {
   const stats = cityStats(state, CONTENT, city), cap = stats.store ?? 0, all = stock(state, city), many = Object.values(state.cities).filter(c => c.ownerId === city.ownerId).length > 1;
-  const people = city.population + workers(state, city.id), room = stats.popCap ?? 0;
+  const cost = upkeep(state, CONTENT, city), people = city.population + workers(state, city.id), room = stats.popCap ?? 0;
   const row = (id: string, icon: string, name: string, have: number, max: number | null, rate: string, note = '') => (
     <li key={id}>
       <span>{icon} {name}</span><span><b>{num(have)}</b>{max !== null && <small> / {num(max)}</small>}</span><span className="ready">{rate}</span>
@@ -46,7 +46,7 @@ function Money({ state, city }: { state: GameState; city: CityState }) {
   return (
     <ul className="money">
       {CONTENT.resources.filter(r => meets(state, CONTENT, city, { type: 'age', id: r.ageId }) || (all[r.id] ?? 0) > 0).map(r =>
-        row(r.id, r.icon, r.name, city.resources[r.id] ?? 0, r.unlimited ? null : cap, r.id === 'ore' ? `약 ${(stats['find:ore'] ?? 0).toFixed(1)}/시간` : `+${num(stats[`produce:${r.id}`] ?? 0)}/시간`, many ? `모든 성을 합쳐 ${num(all[r.id] ?? 0)}` : ''))}
+        row(r.id, r.icon, r.name, city.resources[r.id] ?? 0, r.unlimited ? null : cap, r.id === 'ore' ? `약 ${(stats['find:ore'] ?? 0).toFixed(1)}/시간` : `+${num(stats[`produce:${r.id}`] ?? 0)}/시간`, [many && `모든 성을 합쳐 ${num(all[r.id] ?? 0)}`, r.id === 'gold' && cost > 0 && `유지비로 생산 -${cost}%(성이 많고 첫 성에서 멀수록 늘고, 가진 금화는 줄지 않음)`].filter(Boolean).join(' · ')))}
       {row('people', '👥', '인구', people, room, `+${num(people >= room ? 0 : stats.popGrow ?? 0)}/시간`, workers(state, city.id) ? `인부 ${num(workers(state, city.id))}명 포함` : '')}
     </ul>
   );

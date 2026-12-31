@@ -12,7 +12,7 @@ const TALL: Record<string, [number, number]> = { human: [1.8, 1.7], elf: [1.88, 
 const BIG: Record<string, number> = { slime: 1.3, wolf: 1.4, boar: 1.5, goblin: 1.3, spider: 1.9, skeleton: 1.8, troll: 3.2, golem: 3.8, salamander: 1.6, minotaur: 3, boss1: 2.2, boss2: 3.2, boss3: 4.2, boss4: 5, boss5: 3.2, boss6: 5.2, boss7: 2.8, boss8: 6.5, boss9: 7.5, boss10: 9 };
 /** 동작 그림: 칸의 크기와, 서 있는 몸이 칸에서 차지하는 높이. 칸의 순서는 hero: 자세 달리기 달리기 치켜듦 내려침 외침 맞음 무릎, beast: 자세 공격 쓰러짐 */
 const HERO = { w: 540, h: 440, cols: 4 }, BEAST = { w: 560, h: 420, cols: 3 };
-const HEAD: Record<string, number> = { 'human-m': 0.84, 'human-f': 0.87, 'orc-m': 0.935, 'orc-f': 0.957, 'elf-m': 0.89, 'elf-f': 0.83, 'darkelf-m': 0.85, 'darkelf-f': 0.89, 'dwarf-m': 0.98, 'dwarf-f': 0.89, 'beast-m': 0.91, 'beast-f': 0.855, 'dragon-m': 0.76, 'dragon-f': 0.985, 'angel-m': 0.936, 'angel-f': 0.9, 'demon-m': 0.92 };
+const HEAD: Record<string, number> = { 'human-m': 0.84, 'human-f': 0.87, 'orc-m': 0.935, 'orc-f': 0.957, 'elf-m': 0.89, 'elf-f': 0.83, 'darkelf-m': 0.85, 'darkelf-f': 0.9, 'dwarf-m': 0.98, 'dwarf-f': 0.89, 'beast-m': 0.91, 'beast-f': 0.855, 'dragon-m': 0.76, 'dragon-f': 0.985, 'angel-m': 0.936, 'angel-f': 0.9, 'demon-m': 0.92, 'demon-f': 0.98, 'undead-m': 0.93, 'undead-f': 0.93 };
 const ARROW = '#e9d9b0', SHOT: Record<string, string> = { bow: ARROW, crossbow: ARROW, mage: '#7fc4ff', warlock: '#c57bff' };
 const LAST = 7.2, CLASH = 1.9, FINISH = 5.6; // 초
 

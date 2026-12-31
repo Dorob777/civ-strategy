@@ -9,7 +9,7 @@ import { realmTroops } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
 import { armyAt, castleBonus, cityHeroes, defence, execute, headcount, lossRate, newGame, position, realm, runClosed, siege, tick, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
 
-const C: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 0, pleaChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, captiveChance: 100 } }, R = C.rules;
+const C: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, captiveChance: 100 } }, R = C.rules;
 const A = 'human-attack', F = 'human-finance', S = C.scenarios[0]!, wild = S.monsters.find(m => m.id === 'start-m1')!;
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);
 const run = (s: GameState, n: number) => { while (n--) tick(s, C); };

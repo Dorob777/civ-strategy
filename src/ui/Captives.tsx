@@ -5,6 +5,7 @@ import { CONTENT } from '../content/index.ts';
 import { josa, oath } from '../content/lines.ts';
 import { gradeOf, type Recruit } from '../core/hero.ts';
 import { housed, placeName, type CityState, type GameState } from '../core/sim.ts';
+import { Fallen } from './Events.tsx';
 import { face, Hero } from './Heroes.tsx';
 import { Ask, Sheet } from './parts.tsx';
 
@@ -66,5 +67,6 @@ export function Prisoners({ state, game, busy }: { state: GameState; game: Game;
   const [moment, setMoment] = useState<Moment | null>(null);
   const city = Object.values(state.cities).find(c => c.ownerId === state.playerFactionId && c.captives.some(h => !later.includes(h.id)));
   if (moment) return <Cinema {...moment} onClose={() => setMoment(null)} />;
-  return city && !busy ? <Sheet key={city.id} title="사로잡은 영웅" onClose={() => setLater(l => [...l, ...city.captives.map(h => h.id)])}><Captives state={state} city={city} game={game} onMoment={setMoment} /></Sheet> : null;
+  if (busy) return null;
+  return city ? <Sheet key={city.id} title="사로잡은 영웅" onClose={() => setLater(l => [...l, ...city.captives.map(h => h.id)])}><Captives state={state} city={city} game={game} onMoment={setMoment} /></Sheet> : <Fallen state={state} game={game} />;
 }

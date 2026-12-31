@@ -7,7 +7,7 @@ import { checkState, decode } from '../src/core/save.ts';
 import { cityStats, execute, freeBeds, headcount, healStep, newGame, realm, runClosed, scoutStep, seen, type Command, type GameState } from '../src/core/sim.ts';
 import { put } from './help.ts';
 
-const C: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, pleaChance: 0 } }, R = C.rules;
+const C: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, pleaChance: 0, eventChance: 0 } }, R = C.rules;
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);
 const valid = (s: GameState) => assert.deepEqual(checkState(s, C), []);
 /** 병원의 레벨을 정한 새 게임. 종족의 힘(부활)이 끼어들지 않게 인간으로 한다 */

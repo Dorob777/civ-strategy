@@ -66,6 +66,14 @@ export interface Rules {
   allyMax: number;
   leagueMin: number; // 연합을 창설하는 데 필요한 동맹
   leagueShare: number; // 연합장이 받는 연합 성들의 수입(%)
+  vassalShare: number; // 속국이 버는 자원 가운데 한 시간마다 바치는 몫(%)
+  vassalAid: number; // 연합공격에 속국이 보태는 병력의 비율
+  vassalAidMax: number; // 연합공격을 돕는 속국의 수. 레벨이 높은 성부터 돕는다
+  vassalFavor: number; // 속국이 됐을 때의 친밀도
+  upkeepCity: number; // 유지비: 성이 하나 늘 때마다 모든 성의 금화 생산에서 빠지는 %
+  upkeepFar: number; // 첫 성에서 이 거리만큼 멀 때마다 그 성의 금화 생산에서 1%가 더 빠진다
+  upkeepMax: number; // 유지비의 한도(%)
+  eventChance: number; // 내 영지에 돌발 사건이 생길 확률(한 시간마다 %)
   leagueAid: number; // 연합한 성이 보스 사냥에 보태는 병력의 비율
   leagueAidMax: number; // 보스 사냥을 돕는 성의 수. 레벨이 높은 성부터 돕는다
   foeChance: number; // 다른 성의 영웅이 부대를 이끌고 들판에 나올 확률(한 시간마다 %)
@@ -151,7 +159,11 @@ export interface RealmDef { id: string; name: string; raceId: string; level: num
     cells: 나머지가 놓일 수 있는 자리. 자료에는 (x, y)에서 시작할 때의 자리가 적혀 있다(sim.ts의 position) */
 export interface WorldDef { width: number; height: number; x: number; y: number; size: number; margin: number; cells: { x: number; y: number }[] }
 export interface ScenarioDef { id: string; name: string; playerFactionId: string; factions: FactionDef[]; cities: CityDef[]; sites: SiteDef[]; monsters: MonsterDef[]; realms: RealmDef[]; world?: WorldDef }
+/** 돌발 사건. choices: 고를 수 있는 일. cost, gain, people의 양은 가장 높은 중앙성의 레벨을 곱한다. chance: 얻을 확률(%). 없으면 늘 얻는다.
+    people: 느는 인구. xp: 모든 영웅의 경험치. favor: 가까운 세 성의 친밀도. item: 장비 하나. 잃기만 하는 선택은 두지 않는다. 저장에 남으므로 ID는 지우지 않는다 */
+export interface EventDef { id: string; icon: string; title: string; text: string; choices: { name: string; after: string; cost?: Amounts; gain?: Amounts; people?: number; xp?: number; favor?: number; item?: boolean; chance?: number; fail?: string }[] }
 export interface Content {
+  events: EventDef[];
   version: string;
   rules: Rules;
   ages: AgeDef[];
@@ -261,13 +273,18 @@ export function checkContent(c: Content): string[] {
     if (x.raceId && !c.races.some(r => r.id === x.raceId)) errors.push(`${x.id}: 없는 종족 "${x.raceId}"`);
   }
   const rules = c.rules;
-  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
+  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['vassalShare', 0], ['vassalAidMax', 0], ['vassalFavor', 0], ['upkeepCity', 0], ['upkeepFar', 1], ['upkeepMax', 0], ['eventChance', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
     if (!integer(rules[key], min)) errors.push(`규칙: 잘못된 ${key}`);
   for (const [name, prices] of [['영지', rules.landPrices], ['건설 칸', rules.slotPrices.build], ['연구 칸', rules.slotPrices.research]] as const)
     for (const [i, price] of prices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 ${name} 값 ${i + 1}`);
-  for (const key of ['refundStarted', 'retreat', 'captureKeep', 'sellRate', 'leagueAid', 'lossShare', 'woundShare', 'healCost', 'healTime'] as const)
+  for (const key of ['refundStarted', 'retreat', 'captureKeep', 'sellRate', 'leagueAid', 'vassalAid', 'lossShare', 'woundShare', 'healCost', 'healTime'] as const)
     if (!(rules[key] >= 0 && rules[key] <= 1)) errors.push(`규칙: 잘못된 ${key}`);
 
+  ids('돌발 사건', c.events);
+  for (const e of c.events) for (const x of e.choices) {
+    for (const [id, n] of Object.entries({ ...x.cost, ...x.gain })) if (!resources.has(id) || !integer(n, 1)) errors.push(`${e.id}: 잘못된 자원 "${id}"`);
+    if (x.chance !== undefined && !x.fail) errors.push(`${e.id}: 실패했을 때의 말이 없다`);
+  }
   const units = ids('병종', c.units);
   for (const u of c.units) {
     if (!buildings.has(u.buildingId)) errors.push(`${u.id}: 없는 훈련소 "${u.buildingId}"`);
