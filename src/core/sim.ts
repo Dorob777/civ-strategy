@@ -700,12 +700,12 @@ function sally(state: GameState, content: Content) {
 function raid(state: GameState, content: Content, foe: FoeState) {
   foe.goneAt = state.tick;
   const city = own(state.cities, foe.toId), prey = monster(state, content, foe.toId);
-  if (resting(state, content)) return;
+  if (resting(state, content) || own(state.cities, foe.realmId)) return; // 떠나온 성이 그사이 내 것이 됐으면 흩어진다
   if (prey) {
     if (!respawnIn(state, prey.id)) { state.slain[prey.id] = state.tick + prey.respawn; tell(state, 'hunt', foe.realmId, prey.id); }
     return;
   }
-  if (city?.ownerId !== state.playerFactionId || own(state.cities, foe.realmId) || realmState(state, foe.realmId).ally) return;
+  if (city?.ownerId !== state.playerFactionId || realmState(state, foe.realmId).ally) return;
   const guard = keeper(state, content, city.id), sent = { ...city.troops }, b = resolveBattle(...sides(state, content, [], city.id, foe), content.rules.retreat, state.rng), loot: Amounts = {};
   state.rng = b.rng;
   const xp = headcount(foe.troops) - headcount(b.attacker), levels = guard ? gainXp(state, content, guard, xp) : 0;
@@ -896,7 +896,7 @@ function rivalry(state: GameState, content: Content) {
     if (random() * 100 >= rules.realmWarChance) continue;
     const a = pick(free.filter(r => !own(w.lords, r.id)));
     if (!a) break;
-    const friends = bloc(state, a.id), b = pick(around(a).filter(r => !realmState(state, r.id).ally && !friends.includes(r.id) && own(w.lords, r.id) !== a.id));
+    const friends = bloc(state, a.id), b = pick(around(a).filter(r => !realmState(state, r.id).ally && !friends.includes(r.id) && ![a.id, ...friends].includes(own(w.lords, r.id) ?? '')));
     if (!b) continue;
     const x = realmLevel(state, a) ** 2, y = realmLevel(state, b) ** 2;
     if (random() * (x + y) >= x) continue;
