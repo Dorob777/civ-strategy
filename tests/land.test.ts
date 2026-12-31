@@ -179,7 +179,7 @@ test('종족마다 특색이 다르고, 고른 종족의 영웅과 효과로 시
     assert.deepEqual(d.file.state, s, '다시 열어도 다른 종족의 영웅이 끼어들지 않는다');
   }
   assert(marchTime(as('beast'), CONTENT, m) < marchTime(base, C, m) && marchTime(as('dwarf'), CONTENT, m) > marchTime(base, C, m));
-  assert.equal(troopCap(as('demon'), CONTENT, as('demon').heroes['demon-attack']!), 60);
+  assert.equal(troopCap(as('demon'), CONTENT, as('demon').heroes['demon-attack']!), 57); // 50 +15%
   const farm = (r: string) => cityStats(as(r), CONTENT, as(r).cities.home!)['produce:food']!;
   assert(farm('beast') > farm('orc') && farm('orc') > farm('demon'));
   // 천족의 성은 치기 어렵다

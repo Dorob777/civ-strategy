@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
+import { average, measure, relative } from '../tools/balance.ts';
 import { CONTENT } from '../src/content/index.ts';
 import { armyPower } from '../src/core/battle.ts';
 import { LAYOUTS } from '../src/content/layouts.ts';
@@ -87,4 +88,13 @@ test('대표 병종만 공격과 체력이 함께 세진다', () => {
   const plain = side({ clubman: 100 }), best = side({ clubman: 100 }, { clubman: 10 });
   assert.deepEqual([best.attack, best.defense], [Math.round(plain.attack * 1.1), Math.round(plain.defense * 1.1)]);
   assert.deepEqual(side({ slinger: 100 }, { clubman: 10 }), side({ slinger: 100 }));
+});
+
+test('자기 종족의 병종과 영웅을 함께 쓰면 어느 종족이든 전투력이 비슷하다', () => {
+  const all = relative(measure(CONTENT));
+  for (const r of CONTENT.races) {
+    const mine = all.filter(f => f.race === r.id), attack = average(mine, 'attack'), castle = average(mine, 'castle');
+    assert(Math.abs(attack - 100) < 3 && Math.abs(castle - 100) < 7 && Math.abs((attack + castle) / 2 - 100) < 4, `${r.id} ${attack} ${castle}`);
+    for (const id of r.classes) assert(Math.abs(average(mine.filter(f => f.classId === id), 'attack') - 100) < 7, `${r.id} ${id}`);
+  }
 });
