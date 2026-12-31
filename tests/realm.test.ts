@@ -46,6 +46,17 @@ test('함락한 성을 속국으로 삼으면 영웅과 병력은 옮겨 오고,
   valid(s);
 });
 
+test('속국으로 삼으면 풀려난 포로를 돌려 달라던 요청도 바로 없어진다', () => {
+  const s = strong();
+  s.epoch = 3 * 3600;
+  conquer(s);
+  const p = Object.values(s.pleas).find(p => p.kind === 'ransom')!;
+  assert(p);
+  assert(go(s, { type: 'vassal', cityId: 'far', accept: true }).ok);
+  assert(!go(s, { type: 'plea', pleaId: p.id, accept: true }).ok);
+  valid(s);
+});
+
 test('직접 다스리기로 하면 내 성으로 남는다. 처음 세운 성과 하나뿐인 성, 부대가 오가는 성은 속국이 될 수 없다', () => {
   const s = strong();
   assert(!go(s, { type: 'vassal', cityId: 'home', accept: true }).ok);

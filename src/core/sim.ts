@@ -1037,6 +1037,7 @@ function submit(state: GameState, content: Content, city: CityState) {
   for (const site of citySites(state, city.id)) { add(city.troops, site.troops); release(state, site); site.troops = {}; }
   for (const h of cityHeroes(state, city.id)) h.cityId = rest.find(c => housed(state, c.id) < content.rules.heroesPerCity)!.id;
   if (state.league?.cityId === city.id) state.league.cityId = to.id;
+  for (const p of Object.values(state.pleas)) if (p.kind === 'ransom' && city.captives.some(h => h.id === p.targetId)) delete state.pleas[p.id];
   delete state.cities[city.id];
   add(to.troops, city.troops);
   add(to.wounded, city.wounded);
