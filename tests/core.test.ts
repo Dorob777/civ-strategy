@@ -3,10 +3,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { createGame } from '../src/app/game.ts';
 import { createSaver, type Store } from '../src/app/storage.ts';
-import { CONTENT } from '../src/content/index.ts';
 import { checkContent } from '../src/core/content.ts';
 import { decode, encode } from '../src/core/save.ts';
 import { execute, newGame, SCHEMA, tick } from '../src/core/sim.ts';
+import { CONTENT } from './help.ts';
 
 const memory = (init: Record<string, string> = {}) => {
   const data = new Map(Object.entries(init));

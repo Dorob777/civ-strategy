@@ -1,6 +1,8 @@
 /* 게임 자료. 이름과 도시 배치는 모두 임시다(결정 필요 D17). ID는 배포한 뒤에 바꾸거나 지우지 않는다.
    성장 속도는 node tools/pace.ts로 잰다 */
-import type { AgeDef, Amounts, BuildingDef, ClassDef, Content, GradeDef, RaceDef, Requirement, SiteDef, TechDef } from '../core/content.ts';
+import { NAMES } from './names.ts';
+import { BOSS_TITLES, firstLand, START, WORLD } from './world.ts';
+import type { AgeDef, Amounts, BuildingDef, ClassDef, Content, GradeDef, RaceDef, ItemKindDef, Requirement, SiteDef, TechDef } from '../core/content.ts';
 
 const LEVELS = 12;
 /** base에서 레벨마다 growth배. 읽기 쉽게 앞 두 자리만 남긴다 */
@@ -34,6 +36,9 @@ const output = (n: number) => curve(500, 1.45, n);
 const afterTown = (n: number) => need('town', n - 1);
 const manyAfterTown = (n: number) => need('town', Math.ceil((n - 1) * SMALL));
 
+const drill = (id: string) => (n: number): Amounts => n > 1 ? { [`drill:${id}`]: 8 * (n - 1) } : {};
+const hall = (town: number) => (n: number) => [inAge('bronze'), ...need('town', Math.max(town, n - 1))];
+
 const buildings: BuildingDef[] = [
   building('town', '중앙성', '🏰', 1, '도시의 중심입니다. 레벨을 올리면 다른 건물을 더 높이 올릴 수 있고 건설이 빨라집니다.',
     { wood: 90, stone: 60, food: 60 }, 45, n => ({ store: 2500, buildSpeed: 5 * n, 'produce:gold': curve(60, 1.4, n) }),
@@ -46,10 +51,17 @@ const buildings: BuildingDef[] = [
   building('lumber', '제재소', '🪵', 0, '목재를 생산합니다. 월드맵의 숲 옆에만 지을 수 있습니다.', { food: 80 }, 25, n => ({ 'produce:wood': output(n) }), afterTown),
   building('market', '시장', '🪙', 0, '장사로 금화를 벌어들입니다.', { wood: 50, stone: 40 }, 35, n => ({ 'produce:gold': curve(200, 1.45, n) }), n => need('town', Math.max(2, n - 1))),
   building('warehouse', '창고', '📦', 0, '자원을 더 많이 보관합니다. 가득 찬 자원은 더 쌓이지 않습니다.', { wood: 70, stone: 40 }, 30, n => ({ store: curve(1500, 1.6, n) }), afterTown),
-  building('mine', '광산', '⛏️', 0, '금속을 캡니다. 청동기 시대부터 지을 수 있습니다.', { wood: 200, stone: 150, gold: 80 }, 75, n => ({ 'produce:metal': curve(250, 1.45, n) }),
+  building('mine', '광산', '⛏️', 0, '금속을 캐고, 가끔 강화석을 찾습니다. 청동기 시대부터 지을 수 있습니다.', { wood: 200, stone: 150, gold: 80 }, 75, n => ({ 'produce:metal': curve(250, 1.45, n), 'find:ore': n }),
     n => [inAge('bronze'), ...need('town', Math.max(4, n - 1))]),
   building('lab', '연구소', '📜', 0, '새 기술을 배웁니다. 배운 기술은 모든 도시가 함께 쓰고, 다음 시대를 여는 데 필요합니다.', { wood: 70, stone: 50, gold: 20 }, 35, n => ({ researchSpeed: 10 * n }), n => need('town', Math.max(2, n - 1))),
   building('tavern', '선술집', '🍺', 0, '떠돌이 영웅이 찾아옵니다. 능력치를 보고 고용하세요. 레벨이 오르면 높은 등급이 더 자주 옵니다.', { food: 80, wood: 60, gold: 30 }, 40, n => ({ heroLuck: n }), n => need('town', Math.max(2, n - 1))),
+  building('shop', '상점', '🏪', 0, '영웅의 장비를 사고팝니다. 찾아갈 때마다 물건이 달라지고, 레벨이 오르면 높은 등급이 더 자주 나옵니다.', { wood: 80, stone: 40, gold: 40 }, 40, n => ({ shopLuck: n }), n => need('town', Math.max(2, n - 1))),
+  building('smithy', '대장간', '🔨', 0, '금화와 강화석으로 장비를 강화합니다. 레벨이 오르면 더 높이 강화할 수 있습니다.', { wood: 60, stone: 80, gold: 40 }, 45, n => ({ enhanceMax: Math.min(20, n * 2) }), n => need('town', Math.max(2, n - 1))),
+  // 처음에는 보병 훈련소 하나뿐이고, 청동기부터 병종마다 훈련소가 생긴다. 훈련소마다 따로 훈련한다
+  building('barracks', '보병 훈련소', '⚔️', 1, '보병을 훈련합니다. 레벨을 올리면 이곳의 훈련이 빨라집니다.', { food: 60, wood: 80, stone: 40 }, 35, drill('barracks'), afterTown),
+  building('archery', '궁병 훈련소', '🏹', 0, '활을 쏘는 병사를 훈련합니다. 청동기 시대부터 지을 수 있습니다.', { food: 200, wood: 300, stone: 100 }, 80, drill('archery'), hall(4)),
+  building('stable', '기병 훈련소', '🐎', 0, '빠르게 달리는 병사를 훈련합니다. 청동기 시대부터 지을 수 있습니다.', { food: 400, wood: 300, metal: 60 }, 100, drill('stable'), hall(5)),
+  building('workshop', '공성 작업장', '🛠️', 0, '성과 큰 적을 무너뜨리는 병기를 만듭니다. 청동기 시대부터 지을 수 있습니다.', { wood: 400, stone: 400, metal: 100 }, 120, drill('workshop'), hall(5)),
 ];
 
 const MIN = 60, HOUR = 3600;
@@ -93,9 +105,27 @@ const techs: TechDef[] = [
   ...drills('back-defense', '원거리 보호구', '🧥', '뒷줄 병종에게 가벼운 갑옷을 입힙니다.', 'back:defense', 'food'),
 ];
 
+/** 종족마다 두 단계씩 있는 연구. 다른 종족의 것은 연구가 빠른 성에서 배운다. 열 종족의 것을 다 배워도 넘치지 않게 작게 둔다 */
+const lore = (raceId: string, name: string, icon: string, about: string, first: Amounts, second: Amounts): TechDef[] => [
+  { ...study('primitive', `lore-${raceId}-1`, `${name} 1단계`, icon, about, first, 3, [], { food: 800, wood: 800, gold: 400 }, 30 * MIN), raceId },
+  { ...study('bronze', `lore-${raceId}-2`, `${name} 2단계`, icon, about, second, 6, [`lore-${raceId}-1`], { food: 6000, wood: 6000, gold: 3000, metal: 1500 }, 3 * HOUR), raceId },
+];
+techs.push(
+  ...lore('human', '인간의 규율', '📐', '일을 나누고 순서를 지킵니다.', { buildSpeed: 8 }, { researchSpeed: 10 }),
+  ...lore('elf', '엘프의 활', '🏹', '바람을 읽고 활을 당깁니다.', { 'back:attack': 5 }, { 'back:attack': 5, 'boost:wood': 10 }),
+  ...lore('darkelf', '다크 엘프의 밤길', '🌘', '어둠 속에서도 길을 잃지 않습니다.', { marchSpeed: 8 }, { attack: 4 }),
+  ...lore('dwarf', '드워프의 갱도', '⛏️', '바위의 결을 따라 팝니다.', { 'boost:stone': 10 }, { 'boost:metal': 10, cityDefense: 5 }),
+  ...lore('orc', '오크의 함성', '👹', '함성으로 겁을 몰아냅니다.', { trainSpeed: 10 }, { 'front:attack': 8 }),
+  ...lore('beast', '수인족의 발걸음', '🐾', '지치지 않고 달리는 법입니다.', { 'boost:food': 10 }, { marchSpeed: 12 }),
+  ...lore('dragon', '드래곤족의 숨결', '🐉', '힘을 한 점에 모읍니다.', { 'front:defense': 5 }, { attack: 5 }),
+  ...lore('angel', '천족의 축복', '🕊️', '성벽에 빛을 두릅니다.', { cityDefense: 10 }, { 'boost:gold': 10 }),
+  ...lore('demon', '마족의 계약', '😈', '더 많은 병사가 영웅을 따릅니다.', { troopCap: 4 }, { troopCap: 6 }),
+  ...lore('undead', '언데드의 의식', '💀', '쓰러진 병사를 다시 부릅니다.', { revive: 4 }, { revive: 6 }),
+);
+
 // 이름과 수치는 임시다. 장점의 크기를 비슷하게 하고, 센 장점에는 약점을 붙인다
 const effects = (list: Amounts) => Object.entries(list).map(([stat, value]) => ({ stat, value }));
-const race = (id: string, name: string, icon: string, about: string, more: Amounts, classes: string[], m: string, f: string): RaceDef => ({ id, name, icon, about, effects: effects(more), classes, names: { m: m.split(' '), f: f.split(' ') } });
+const race = (id: string, name: string, icon: string, about: string, more: Amounts, classes: string[], m: string, f: string): RaceDef => ({ sun: ['human', 'elf', 'dwarf', 'dragon', 'angel'].includes(id) ? 'day' : 'night', id, name, icon, about, effects: effects(more), classes, names: { m: m.split(' '), f: f.split(' ') } });
 const races: RaceDef[] = [
   race('human', '인간', '🧑', '빨리 짓고 빨리 배웁니다. 약점이 없습니다.', { buildSpeed: 20, researchSpeed: 20 }, ['sword', 'spear', 'crossbow', 'mage'], '카엘 로웬 다리안 에드릭 토빈 가레스', '미라 엘렌 로잘린 이소벨 케이트 브리엔'),
   race('elf', '엘프', '🧝', '숲을 다루고 활을 잘 쏩니다.', { 'back:attack': 20, 'boost:wood': 25, 'front:defense': -10 }, ['bow', 'blade', 'spear', 'mage'], '실린 타엘론 에란디르 파엘 루시온 아르웰', '페어나 네리엘 실비아 이스라 엘라린 미리엔'),
@@ -130,38 +160,71 @@ const grades: GradeDef[] = [
   { name: '전설', points: 92, perLevel: 12, cost: { gold: 18000 }, odds: { base: 0.5, perLevel: 0.2 } },
 ];
 
+// 옵션의 상한을 먼저 정하고 장비를 만든다. max는 유물 하나, cap은 여섯 부위를 모두 더한 영웅 한 명의 상한이다. 높은 등급일수록 max에 가까워진다
+const option = (id: string, name: string, unit: string, max: number, cap: number) => ({ id, name, unit, max, cap });
+const options = [
+  option('str', '힘', '', 12, 40), option('dex', '민첩', '', 12, 40), option('vit', '체력', '', 12, 40), option('ene', '마력', '', 12, 40),
+  option('attack', '부대 공격', '%', 6, 20), option('defense', '부대 방어', '%', 6, 20),
+  option('marchSpeed', '행군 속도', '%', 10, 35), option('troopCap', '병력 한도', '%', 4, 12),
+  option('xp', '사냥 경험치', '%', 10, 40), option('gold', '사냥 금화', '%', 12, 40),
+];
+const itemKinds: ItemKindDef[] = [
+  ...classes.map(c => ({ id: c.id, name: c.weapon, slot: 'weapon', classId: c.id, attack: 30, defense: 0 })),
+  { id: 'helm', name: '투구', slot: 'helm', attack: 0, defense: 14 }, { id: 'armor', name: '갑옷', slot: 'armor', attack: 0, defense: 24 }, { id: 'boots', name: '장화', slot: 'boots', attack: 0, defense: 10 },
+  { id: 'ring', name: '반지', slot: 'ring', attack: 12, defense: 0 }, { id: 'amulet', name: '목걸이', slot: 'amulet', attack: 6, defense: 8 },
+];
+/** 유물은 상점에 나오지 않는다. 상점을 열 때마다 물건이 바뀌므로, 나오면 흔해진다 */
+const itemGrades = [
+  { name: '일반', power: 25, option: 30, options: 1, price: 100, enhance: 20, shop: { base: 60, perLevel: -4 } },
+  { name: '고급', power: 40, option: 45, options: 2, price: 400, enhance: 50, shop: { base: 28, perLevel: 0 } },
+  { name: '희귀', power: 55, option: 60, options: 3, price: 1500, enhance: 120, shop: { base: 8, perLevel: 1.5 } },
+  { name: '영웅', power: 70, option: 75, options: 4, price: 6000, enhance: 300, shop: { base: 1, perLevel: 0.4 } },
+  { name: '전설', power: 85, option: 90, options: 5, price: 25000, enhance: 700, shop: { base: 0.1, perLevel: 0.04 } },
+  { name: '유물', power: 100, option: 100, options: 6, price: 100000, enhance: 1500, shop: { base: 0, perLevel: 0 } },
+];
+
+const world = firstLand(races.map(r => r.id));
 const site = (id: string, name: string, kindId: string, x: number, y: number, cityId: string | null, troops: Amounts, more: Partial<SiteDef> = {}): SiteDef =>
-  ({ id, name, kindId, x, y, cityId, level: 0, workers: 0, maxWorkers: 0, troops, ...more });
+  ({ id, name, kindId, x: WORLD.x + x, y: WORLD.y + y, cityId, level: 0, workers: 0, maxWorkers: 0, troops, ...more });
 
 export const CONTENT: Content = {
-  version: '5',
+  version: '6',
   rules: {
-    buildQueue: 3, refundStarted: 0.5, closedSeconds: 8 * 3600, startPopulation: 80,
+    buildQueue: 3, refundStarted: 0.5, startPopulation: 80,
     land: 4, landPrices: [500, 1500, 5000, 15000, 45000, 130000].map(gold => ({ gold })),
-    researchQueue: 2, trainQueue: 2, cityDefense: 25, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 0.5, heroesPerCity: 5, tavernOffers: 3, tavernSeconds: 4 * 3600,
+    researchQueue: 3, trainQueue: 2, slotPrices: { build: [3000, 15000].map(gold => ({ gold })), research: [1000, 3000, 8000, 20000, 45000, 90000, 180000].map(gold => ({ gold })) }, cityDefense: 25, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 0.5, heroesPerCity: 5, tavernOffers: 3, tavernSeconds: 4 * 3600,
+    foreignSpeed: 60, giftFavor: 10, giftSeconds: 1800, proposeFavor: 30, offerFavor: 50, refuseFavor: 30, offerChance: 10, breakFavor: 30, breakChance: 3, fadeSeconds: 4 * 3600, allyMax: 20, leagueMin: 5, leagueShare: 15, leagueAid: 0.3, leagueAidMax: 5, realmHeal: 6 * 3600,
+    foeChance: 30, foeMax: 4, foeSeconds: 2 * 3600, foeRaid: 30, foeTown: 4, foeShare: 0.5, raidLoss: 8,
+    realmWars: 2, realmWarChance: 25, realmPactChance: 40, realmPactMax: 60, realmRise: 3, daySeconds: 30 * 60, sunBonus: 16, restFrom: 23, restTo: 7,
+    rallyMax: 10, bagMax: 100, shopOffers: 6, sellRate: 0.2, enhanceBonus: 5, enhanceSure: 10, enhanceOdds: [80, 70, 60, 50, 45, 40, 35, 30, 25, 20],
   },
   ages,
   resources: [
-    { id: 'food', name: '식량', icon: '🌾', ageId: 'primitive', start: 1600 },
-    { id: 'wood', name: '목재', icon: '🪵', ageId: 'primitive', start: 2000 },
-    { id: 'stone', name: '석재', icon: '🪨', ageId: 'primitive', start: 1200 },
-    { id: 'gold', name: '금화', icon: '🪙', ageId: 'primitive', start: 400 },
-    { id: 'metal', name: '금속', icon: '⛏️', ageId: 'bronze', start: 0 },
+    { id: 'food', name: '식량', icon: '🌾', ageId: 'primitive', start: 1600, realm: 600 },
+    { id: 'wood', name: '목재', icon: '🪵', ageId: 'primitive', start: 2000, realm: 450 },
+    { id: 'stone', name: '석재', icon: '🪨', ageId: 'primitive', start: 1200, realm: 400 },
+    { id: 'gold', name: '금화', icon: '🪙', ageId: 'primitive', start: 400, unlimited: true, realm: 200 },
+    { id: 'metal', name: '금속', icon: '⛏️', ageId: 'bronze', start: 0, realm: 250 },
+    { id: 'ore', name: '강화석', icon: '💎', ageId: 'primitive', start: 0, unlimited: true },
   ],
   buildings,
   siteKinds: [
     { id: 'forest', name: '숲', icon: '🌲', resourceId: 'wood', buildingId: 'lumber' },
-    { id: 'quarry', name: '채석장', icon: '🪨', resourceId: 'stone', perWorker: 30 },
+    { id: 'quarry', name: '채석장', icon: '🪨', resourceId: 'stone', perWorker: 30, find: { resourceId: 'ore', workers: 20 } },
   ],
   techs,
-  // 병종과 영웅은 전투 맛보기용 임시 수치다. 균형은 node tools/war.ts로 잰다
+  // 병종의 수치는 임시다. 센 병종일수록 비싸고 오래 걸린다. 기병은 빠르고, 공성병기는 느리지만 공격이 가장 강하다. 균형은 node tools/war.ts와 tools/hunt.ts로 잰다
   units: [
-    { id: 'clubman', name: '곤봉병', icon: '🏏', ageId: 'primitive', row: 'front', attack: 2, defense: 25, hp: 12, speed: 30, cost: { food: 20, wood: 5 }, time: 4, population: 1 },
-    { id: 'slinger', name: '투석병', icon: '🪨', ageId: 'primitive', row: 'back', attack: 5, defense: 0, hp: 5, speed: 36, cost: { food: 15, wood: 15 }, time: 5, population: 1 },
-    { id: 'bronze-spearman', name: '청동 창병', icon: '🔱', ageId: 'bronze', row: 'front', attack: 3, defense: 35, hp: 18, speed: 30, cost: { food: 35, wood: 10, metal: 12 }, time: 7, population: 1 },
-    { id: 'bronze-archer', name: '원시 궁병', icon: '🏹', ageId: 'bronze', row: 'back', attack: 8, defense: 0, hp: 7, speed: 36, cost: { food: 25, wood: 30, metal: 6 }, time: 8, population: 1 },
-    { id: 'iron-swordsman', name: '철제 검병', icon: '🗡️', ageId: 'iron', row: 'front', attack: 5, defense: 45, hp: 26, speed: 30, cost: { food: 60, wood: 15, metal: 35 }, time: 12, population: 1 },
-    { id: 'longbowman', name: '장궁병', icon: '🎯', ageId: 'iron', row: 'back', attack: 13, defense: 0, hp: 10, speed: 36, cost: { food: 45, wood: 60, metal: 18 }, time: 13, population: 1 },
+    { id: 'clubman', name: '곤봉병', icon: '🏏', ageId: 'primitive', buildingId: 'barracks', row: 'front', attack: 2, defense: 25, hp: 12, speed: 30, cost: { food: 20, wood: 5 }, time: 4, population: 1 },
+    { id: 'slinger', name: '투석병', icon: '🪨', ageId: 'primitive', buildingId: 'barracks', row: 'back', attack: 5, defense: 0, hp: 5, speed: 36, cost: { food: 15, wood: 5, stone: 10 }, time: 5, population: 1 },
+    { id: 'bronze-spearman', name: '청동 창병', icon: '🔱', ageId: 'bronze', buildingId: 'barracks', row: 'front', attack: 3, defense: 35, hp: 18, speed: 30, cost: { food: 35, wood: 10, metal: 12 }, time: 7, population: 1 },
+    { id: 'bronze-archer', name: '원시 궁병', icon: '🏹', ageId: 'bronze', buildingId: 'archery', row: 'back', attack: 8, defense: 0, hp: 7, speed: 36, cost: { food: 25, wood: 30, metal: 6 }, time: 8, population: 1 },
+    { id: 'chariot', name: '전차병', icon: '🛞', ageId: 'bronze', buildingId: 'stable', row: 'front', attack: 5, defense: 20, hp: 17, speed: 60, cost: { food: 50, wood: 40, metal: 15 }, time: 12, population: 1 },
+    { id: 'ram', name: '공성추', icon: '🪵', ageId: 'bronze', buildingId: 'workshop', row: 'back', attack: 10, defense: 0, hp: 7, speed: 18, cost: { wood: 80, stone: 40, metal: 20 }, time: 18, population: 1 },
+    { id: 'iron-swordsman', name: '철제 검병', icon: '🗡️', ageId: 'iron', buildingId: 'barracks', row: 'front', attack: 5, defense: 45, hp: 26, speed: 30, cost: { food: 60, wood: 15, metal: 35 }, time: 12, population: 1 },
+    { id: 'longbowman', name: '장궁병', icon: '🎯', ageId: 'iron', buildingId: 'archery', row: 'back', attack: 13, defense: 0, hp: 10, speed: 36, cost: { food: 45, wood: 60, metal: 18 }, time: 13, population: 1 },
+    { id: 'light-cavalry', name: '경기병', icon: '🐎', ageId: 'iron', buildingId: 'stable', row: 'front', attack: 8, defense: 30, hp: 25, speed: 60, cost: { food: 90, wood: 20, metal: 50 }, time: 20, population: 1 },
+    { id: 'catapult', name: '투석기', icon: '☄️', ageId: 'iron', buildingId: 'workshop', row: 'back', attack: 16, defense: 0, hp: 9, speed: 18, cost: { wood: 120, stone: 90, metal: 45 }, time: 28, population: 1 },
   ],
   races,
   roles: [
@@ -173,6 +236,10 @@ export const CONTENT: Content = {
   ],
   classes,
   grades,
+  itemKinds,
+  itemGrades,
+  options,
+  bossTitles: BOSS_TITLES,
   scenarios: [
     {
       id: 'first',
@@ -180,21 +247,22 @@ export const CONTENT: Content = {
       playerFactionId: 'player',
       factions: [
         { id: 'player', name: '우리 세력', raceId: 'human', ageId: 'primitive' },
-        { id: 'rival', name: '경쟁 세력', raceId: 'orc', ageId: 'primitive' },
       ],
       cities: [
-        { id: 'home', name: '시작의 성', ownerId: 'player', ageId: 'primitive', x: 20, y: 82, troops: { clubman: 18, slinger: 14 } },
-        { id: 'middle', name: '가운데 성', ownerId: null, ageId: 'primitive', x: 44, y: 50, troops: { clubman: 18, slinger: 8 } },
-        { id: 'far', name: '건너편 성', ownerId: 'rival', ageId: 'primitive', x: 78, y: 16, troops: { clubman: 42, slinger: 20 } },
+        { id: 'home', name: NAMES[0]!, ownerId: 'player', ageId: 'primitive', ...START, troops: { clubman: 18, slinger: 14 } },
       ],
       sites: [
         site('home-forest', '시냇가 숲', 'forest', 62, 91, 'home', {}),
         site('home-quarry', '들판 채석장', 'quarry', 16, 59, null, { clubman: 6, slinger: 2 }, { maxWorkers: 50 }),
         site('middle-forest', '안개 숲', 'forest', 80, 66, null, { clubman: 12, slinger: 6 }),
         site('middle-quarry', '언덕 채석장', 'quarry', 15, 38, null, { clubman: 16, slinger: 8 }, { maxWorkers: 150 }),
-        site('far-forest', '검은 숲', 'forest', 42, 12, 'far', { clubman: 18, slinger: 8 }, { level: 3 }),
-        site('far-quarry', '절벽 채석장', 'quarry', 82, 38, 'far', { clubman: 24, slinger: 12 }, { workers: 40, maxWorkers: 300 }),
+        site('far-forest', '검은 숲', 'forest', 42, 12, null, { clubman: 18, slinger: 8 }),
+        site('far-quarry', '절벽 채석장', 'quarry', 82, 38, null, { clubman: 24, slinger: 12 }, { maxWorkers: 300 }),
+        ...world.sites,
       ],
+      monsters: world.monsters,
+      realms: world.realms,
+      world: { ...WORLD, cells: world.cells },
     },
   ],
 };

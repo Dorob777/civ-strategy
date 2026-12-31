@@ -1,6 +1,6 @@
 /* 영웅: 능력치, 성장, 전투력, 선술집에 오는 영웅. 상태를 바꾸지 않고 결과만 돌려준다 */
 import { nextRandom } from './battle.ts';
-import { STATS, type ClassDef, type Content, type Growth, type RoleDef, type RoleStat, type Stat } from './content.ts';
+import { STATS, type Amounts, type ClassDef, type Content, type Growth, type RoleDef, type RoleStat, type Stat } from './content.ts';
 
 /** 선술집에 와 있는 영웅. grade: 1~5. base: 레벨 1의 능력치 */
 export interface Recruit { id: string; raceId: string; sex: 'm' | 'f'; name: string; roleId: string; classId: string; grade: number; base: Record<Stat, number>; level: number; xp: number }
@@ -16,19 +16,21 @@ export const roleStat = (content: Content, h: Recruit, stat: RoleStat): number =
 export const baseCap = (content: Content, h: Recruit): number => grown(roleOf(content, h).troopCap, h.level);
 
 /** 레벨마다 등급의 점수를 직업의 비율대로 나눠 올린다. 1점씩 가장 모자란 곳에 주므로 합이 정확하고 레벨이 올라 줄어드는 능력치가 없다 */
-export function heroStats(content: Content, h: Recruit): Record<Stat, number> {
+/** gear: 입은 장비의 합(item.ts의 gearSum) */
+export function heroStats(content: Content, h: Recruit, gear: Amounts = {}): Record<Stat, number> {
   const { stats } = classOf(content, h), points = gradeOf(content, h).perLevel * (h.level - 1);
   const now = { ...h.base };
   for (let n = 1; n <= points; n++) {
     const short = (s: Stat) => stats[s] * n / 100 - (now[s] - h.base[s]);
     now[STATS.reduce((a, b) => short(b) > short(a) ? b : a)]++;
   }
+  for (const s of STATS) now[s] += gear[s] ?? 0;
   return now;
 }
 /** 영웅 혼자의 전투력. 공격은 직업이 쓰는 능력치에서, 방어는 체력을 중심으로 나온다 */
-export function heroPower(content: Content, h: Recruit): { attack: number; defense: number } {
-  const s = heroStats(content, h), use = classOf(content, h).attack;
-  const attack = STATS.reduce((n, k) => n + s[k] * (use[k] ?? 0), 0), defense = s.vit + s.dex * 0.3 + s.str * 0.2;
+export function heroPower(content: Content, h: Recruit, gear: Amounts = {}): { attack: number; defense: number } {
+  const s = heroStats(content, h, gear), use = classOf(content, h).attack;
+  const attack = STATS.reduce((n, k) => n + s[k] * (use[k] ?? 0), gear['power:attack'] ?? 0), defense = (gear['power:defense'] ?? 0) + s.vit + s.dex * 0.3 + s.str * 0.2;
   return { attack: Math.floor(attack * (100 + roleStat(content, h, 'attack')) / 100), defense: Math.floor(defense * (100 + roleStat(content, h, 'defense')) / 100) };
 }
 

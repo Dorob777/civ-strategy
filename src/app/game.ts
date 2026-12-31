@@ -22,6 +22,9 @@ export function createGame(content: Content, store: Store, now: () => number, se
 
   const changed = () => { version++; for (const f of listeners) f(); };
 
+  /** 게임 속 시각을 기기 시계에 맞춘다. 백업을 불러오거나 시계를 고쳤을 때만 달라진다 */
+  const sync = () => { if (state) state.epoch = Math.max(0, Math.floor(at / 1000) - state.tick); };
+
   function save() {
     if (!state) return;
     savedAt = at;
@@ -32,6 +35,7 @@ export function createGame(content: Content, store: Store, now: () => number, se
     state = s;
     error = notice = warning = '';
     at = now();
+    sync();
     save();
     changed();
   }
@@ -41,6 +45,7 @@ export function createGame(content: Content, store: Store, now: () => number, se
   function catchUp() {
     if (!state) return;
     at = Math.min(at, now()); // 기기 시계를 뒤로 돌렸으면 거기서부터 다시 센다
+    sync();
     const seconds = Math.floor((now() - at) / 1000);
     if (!seconds) return;
     at += seconds * 1000;
@@ -68,12 +73,16 @@ export function createGame(content: Content, store: Store, now: () => number, se
     const mine = () => Object.values(s.cities).filter(c => c.ownerId === s.playerFactionId);
     const total = (id: string) => mine().reduce((n, c) => n + (c.resources[id] ?? 0), 0);
     const before = content.resources.map(r => total(r.id));
-    const done = finished(s, s => runClosed(s, content, seconds));
+    const last = s.reports[0]?.id, done = finished(s, s => runClosed(s, content, seconds));
+    const seen = s.reports.findIndex(r => r.id === last), fought = (seen < 0 ? s.reports : s.reports.slice(0, seen)).filter(r => r.ownerId === s.playerFactionId);
+    const raided = fought.filter(r => r.defend && !r.won).length;
     const gains = content.resources.flatMap((r, i) => { const n = total(r.id) - before[i]!; return n > 0 ? [`${r.name} +${n.toLocaleString('ko')}`] : []; });
     notice = [
       warning,
       gains.length ? `자리를 비운 동안 ${gains.join(', ')}` : '',
       done,
+      fought.length ? `전투 ${fought.length}번: 승리 ${fought.filter(r => r.won).length}번, 패배 ${fought.filter(r => !r.won).length}번` : '',
+      raided ? `성이 ${raided}번 약탈당함` : '',
     ].filter(Boolean).join('. ');
   }
 

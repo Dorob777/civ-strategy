@@ -1,0 +1,136 @@
+/* 넓은 월드맵: 끌어서 둘러보고, 영웅창에서 영웅을 누르면 그곳으로 간다. 화면에 보이는 것만 그린다 */
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { CONTENT } from '../content/index.ts';
+import type { HeroState } from '../core/hero.ts';
+import { realmAge, realmLevel, realmState } from '../core/realm.ts';
+import { foeHome, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, siteKind, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
+import { face } from './Heroes.tsx';
+import { ageName, art, duration, num, Pic } from './parts.tsx';
+
+export type Point = { x: number; y: number };
+const X = 4, Y = 6, TILE = 100, FADE = 15, EDGE = 60; // 거리 1의 크기(px), 땅 그림 한 장의 거리, 이웃과 섞이는 폭, 세계 둘레의 여백(px)
+/** 땅의 모양. 한 글자가 땅 그림 한 장이다. 월드맵을 넓히면 줄과 칸을 더한다 */
+const LAND = ['iiissffff', 'iissmmfww', 'ssmmmffww', 'smmmmmcdd', 'fffmmccdd', 'fwwmmcdll', 'wwwfmclll'];
+const GROUND: Record<string, string> = { s: 'snow', i: 'ice', f: 'forest', m: 'meadow', c: 'canyon', d: 'desert', w: 'swamp', l: 'lava' };
+export const LANDS: Record<string, string> = { snow: '설원', ice: '빙하 지대', forest: '숲', meadow: '초원', canyon: '협곡', desert: '사막', swamp: '늪지대', lava: '용암 지대' };
+/** 이 자리의 땅. 시작하는 땅은 늘 초원이다 */
+const landOf = (state: GameState, p: Point): string => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? 'meadow' : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? 'm']!;
+export const landAt = (state: GameState, id: string): string => landOf(state, position(state, CONTENT, id));
+
+/** 영웅이 지금 있는 자리 */
+export function heroSpot(state: GameState, h: HeroState): Point {
+  if (h.cityId !== null) return position(state, CONTENT, h.cityId);
+  const a = Object.values(state.armies).find(a => a.heroId === h.id)!, p = Math.max(0, Math.min(1, (state.tick - a.departAt) / (a.arriveAt - a.departAt)));
+  const from = position(state, CONTENT, a.fromId), to = position(state, CONTENT, a.toId);
+  return { x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p };
+}
+export function heroDoing(state: GameState, h: HeroState): string {
+  if (h.cityId !== null) return state.cities[h.cityId]!.name;
+  const a = Object.values(state.armies).find(a => a.heroId === h.id)!, to = placeName(state, CONTENT, a.toId);
+  return a.departAt > state.tick ? `${duration(a.departAt - state.tick)} 뒤 출발` : `${to}(으)로 ${duration(a.arriveAt - state.tick)}`;
+}
+
+/** 마지막으로 보여 준 영웅의 레벨. 다른 화면에 있는 동안 오른 레벨도 월드맵에 오면 알려 준다 */
+const shown = new Map<string, number>();
+export const noteLevels = (state: GameState) => { for (const h of Object.values(state.heroes)) shown.set(h.id, h.level); };
+
+export function World({ state, busy, focus, heroId, onHero, onOpen }: { state: GameState; busy: boolean; focus: Point & { n: number }; heroId: string | null; onHero: (h: HeroState) => void; onOpen: (id: string) => void }) {
+  const box = useRef<HTMLDivElement>(null), drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [view, setView] = useState({ left: 0, top: 0, width: 0, height: 0 });
+  const [flash, setFlash] = useState<Record<string, number>>({}); // 방금 레벨이 오른 영웅 → 새 레벨
+  const me = state.playerFactionId, { realms, monsters, sites, world } = scenario(state, CONTENT), size = world!;
+  const ax = X * zoom, ay = Y * zoom, left = (x: number) => EDGE + x * ax, top = (y: number) => EDGE + y * ay;
+  const night = isNight(state, CONTENT);
+  const heroes = Object.values(state.heroes).filter(h => h.ownerId === me);
+
+  const look = () => { const b = box.current!; setView({ left: b.scrollLeft, top: b.scrollTop, width: b.clientWidth, height: b.clientHeight }); };
+  const go = (p: Point, behavior: ScrollBehavior) => { const b = box.current!; b.scrollTo({ left: left(p.x) - b.clientWidth / 2, top: top(p.y) - b.clientHeight / 2, behavior }); look(); };
+  const middle = useRef<Point>(focus); // 크게, 작게 볼 때 가운데를 지킨다
+  useLayoutEffect(() => go(middle.current, 'instant'), [zoom]);
+  const first = useRef(true);
+  useEffect(() => { if (first.current) first.current = false; else go(focus, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'); }, [focus]);
+
+  useEffect(() => {
+    if (busy) return; // 전투 장면이 가리고 있다. 닫힌 뒤에 번쩍인다
+    const up = heroes.filter(h => h.level > (shown.get(h.id) ?? h.level));
+    noteLevels(state);
+    if (!up.length) return;
+    setFlash(f => ({ ...f, ...Object.fromEntries(up.map(h => [h.id, h.level])) }));
+    setTimeout(() => setFlash(f => Object.fromEntries(Object.entries(f).filter(([id, n]) => !up.some(h => h.id === id && h.level === n)))), 5000);
+  });
+
+  const seen = (p: Point, more = 90) => left(p.x) > view.left - more && left(p.x) < view.left + view.width + more && top(p.y) > view.top - more && top(p.y) < view.top + view.height + more;
+  const at = (id: string) => position(state, CONTENT, id);
+  const spot = (p: Point) => ({ left: left(p.x), top: top(p.y), zIndex: Math.round(p.y) + 1 });
+  const button = (id: string, className: string, src: string, name: string, about: string, width = 62) => {
+    const p = at(id);
+    return seen(p) && <button key={id} className={className} style={{ ...spot(p), '--w': `${width}px` } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}><Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
+  };
+  const tile = (key: string, src: string, x: number, y: number, soft: boolean) => {
+    const o = soft ? FADE : 0;
+    return <div key={key} className={soft ? 'land soft' : 'land'} style={{ left: left(x - o), top: top(y - o), width: (TILE + 2 * o) * ax + 1, height: (TILE + 2 * o) * ay + 1, backgroundImage: `url(${src})` }} />;
+  };
+  const tiles = LAND.flatMap((row, r) => [...row].map((c, i) => ({ key: `${r},${i}`, src: `t-${GROUND[c]!}.jpg`, x: i * TILE, y: r * TILE })))
+    .filter(t => left(t.x + TILE + FADE) > view.left - 40 && left(t.x - FADE) < view.left + view.width + 40 && top(t.y + TILE + FADE) > view.top - 40 && top(t.y - FADE) < view.top + view.height + 40);
+
+  return (
+    <div className="worldbox">
+      <div className={`world${zoom < 1 ? ' small' : ''}`} ref={box}
+        onScroll={() => { look(); const b = box.current!; middle.current = { x: (b.scrollLeft + b.clientWidth / 2 - EDGE) / ax, y: (b.scrollTop + b.clientHeight / 2 - EDGE) / ay }; }}
+        onPointerDown={e => { drag.current = null; if (e.pointerType === 'mouse') { const b = box.current!; drag.current = { x: e.clientX, y: e.clientY, left: b.scrollLeft, top: b.scrollTop, moved: false }; } }}
+        onPointerMove={e => { const d = drag.current; if (!d || !e.buttons) return; if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true; if (d.moved) box.current!.scrollTo({ left: d.left + d.x - e.clientX, top: d.top + d.y - e.clientY, behavior: 'instant' }); }}>
+        <div className="ground2" style={{ width: size.width * ax + EDGE * 2, height: size.height * ay + EDGE * 2 }}>
+          {tiles.map(t => tile(t.key, t.src, t.x, t.y, false))}
+          {tiles.map(t => tile(`${t.key}s`, t.src, t.x, t.y, true))}
+          {tile('home', 'map.jpg', state.origin.x, state.origin.y, true)}
+          {night && <div className="dark" />}
+          {realms.filter(r => !state.cities[r.id]).map(r => {
+            const { ally } = realmState(state, r.id);
+            return button(r.id, `city ${ally ? 'ally' : ''}`, art('town', r.raceId), placeName(state, CONTENT, r.id), `${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(' 시대', '')} Lv.${realmLevel(state, r)}${ally ? (state.league ? ' 연합' : ' 동맹') : ''}`, 72);
+          })}
+          {Object.values(state.cities).map(c => button(c.id, `city ${c.ownerId === me ? 'mine' : 'enemy'}`, art('town', c.ownerId ? state.factions[c.ownerId]!.raceId : 'human'), c.name, `${c.ownerId === me ? '내 성' : '적'} · ${num(headcount(c.troops))}명`, 88))}
+          {sites.map(d => {
+            if (!seen(at(d.id))) return null;
+            const x = state.sites[d.id]!, kind = siteKind(state, CONTENT, d.id), mine = ownerOf(state, d.id) === me;
+            return button(d.id, mine ? 'mine' : '', art(kind.id === 'forest' && x.level ? 'lumber' : kind.id, ''), d.name, !mine ? `중립 · ${num(headcount(x.troops))}명` : kind.buildingId ? (x.level ? `제재소 Lv.${x.level}` : '제재소 터') : `인부 ${num(x.workers)}명`);
+          })}
+          {monsters.map(m => {
+            const left = respawnIn(state, m.id);
+            return button(m.id, `beast${m.boss ? ' boss' : ''}${left ? ' slain' : ''}`, `${m.art}.webp`, m.name, left ? `${duration(left)} 뒤` : m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : 50);
+          })}
+          {Object.values(state.foes).filter(f => f.goneAt === null).map(f => {
+            const def = foeHome(state, CONTENT, f), raid = state.cities[f.toId]?.ownerId === me;
+            return button(f.id, `foe${realmState(state, f.realmId).ally ? ' ally' : ''}`, `h-${def.raceId}-${f.sex}.webp`, f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46);
+          })}
+          {heroes.map(h => {
+            const p = heroSpot(state, h), up = flash[h.id];
+            if (!seen(p) || (h.cityId !== null && !up && h.id !== heroId)) return null;
+            return <div key={h.id} className={`marker${h.id === heroId ? ' chosen' : ''}${h.cityId !== null ? ' home' : ''}`} style={{ left: left(p.x), top: top(p.y) }}>{up && <i className="burst" />}{h.cityId === null && <img src={face(h)} alt="" />}{up && <b>LEVEL UP</b>}</div>;
+          })}
+        </div>
+      </div>
+      <ul className="party" aria-label="영웅창">
+        {heroes.map(h => (
+          <li key={h.id} className={flash[h.id] ? 'up' : ''}>
+            <button className={`g${h.grade}`} aria-pressed={h.id === heroId} aria-label={`${h.name} 레벨 ${h.level}, ${heroDoing(state, h)}`} onClick={() => onHero(h)}>
+              {flash[h.id] && <i className="burst" />}<img src={face(h)} alt="" /><b>{h.level}</b>
+              <progress max={xpNeeded(CONTENT, h.level)} value={h.level >= CONTENT.rules.heroMaxLevel ? xpNeeded(CONTENT, h.level) : h.xp} aria-hidden="true" />
+              <small>{h.cityId !== null ? h.name : '행군'}</small>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className={`zone${night ? ' night' : ''}`}>
+        <b>{night ? '🌙 밤' : '☀️ 낮'}</b> <small>{Math.ceil(untilTurn(state, CONTENT) / 60)}분 뒤 {night ? '낮' : '밤'}</small>
+        <small>{LANDS[landOf(state, { x: (view.left + view.width / 2 - EDGE) / ax, y: (view.top + view.height / 2 - EDGE) / ay })]}</small>
+        {resting(state, CONTENT) && <small>다른 성들이 쉬는 시간</small>}
+      </div>
+      <div className="zoom">
+        <button aria-label="작게 보기" disabled={zoom <= 0.5} onClick={() => setZoom(z => z - 0.25)}>−</button>
+        <button aria-label="크게 보기" disabled={zoom >= 1.25} onClick={() => setZoom(z => z + 0.25)}>+</button>
+      </div>
+      {Object.entries(flash).length > 0 && <p className="levelup" role="status">{Object.entries(flash).map(([id, n]) => `${state.heroes[id]?.name ?? ''} 레벨 업! Lv.${n}`).join(' · ')}</p>}
+    </div>
+  );
+}

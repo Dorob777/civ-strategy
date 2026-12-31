@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGame } from '../src/app/game.ts';
 import type { Store } from '../src/app/storage.ts';
-import { CONTENT } from '../src/content/index.ts';
 import type { Content } from '../src/core/content.ts';
 import { decode, encode } from '../src/core/save.ts';
-import { put, raise } from './help.ts';
+import { CONTENT, put, raise } from './help.ts';
 import { cityStats, cityTasks, execute, levelOf, newGame, runClosed, tick, type GameState } from '../src/core/sim.ts';
 
 // 실제 밸런스가 바뀌어도 깨지지 않게 시험용 자료를 쓴다
@@ -14,7 +13,7 @@ const level = (n: number, effects: [string, number][], requires: any[] = []) =>
 const C: Content = {
   ...CONTENT,
   siteKinds: [], roles: CONTENT.roles.map(r => ({ ...r, effects: {} })), races: CONTENT.races.map(r => ({ ...r, effects: [] })), scenarios: CONTENT.scenarios.map(x => ({ ...x, sites: [] })),
-  rules: { ...CONTENT.rules, buildQueue: 3, refundStarted: 0.5, closedSeconds: 8 * 3600, startPopulation: 10 },
+  rules: { ...CONTENT.rules, buildQueue: 3, slotPrices: { build: [{ wood: 100 }, { wood: 200 }], research: [] }, refundStarted: 0.5, startPopulation: 10 },
   resources: [
     { id: 'food', name: '식량', icon: '', ageId: 'primitive', start: 0 },
     { id: 'wood', name: '목재', icon: '', ageId: 'primitive', start: 1000 },
@@ -59,19 +58,25 @@ test('건설은 비용을 한 번 내고, 끝날 때 한 번만 올라간다', (
   assert.deepEqual(s.tasks, {});
 });
 
-test('대기열은 넣은 순서대로 이어지고, 같은 건물과 네 번째는 받지 않는다', () => {
+test('세 가지를 함께 짓고, 같은 건물과 네 번째는 받지 않는다. 금화로 다섯 칸까지 늘린다', () => {
   const s = fresh(), c = s.cities.home!;
   c.resources.wood = 5000;
   assert(build(s, 'town').ok && build(s, 'house').ok && build(s, 'farm').ok);
   const before = structuredClone(s);
   assert(!build(s, 'farm').ok && !build(s, 'mine').ok);
   assert.deepEqual(s, before);
-  run(s, 200); // 중앙성 완료. 그다음부터 건설 속도 +25%
-  assert.equal(levelOf(c, 'town'), 2);
-  run(s, 160);
-  assert.equal(levelOf(c, 'house'), 2);
-  run(s, 160);
-  assert.equal(levelOf(c, 'farm'), 2);
+  run(s, 200);
+  assert.deepEqual([levelOf(c, 'town'), levelOf(c, 'house'), levelOf(c, 'farm')], [2, 2, 2]);
+  assert.deepEqual(s.tasks, {});
+  c.resources.wood = 50;
+  const slot = () => execute(s, C, 'player', { type: 'slot', cityId: 'home', kind: 'build' });
+  assert(!slot().ok, '값이 부족하다');
+  c.resources.wood = 500;
+  assert(slot().ok && slot().ok && !slot().ok);
+  assert.deepEqual([c.slots.build, c.resources.wood], [5, 200]);
+  assert(decode(encode({ seq: 1, savedAt: 1, state: s }), C).ok);
+  c.slots.build = 6;
+  assert(!decode(encode({ seq: 1, savedAt: 1, state: s }), C).ok);
 });
 
 test('조건, 자원, 소유권이 맞지 않으면 상태가 그대로다', () => {
@@ -91,18 +96,15 @@ test('조건, 자원, 소유권이 맞지 않으면 상태가 그대로다', () 
   assert.equal(wood(s), 0);
 });
 
-test('취소하면 대기 중은 전액, 진행 중은 절반을 돌려받고 다음 건설이 시작된다', () => {
+test('취소하면 절반을 돌려받고, 다른 건설은 그대로 진행된다', () => {
   const s = fresh();
   build(s, 'farm'); build(s, 'house');
   assert.equal(wood(s), 600);
   const [first, second] = cityTasks(s, 'home', 'build');
   assert(cancel(s, second!.id).ok);
-  assert.equal(wood(s), 800);
-  build(s, 'house');
-  assert(cancel(s, first!.id).ok);
   assert.equal(wood(s), 700);
-  assert.equal(cityTasks(s, 'home', 'build')[0]!.startedAt, s.tick);
-  assert(!cancel(s, first!.id).ok);
+  assert.equal(cityTasks(s, 'home', 'build')[0], first);
+  assert(!cancel(s, second!.id).ok);
   assert.equal(wood(s), 700);
 });
 
@@ -117,7 +119,7 @@ test('여러 도시가 서로 영향 없이 함께 돌아간다', () => {
   assert.equal(wood(s), 800);
 });
 
-test('꺼 둔 동안: 8시간까지는 켜 둔 것과 같고, 그 뒤에는 건설만 진행한다', () => {
+test('꺼 둔 동안에도 시간은 켜 둔 것과 똑같이 흐른다', () => {
   const a = fresh(), b = fresh();
   for (const s of [a, b]) { build(s, 'farm'); build(s, 'house'); build(s, 'town'); }
   run(a, 5000);
@@ -125,12 +127,13 @@ test('꺼 둔 동안: 8시간까지는 켜 둔 것과 같고, 그 뒤에는 건�
   assert.deepEqual(b, a);
 
   const c = fresh(), d = structuredClone(C);
+  d.buildings[0]!.levels[0]!.effects = [{ stat: 'store', value: 50000 }];
   d.buildings[2]!.levels[1]!.time = 40 * 3600;
   raise(c, d, 'home', 'farm');
   raise(c, d, 'home', 'house');
   runClosed(c, d, 72 * 3600);
   assert.equal(c.tick, 72 * 3600);
-  assert.equal(c.cities.home!.resources.food, 70 * 8);
+  assert.equal(c.cities.home!.resources.food, 70 * 40 + 140 * 32);
   assert.deepEqual([levelOf(c.cities.home!, 'farm'), levelOf(c.cities.home!, 'house')], [2, 2]);
 });
 
@@ -180,14 +183,14 @@ test('백업을 내보냈다가 불러오면 같고, 잘못된 파일은 지금 
   now = 90 * 86400_000;
   assert(g.importSave(backup).ok);
   g.frame();
-  assert.deepEqual(g.state, saved);
+  assert.deepEqual(g.state, { ...saved, epoch: now / 1000 }); // 낮과 밤은 지금 시각에 맞춘다
 });
 
 test('건물과 작업이 규칙에 어긋난 저장을 거절한다', () => {
   for (const breakIt of [
     (s: any) => { s.cities.home.resources.wood = -1; }, (s: any) => { s.cities.home.resources.gem = 5; }, (s: any) => { s.cities.home.population = 1.5; },
     (s: any) => { s.cities.home.buildings.farm.level = 99; }, (s: any) => { s.cities.home.buildings.nope = 1; }, (s: any) => { delete s.cities.home.accrued; },
-    (s: any) => { s.tasks.t1.level = 3; }, (s: any) => { s.tasks.t1.cityId = 'nope'; }, (s: any) => { s.tasks.t1.finishAt = null; }, (s: any) => { s.tasks.t2.startedAt = 0; },
+    (s: any) => { s.tasks.t1.level = 3; }, (s: any) => { s.tasks.t1.cityId = 'nope'; }, (s: any) => { s.tasks.t1.finishAt = null; }, (s: any) => { s.tasks.t2.startedAt = null; },
     (s: any) => { s.tasks.t2.buildingId = 'farm'; }, (s: any) => { s.tasks.t1.paid.wood = 'x'; }, (s: any) => { s.nextId = 1; }, (s: any) => { s.tasks = null; }, (s: any) => { s.tasks.t1 = null; },
   ]) {
     const s = fresh();

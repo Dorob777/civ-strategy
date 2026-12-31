@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CONTENT } from '../src/content/index.ts';
 import { nextRandom } from '../src/core/battle.ts';
 import { checkContent, type Content } from '../src/core/content.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { put, raise, toV3 } from './help.ts';
+import { CONTENT, put, raise, toV3 } from './help.ts';
 import { cityStats, cityTasks, execute, headcount, newGame, runClosed, tick, troopCap, winChance, type Command, type GameState } from '../src/core/sim.ts';
 
 // 실제 균형이 바뀌어도 깨지지 않게 수치를 정해 둔다
@@ -146,17 +145,14 @@ test('점령당한 성의 작업은 취소되고 비용은 자원과 같은 비�
   assert(c.population >= 80 && c.population <= 82);
 });
 
-test('꺼 둔 동안 행군과 전투는 멈추고 훈련은 끝난다', () => {
+test('꺼 둔 동안에도 행군, 전투, 훈련이 끝난다', () => {
   const s = fresh();
   march(s, A, 'middle', { clubman: 30 });
   go(s, { type: 'train', cityId: 'home', unitId: 'clubman', count: 10 });
   run(s, 20);
   runClosed(s, C, 24 * 3600);
-  assert.equal(s.reports.length, 0);
+  assert.equal(s.reports.length, 1);
   assert.equal(s.cities.home!.troops.clubman, 20);
-  run(s, 29);
-  assert.equal(s.cities.middle!.ownerId, null);
-  run(s, 1);
   assert.equal(s.cities.middle!.ownerId, 'player');
 });
 

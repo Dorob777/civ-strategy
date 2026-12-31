@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
-import type { Effect, Requirement, Step } from '../core/content.ts';
-import { cityStats, meets, taskName, taskTime, type CityState, type GameState, type Task } from '../core/sim.ts';
+import type { Amounts, Effect, Requirement, Step } from '../core/content.ts';
+import { cityStats, meets, slotPrice, stock, taskName, taskTime, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
 
 export const num = (n: number) => n.toLocaleString('ko');
 export function duration(s: number) {
@@ -39,17 +39,20 @@ export const ageName = (id: string) => `${CONTENT.ages.find(a => a.id === id)!.n
 export const building = (id: string) => CONTENT.buildings.find(b => b.id === id)!;
 
 const STATS: Record<string, [name: string, unit: string]> = {
-  store: ['자원별 보관 한도', ''], popCap: ['인구 한도', ''], popGrow: ['인구 증가', '/시간'], heroLuck: ['높은 등급이 올 운', ''],
+  store: ['자원별 보관 한도', ''], popCap: ['인구 한도', ''], popGrow: ['인구 증가', '/시간'], heroLuck: ['높은 등급이 올 운', ''], shopLuck: ['높은 등급이 나올 운', ''], enhanceMax: ['강화할 수 있는 단계', ''],
   buildSpeed: ['건설 속도', '%'], researchSpeed: ['연구 속도', '%'], trainSpeed: ['훈련 속도', '%'], attack: ['부대 공격', '%'], defense: ['부대 방어', '%'],
-  'front:attack': ['보병 공격', '%'], 'front:defense': ['보병 방어', '%'], 'back:attack': ['원거리 공격', '%'], 'back:defense': ['원거리 방어', '%'],
+  'front:attack': ['앞줄 공격', '%'], 'front:defense': ['앞줄 방어', '%'], 'back:attack': ['뒷줄 공격', '%'], 'back:defense': ['뒷줄 방어', '%'],
   marchSpeed: ['행군 속도', '%'], cityDefense: ['성을 지킬 때 방어', '%'], troopCap: ['영웅의 병력 한도', '%'], revive: ['전투 뒤 돌아오는 전사자', '%'],
 };
-for (const r of CONTENT.resources) { STATS[`produce:${r.id}`] = [`${r.name} 생산`, '/시간']; STATS[`boost:${r.id}`] = [`${r.name} 생산`, '%']; }
+for (const r of CONTENT.resources) { STATS[`produce:${r.id}`] = [`${r.name} 생산`, '/시간']; STATS[`boost:${r.id}`] = [`${r.name} 생산`, '%']; STATS[`find:${r.id}`] = [`${r.name} 발견(평균)`, '/시간']; }
+for (const b of CONTENT.buildings) STATS[`drill:${b.id}`] = ['이곳의 훈련 속도', '%'];
+export const troopText = (t: Amounts) => CONTENT.units.filter(u => t[u.id]).map(u => `${u.name} ${num(t[u.id]!)}`).join(', ') || '없음';
+export const amountText = (t: Amounts) => CONTENT.resources.filter(r => t[r.id]).map(r => `${r.name} ${num(t[r.id]!)}`).join(', ') || '없음';
 export const statName = (stat: string) => STATS[stat]?.[0] ?? stat;
 export const statValue = (stat: string, n: number) => `${num(n)}${STATS[stat]?.[1] ?? ''}`;
 export const effectText = (effects: Effect[]) => effects.map(e => `${statName(e.stat)} ${e.value > 0 ? '+' : ''}${statValue(e.stat, e.value)}`).join(' · ');
 /** 건물의 그림. 중앙성은 종족마다 모양이 다르다. 파일은 public에 있다 */
-export const art = (id: string, raceId: string) => id === 'town' ? `c-${raceId}.png` : `b-${id}.png`;
+export const art = (id: string, raceId: string) => id === 'town' ? `c-${raceId}.webp` : `b-${id}.webp`;
 export const Pic = ({ src }: { src: string }) => <img className="pic" src={src} alt="" />;
 
 function requirement(r: Requirement): string {
@@ -63,16 +66,17 @@ function requirement(r: Requirement): string {
 
 /** 비용, 조건, 걸리는 시간. 채우지 못한 것과 자원이 모이는 때를 함께 보여 준다 */
 export function Needs({ state, city, step, kind }: { state: GameState; city: CityState; step: Step; kind: Task['kind'] }) {
-  const stats = cityStats(state, CONTENT, city);
+  // 자원은 나라의 모든 성이 함께 쓰므로 한도와 생산도 모두 더해서 본다
+  const held = stock(state, city), all = Object.values(state.cities).filter(c => c.ownerId === city.ownerId).map(c => cityStats(state, CONTENT, c)), sum = (stat: string) => all.reduce((n, s) => n + (s[stat] ?? 0), 0);
   const wait = (id: string, cost: number) => {
-    const rate = stats[`produce:${id}`] ?? 0;
-    if (cost > (stats.store ?? 0)) return '보관 한도 부족';
-    return rate ? `약 ${duration(Math.ceil((cost - (city.resources[id] ?? 0)) / rate * 60) * 60)} 뒤` : '생산 건물 없음';
+    const rate = sum(`produce:${id}`);
+    if (cost > sum('store') && !CONTENT.resources.find(r => r.id === id)!.unlimited) return '보관 한도 부족';
+    return rate ? `약 ${duration(Math.ceil((cost - (held[id] ?? 0)) / rate * 60) * 60)} 뒤` : '생산 건물 없음';
   };
   return (
     <ul className="needs">
       {CONTENT.resources.filter(r => step.cost[r.id]).map(r => {
-        const cost = step.cost[r.id]!, have = city.resources[r.id] ?? 0, ok = have >= cost;
+        const cost = step.cost[r.id]!, have = held[r.id] ?? 0, ok = have >= cost;
         return <li key={r.id} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {r.name} {num(cost)}{!ok && <small> (보유 {num(have)}, {wait(r.id, cost)})</small>}</li>;
       })}
       {step.requires.map(r => {
@@ -104,3 +108,16 @@ export function Tasks({ state, tasks, game, where }: { state: GameState; tasks: 
     </ul>
   );
 }
+
+/** 동시에 할 수 있는 건설이나 연구의 수와, 칸을 늘리는 단추 */
+export function Slots({ state, city, game, kind, used }: { state: GameState; city: CityState; game: Game; kind: Slot; used: number }) {
+  const price = slotPrice(CONTENT, city, kind), gold = stock(state, city).gold ?? 0, name = kind === 'build' ? '건설' : '연구';
+  return (
+    <div className="slots-line">
+      <h2>{name} {used}/{city.slots[kind]}</h2>
+      {price && <Confirm key={city.slots[kind]} label={`${name} 칸 늘리기`} text={`${city.name}에서 ${kind === 'build' ? '건설을' : '연구를'} 동시에 ${city.slots[kind] + 1}개 할 수 있게 됩니다. 금화 ${num(price.gold!)} (보유 ${num(gold)}${gold < price.gold! ? ', 부족' : ''})`} yes="늘리기" no="그만두기" onYes={() => { game.command({ type: 'slot', cityId: city.id, kind }); }} />}
+    </div>
+  );
+}
+/** 이 종족이 힘을 더 내는 때 */
+export const sunText = (raceId: string) => CONTENT.races.find(r => r.id === raceId)!.sun === 'day' ? `☀️ 낮에 공격·방어 +${CONTENT.rules.sunBonus}%` : `🌙 밤에 공격·방어 +${CONTENT.rules.sunBonus}%`;

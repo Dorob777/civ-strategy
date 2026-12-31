@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { BuildingDef } from '../core/content.ts';
-import { buildBlock, cityTasks, fits, landPrice, onSite, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
+import { buildBlock, cityTasks, fits, landPrice, onSite, stock, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
 import { Tavern } from './Heroes.tsx';
-import { art, building, duration, effectText, Needs, num, Pic, Sheet, statName, statValue, Tasks } from './parts.tsx';
+import { Shop, Smithy } from './Items.tsx';
+import { Train } from './Train.tsx';
+import { art, building, duration, effectText, Needs, num, Pic, Sheet, Slots, statName, statValue, Tasks } from './parts.tsx';
 
 const W = 96, H = 48, SKY = 138; // 마름모 타일 하나의 크기와, 맨 뒤 건물이 솟을 위쪽 여백
 type Open = { pick: string } | { at: string } | 'list' | 'land' | null;
@@ -82,7 +84,7 @@ export function Village({ state, city, game }: { state: GameState; city: CitySta
               if (locked) return (
                 <g key={`${x},${y}`}>
                   <polygon className="tile locked" points={floor(x, y)} {...press('영지 넓히기', () => ghost ? place(x, y) : setOpen('land'))} />
-                  {(x + y * 2) % 3 === 0 && <image className="art" href="b-forest.png" x={left(x, y) - 26} y={top(x, y) - 14} width={52} opacity={0.55} />}
+                  {(x + y * 2) % 3 === 0 && <image className="art" href="b-forest.webp" x={left(x, y) - 26} y={top(x, y) - 14} width={52} opacity={0.55} />}
                 </g>
               );
               return <polygon key={`${x},${y}`} className={`tile${(x + y) % 2 ? ' odd' : ''}`} points={floor(x, y)} {...(ghost ? press(`여기에 놓기 ${x + 1}열 ${y + 1}행`, () => place(x, y)) : {})} />;
@@ -93,7 +95,7 @@ export function Village({ state, city, game }: { state: GameState; city: CitySta
                 <g key={b.id} className={ghost ? 'still' : ''}>
                   <ellipse className="shadow" cx={left(b.x, b.y) + 4 * s} cy={top(b.x, b.y) + H * s / 2 + 3} rx={W * s * 0.42} ry={H * s * 0.42} />
                   {picture(b.level ? b.defId : 'build', s, b.x, b.y)}
-                  {!ghost && <polygon className="hit" points={floor(b.x, b.y, s, 20 * s)} {...press(`${b.def.name} 레벨 ${b.level}`, () => setOpen({ at: b.id }))} />}
+                  {!ghost && <polygon className="hit" points={floor(b.x, b.y, s, 20 * s)} {...press(`${b.def.name} 레벨 ${b.level}`, () => { if (b.defId === 'shop' && b.level) game.command({ type: 'browse', cityId: city.id }); setOpen({ at: b.id }); })} />}
                 </g>
               );
             })}
@@ -129,16 +131,19 @@ export function Village({ state, city, game }: { state: GameState; city: CitySta
         : <><div className="row2"><button className="primary" onClick={() => setOpen('list')}>건물 짓기</button>{price && <button onClick={() => setOpen('land')}>영지 넓히기</button>}</div>
           <p><small>건물을 누르면 올리거나 옮길 수 있습니다. ▲는 지금 올릴 수 있는 건물입니다.</small></p></>}
       <section className="queue">
-        <h2>건설 {tasks.length}/{CONTENT.rules.buildQueue}</h2>
+        <Slots state={state} city={city} game={game} kind="build" used={tasks.length} />
         <Tasks state={state} tasks={tasks} game={game} />
       </section>
 
-      {open === 'land' && <Sheet title="영지 넓히기" onClose={() => setOpen(null)}><Land city={city} game={game} onDone={() => setOpen(null)} /></Sheet>}
+      {open === 'land' && <Sheet title="영지 넓히기" onClose={() => setOpen(null)}><Land state={state} city={city} game={game} onDone={() => setOpen(null)} /></Sheet>}
       {open && typeof open === 'object' && 'at' in open && city.buildings[open.at] && (() => {
         const b = city.buildings[open.at]!, def = building(b.defId);
         return (
           <Sheet title={def.name} onClose={() => setOpen(null)}>
             {def.id === 'tavern' && b.level > 0 && <><Tavern state={state} city={city} game={game} /><h3>선술집 키우기</h3></>}
+            {b.level > 0 && CONTENT.units.some(u => u.buildingId === def.id) && <><Train state={state} city={city} game={game} buildingId={def.id} /><h3>{def.name} 키우기</h3></>}
+            {def.id === 'shop' && b.level > 0 && <><Shop state={state} city={city} game={game} /><h3>상점 키우기</h3></>}
+            {def.id === 'smithy' && b.level > 0 && <><Smithy state={state} city={city} game={game} /><h3>대장간 키우기</h3></>}
             <Building def={def} level={b.level} block={upgradeBlock(state, CONTENT, city, open.at)} state={state} city={city} game={game} cmd={{ type: 'upgrade', cityId: city.id, at: open.at }} onDone={() => setOpen(null)} />
             <button onClick={() => { setGhost({ defId: b.defId, at: open.at, x: b.x, y: b.y }); setOpen(null); }}>다른 자리로 옮기기</button>
           </Sheet>
@@ -155,7 +160,7 @@ export function Village({ state, city, game }: { state: GameState; city: CitySta
           <ul className="choices">
             {CONTENT.buildings.filter(d => !onSite(CONTENT, d.id) && (d.many || !Object.values(city.buildings).some(b => b.defId === d.id))).map(d => {
               const block = buildBlock(state, CONTENT, city, d.id);
-              return <li key={d.id}><button onClick={() => setOpen({ pick: d.id })}><Pic src={art(d.id, race)} /><span><b>{d.name}</b><small>{effectText(d.levels[0]!.effects)}</small><small className={block ? 'short' : 'ready'}>{block ?? '지을 수 있음'}</small></span></button></li>;
+              return <li key={d.id}><button onClick={() => setOpen({ pick: d.id })}><Pic src={art(d.id, race)} /><span><b>{d.name}</b><small>{effectText(d.levels[0]!.effects) || `${CONTENT.units.filter(u => u.buildingId === d.id).map(u => u.name).join(', ')} 훈련`}</small><small className={block ? 'short' : 'ready'}>{block ?? '지을 수 있음'}</small></span></button></li>;
             })}
           </ul>
           <p><small>제재소는 월드맵의 숲에 짓고, 석재는 월드맵의 채석장에서 캡니다.</small></p>
@@ -165,14 +170,14 @@ export function Village({ state, city, game }: { state: GameState; city: CitySta
   );
 }
 
-function Land({ city, game, onDone }: { city: CityState; game: Game; onDone: () => void }) {
+function Land({ state, city, game, onDone }: { state: GameState; city: CityState; game: Game; onDone: () => void }) {
   const price = landPrice(CONTENT, city);
   if (!price) return <p>영지를 끝까지 넓혔습니다.</p>;
-  const short = CONTENT.resources.filter(r => (city.resources[r.id] ?? 0) < (price[r.id] ?? 0));
+  const held = stock(state, city), short = CONTENT.resources.filter(r => (held[r.id] ?? 0) < (price[r.id] ?? 0));
   return (
     <>
       <p>영지가 {city.land}x{city.land}에서 {city.land + 1}x{city.land + 1}이 되어 타일이 {city.land * 2 + 1}개 늘어납니다.</p>
-      <ul className="needs">{CONTENT.resources.filter(r => price[r.id]).map(r => <li key={r.id} className={short.includes(r) ? 'short' : ''}>{short.includes(r) ? '✗' : '✓'} {r.name} {num(price[r.id]!)} <small>(보유 {num(city.resources[r.id] ?? 0)})</small></li>)}</ul>
+      <ul className="needs">{CONTENT.resources.filter(r => price[r.id]).map(r => <li key={r.id} className={short.includes(r) ? 'short' : ''}>{short.includes(r) ? '✗' : '✓'} {r.name} {num(price[r.id]!)} <small>(보유 {num(held[r.id] ?? 0)})</small></li>)}</ul>
       <button className="primary" disabled={short.length > 0} onClick={() => { if (game.command({ type: 'expand', cityId: city.id }).ok) onDone(); }}>넓히기</button>
     </>
   );

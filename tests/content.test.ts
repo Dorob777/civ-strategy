@@ -3,7 +3,7 @@ import test from 'node:test';
 import { checkContent, type BuildingDef, type BuildingLevel, type Content } from '../src/core/content.ts';
 
 function fixture() {
-  const rules = { buildQueue: 1, researchQueue: 1, refundStarted: 0.5, closedSeconds: 0, startPopulation: 1, land: 2, landPrices: [], trainQueue: 1, cityDefense: 0, retreat: 0, captureKeep: 0, heroXp: 1, heroMaxLevel: 1, heroRatio: 0, heroesPerCity: 2, tavernOffers: 1, tavernSeconds: 1 };
+  const rules = { buildQueue: 1, researchQueue: 1, refundStarted: 0.5, startPopulation: 1, land: 2, landPrices: [], trainQueue: 1, foeChance: 0, realmWars: 0, realmWarChance: 0, realmPactChance: 0, realmPactMax: 0, realmRise: 0, daySeconds: 1800, sunBonus: 0, restFrom: 23, restTo: 7, foeMax: 0, foeSeconds: 1, foeRaid: 0, foeTown: 0, foeShare: 0, raidLoss: 0, slotPrices: { build: [], research: [] }, cityDefense: 0, retreat: 0, captureKeep: 0, heroXp: 1, heroMaxLevel: 1, heroRatio: 0, heroesPerCity: 2, foreignSpeed: 0, giftFavor: 1, giftSeconds: 0, proposeFavor: 1, offerFavor: 1, refuseFavor: 0, offerChance: 0, breakFavor: 0, breakChance: 0, fadeSeconds: 1, allyMax: 0, leagueMin: 1, leagueShare: 0, leagueAidMax: 0, leagueAid: 0, realmHeal: 0, rallyMax: 1, bagMax: 1, shopOffers: 1, sellRate: 0, enhanceBonus: 0, enhanceSure: 0, enhanceOdds: [], tavernOffers: 1, tavernSeconds: 1 };
   const wood = { id: 'wood', name: '', icon: '', ageId: 'stone', start: 3 };
   const base = { name: '', icon: '', about: '', startLevel: 0, size: 1, many: false };
   const first: BuildingLevel = {
@@ -23,7 +23,7 @@ function fixture() {
   }] };
   const content: Content = {
     version: '1', rules, ages: [{ id: 'stone', order: 1, name: '' }],
-    resources: [wood], buildings: [hall, mill], siteKinds: [], races: [], techs: [], units: [], roles: [], classes: [], grades: [], scenarios: [],
+    resources: [wood], buildings: [hall, mill], siteKinds: [], races: [], techs: [], units: [], roles: [], classes: [], itemKinds: [], itemGrades: [], options: [], bossTitles: [], grades: [], scenarios: [],
   };
   return { content, rules, wood, hall, mill, first, second };
 }
@@ -61,7 +61,7 @@ for (const level of [0, 0.5, 2]) {
   cases.push(['required level ' + level, 'mill', f =>
     f.first.requires.push({ type: 'building', id: 'mill', level })]);
 }
-for (const key of ['buildQueue', 'refundStarted', 'closedSeconds', 'startPopulation'] as const) {
+for (const key of ['buildQueue', 'refundStarted', 'startPopulation'] as const) {
   for (const n of key === 'refundStarted' ? [-0.1, 1.1, NaN] : [key === 'buildQueue' ? 0 : -1, 1.5]) {
     cases.push([key + ' ' + n, key, f => f.rules[key] = n]);
   }

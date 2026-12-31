@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGame } from '../src/app/game.ts';
-import { CONTENT } from '../src/content/index.ts';
 import { nextRandom } from '../src/core/battle.ts';
 import { checkContent, type Content } from '../src/core/content.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { put, raise, toV3 } from './help.ts';
+import { CONTENT, put, raise, toV3 } from './help.ts';
 import { advanceBlock, cityAge, cityStats, execute, newGame, nextAge, researchBlock, runClosed, tick, winChance, type Command, type GameState } from '../src/core/sim.ts';
 
 // 실제 균형이 바뀌어도 깨지지 않게 연구와 시대의 수치를 정해 둔다

@@ -15,6 +15,7 @@
 | `npm.cmd run preview` | `dist`를 PC에서 확인 |
 | `node tools/pace.ts` | 가상 플레이어로 성장 속도 재기 |
 | `node tools/war.ts` | 전투 균형 재기 |
+| `node tools/hunt.ts` | 사냥과 보스의 균형 재기 |
 
 아이폰에서 홈 화면 앱으로 오프라인 실행하려면 `dist`를 https 주소(예: GitHub Pages)에 올려야 한다.
 

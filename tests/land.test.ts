@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGame } from '../src/app/game.ts';
-import { CONTENT } from '../src/content/index.ts';
 import { nextRandom, resolveBattle } from '../src/core/battle.ts';
 import { checkContent, type Content } from '../src/core/content.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
 import { buildBlock, cityStats, cityTasks, execute, headcount, landPrice, marchTime, newGame, tick, troopCap, upgradeBlock, winChance, type Command, type GameState } from '../src/core/sim.ts';
-import { put, toV3 } from './help.ts';
+import { CONTENT, put, toV3 } from './help.ts';
 
 // 실제 균형이 바뀌어도 깨지지 않게 종족의 효과를 없앤 자료를 쓴다
 const C: Content = structuredClone(CONTENT);
@@ -221,12 +220,12 @@ test('공개했던 버전의 저장에서 건물, 제재소, 채석장, 짓던 �
   const r = decode(JSON.stringify({ seq: 1, savedAt: 1, state: old }), C);
   assert(r.ok, JSON.stringify(r));
   const s = r.file.state, home = s.cities.home!;
-  assert.deepEqual(Object.fromEntries(Object.values(home.buildings).map(b => [b.defId, b.level])), { town: 4, house: 6, farm: 5, warehouse: 2, market: 0 });
+  assert.deepEqual(Object.fromEntries(Object.values(home.buildings).map(b => [b.defId, b.level])), { town: 4, house: 6, farm: 5, warehouse: 2, market: 0, barracks: 1 });
   assert.deepEqual([s.sites['home-forest']!.level, s.sites['home-quarry']!.cityId, s.sites['home-quarry']!.workers], [3, 'home', 40]);
   assert.equal(home.population, 60);
   assert(cityStats(s, C, home).popCap! >= 220 && cityStats(s, C, home)['produce:food']! >= 1100, '예전 레벨의 효과보다 줄지 않는다');
   assert.deepEqual(home.resources, { food: 10, wood: 120, stone: 30 + 1200, gold: 40 });
-  assert(!s.tasks.t1 && s.tasks.t2!.finishAt !== null && s.tasks.t3!.finishAt === null);
+  assert(!s.tasks.t1 && s.tasks.t2!.finishAt !== null && s.tasks.t3!.finishAt !== null, '함께 진행한다');
   assert(headcount(s.sites['far-forest']!.troops) > 0, '적의 수비군은 그대로다');
   run(s, 1000);
   assert.deepEqual([home.buildings.market!.level, s.sites['home-forest']!.level], [1, 4]);
@@ -248,8 +247,8 @@ test('자원과 병력을 모두 잃어도 어느 종족이든 다시 채석장�
     for (const id of Object.keys(c.resources)) c.resources[id] = 0;
     for (let i = 0; i < 12 * 60 && s.sites['home-quarry']!.cityId === null; i++) {
       go(s, { type: 'upgrade', cityId: 'home', at: 'home-forest' }, CONTENT);
-      go(s, { type: 'train', cityId: 'home', unitId: 'slinger', count: 5 }, CONTENT);
-      if ((c.troops.slinger ?? 0) >= 40) go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: `${r.id}-attack`, troops: { slinger: 40 } }, CONTENT);
+      go(s, { type: 'train', cityId: 'home', unitId: 'clubman', count: 5 }, CONTENT);
+      if ((c.troops.clubman ?? 0) >= 40) go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: `${r.id}-attack`, troops: { clubman: 40 } }, CONTENT);
       run(s, 60, CONTENT);
     }
     assert.equal(s.sites['home-quarry']!.cityId, 'home', r.id);

@@ -1,0 +1,48 @@
+/* 훈련: 훈련소마다 병종과 수를 골라 훈련한다 */
+import { useState } from 'react';
+import type { Game } from '../app/game.ts';
+import { CONTENT } from '../content/index.ts';
+import { cityTasks, headcount, laneOf, meets, stock, taskTime, trainBlock, type CityState, type GameState } from '../core/sim.ts';
+import { building, duration, num, Tasks } from './parts.tsx';
+
+/** 수를 밀거나 직접 적어 고른다 */
+export function Amount({ label, value, max, onChange }: { label: string; value: number; max: number; onChange: (n: number) => void }) {
+  const set = (n: number) => onChange(Math.max(0, Math.min(max, Math.floor(n) || 0)));
+  return (
+    <div className="amount">
+      <span>{label}</span><b><input type="number" inputMode="numeric" aria-label={`${label} 수`} min={0} max={max} value={value} disabled={!max} onFocus={e => e.target.select()} onChange={e => set(Number(e.target.value))} />/{num(max)}</b>
+      <input type="range" aria-label={`${label} 밀어서 고르기`} min={0} max={max} value={value} disabled={!max} onChange={e => set(Number(e.target.value))} />
+    </div>
+  );
+}
+
+export function Train({ state, city, game, buildingId }: { state: GameState; city: CityState; game: Game; buildingId: string }) {
+  const units = CONTENT.units.filter(u => u.buildingId === buildingId && meets(state, CONTENT, city, { type: 'age', id: u.ageId }));
+  const [unitId, setUnitId] = useState(units.at(-1)?.id);
+  const [wanted, setWanted] = useState(20);
+  const unit = units.find(u => u.id === unitId) ?? units[0];
+  if (!unit) return <p>이 도시의 시대가 오르면 훈련할 수 있습니다.</p>;
+  const held = stock(state, city), max = Math.floor(Math.min(unit.population ? city.population / unit.population : Infinity, ...Object.entries(unit.cost).map(([id, n]) => (held[id] ?? 0) / n)));
+  const count = Math.min(wanted, max), block = trainBlock(state, CONTENT, city, unit.id, count);
+  const tasks = cityTasks(state, city.id, 'train').filter(t => laneOf(CONTENT, t) === `train:${buildingId}`);
+  const time = (n: number) => duration(taskTime(state, CONTENT, city, 'train', unit.time * n, buildingId));
+  return (
+    <div className="queue">
+      <h3>훈련 {tasks.length}/{CONTENT.rules.trainQueue}</h3>
+      <Tasks state={state} tasks={tasks} game={game} />
+      <div className="pick" role="group" aria-label="병종">
+        {units.map(u => <button key={u.id} aria-pressed={u === unit} onClick={() => setUnitId(u.id)}>{u.icon} {u.name}</button>)}
+      </div>
+      <p><small>{unit.row === 'front' ? '앞줄: 튼튼해서 뒷줄을 지킵니다.' : '뒷줄: 공격이 강하지만 앞줄이 무너지면 약합니다.'} 공격 {unit.attack} · 체력 {unit.hp} · 방어 {unit.defense}% · 빠르기 {unit.speed} · 1명에 {time(1)}</small></p>
+      <Amount label={unit.name} value={count} max={max} onChange={setWanted} />
+      <ul className="needs">
+        {CONTENT.resources.filter(r => unit.cost[r.id]).map(r => { const n = unit.cost[r.id]!, ok = (held[r.id] ?? 0) >= n * Math.max(1, count); return <li key={r.id} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {r.name} {num(n * count)} <small>(1명에 {n}, 보유 {num(held[r.id] ?? 0)})</small></li>; })}
+        <li>👥 인구 {num(unit.population * count)} <small>(남은 인구 {num(city.population)})</small></li>
+        <li>⏱ {count ? time(count) : '-'}</li>
+      </ul>
+      <button className="primary" disabled={!!block} onClick={() => game.command({ type: 'train', cityId: city.id, unitId: unit.id, count })}>{num(count)}명 훈련하기</button>
+      {block && <p className="short" role="status">{block}</p>}
+      <p><small>지금 이 성의 병력은 {num(headcount(city.troops))}명입니다. {building(buildingId).name}의 레벨을 올리면 이곳의 훈련이 빨라집니다.</small></p>
+    </div>
+  );
+}

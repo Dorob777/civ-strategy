@@ -1,11 +1,14 @@
 import { useState, useSyncExternalStore } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
-import { cityAge, cityStats, meets, workers, type CityState, type GameState } from '../core/sim.ts';
-import { ageName, art, Ask, effectText, num, Pic, Sheet } from './parts.tsx';
+import { cityAge, cityStats, meets, stock, workers, type CityState, type GameState, type Report } from '../core/sim.ts';
+import { ageName, art, Ask, effectText, num, Pic, Sheet, sunText } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
+import { Word } from './Diplomacy.tsx';
+import { Scene } from './Scene.tsx';
 import { Village } from './Village.tsx';
 import { War } from './War.tsx';
+import { noteLevels } from './World.tsx';
 
 export function App({ game }: { game: Game }) {
   useSyncExternalStore(game.subscribe, game.version);
@@ -13,11 +16,16 @@ export function App({ game }: { game: Game }) {
   const [menu, setMenu] = useState(false);
   const [tab, setTab] = useState<'town' | 'progress' | 'war'>('town');
   const [seen, setSeen] = useState(() => game.state?.reports[0]?.id);
+  const [scene, setScene] = useState<Report | null>(null);
+  const [played, setPlayed] = useState(() => game.state?.reports[0]?.id);
   const s = game.state;
+  useState(() => { if (s) noteLevels(s); });
   if (!s) return game.error ? <Broken game={game} /> : <main><h1>어느 종족으로 시작할까요?</h1><p>종족마다 잘하는 것이 다릅니다. 시작한 뒤에는 바꿀 수 없습니다.</p><Races onPick={id => game.restart(id)} /></main>;
   const mine = Object.values(s.cities).filter(c => c.ownerId === s.playerFactionId);
   const last = s.reports[0]?.id;
   const war = tab === 'war';
+  // 보고 있는 동안 끝난 전투는 바로 장면으로 보여 준다. 꺼 둔 동안의 전투는 기록에서 볼 수 있다
+  if (played !== last) { setPlayed(last); if (last && s.tick - s.reports[0]!.tick < 5 && !scene) setScene(s.reports[0]!); }
   if (war && seen !== last) setSeen(last);
   const city = mine.find(c => c.id === cityId) ?? mine[0]!;
 
@@ -35,7 +43,7 @@ export function App({ game }: { game: Game }) {
       </header>
       {game.saveFailed && <p className="alert" role="alert">저장하지 못했습니다. 아이폰의 저장 공간을 확인해 주세요. <button onClick={game.save}>다시 저장</button></p>}
       {game.notice && <p className="alert" role="status">{game.notice} <button onClick={game.dismiss}>확인</button></p>}
-      {war ? <War state={s} game={game} /> : tab === 'progress' ? <Progress key={city.id} state={s} city={city} game={game} /> : (
+      {war ? <War state={s} game={game} busy={!!scene} onScene={setScene} /> : tab === 'progress' ? <Progress key={city.id} state={s} city={city} game={game} /> : (
         <Village key={city.id} state={s} city={city} game={game} />
       )}
       <nav>
@@ -43,6 +51,7 @@ export function App({ game }: { game: Game }) {
         <button aria-current={tab === 'progress'} onClick={() => setTab('progress')}>📜 연구{tab !== 'progress' && canAdvance(s, city) && <b className="ready"> 발전!</b>}</button>
         <button aria-current={war} onClick={() => setTab('war')}>🗺️ 월드맵{!war && last && seen !== last && <b className="ready"> 새 소식</b>}</button>
       </nav>
+      {scene ? <Scene key={scene.id} state={s} r={scene} onClose={() => setScene(null)} /> : <Word state={s} game={game} />}
       {menu && <Sheet title="메뉴" onClose={() => setMenu(false)}><Menu game={game} city={city} onDone={() => setMenu(false)} /></Sheet>}
     </main>
   );
@@ -50,16 +59,16 @@ export function App({ game }: { game: Game }) {
 
 function Resources({ state, city }: { state: GameState; city: CityState }) {
   const stats = cityStats(state, CONTENT, city);
-  const cap = stats.store ?? 0;
-  const seen = CONTENT.resources.filter(r => meets(state, CONTENT, city, { type: 'age', id: r.ageId }) || (city.resources[r.id] ?? 0) > 0);
+  const cap = stats.store ?? 0, all = stock(state, city), many = Object.values(state.cities).filter(c => c.ownerId === city.ownerId).length > 1;
+  const seen = CONTENT.resources.filter(r => meets(state, CONTENT, city, { type: 'age', id: r.ageId }) || (all[r.id] ?? 0) > 0);
   return (
-    <ul className="resources" aria-label={`자원. 종류마다 ${num(cap)}까지 보관`}>
+    <ul className="resources" aria-label={`자원. 모든 성의 것을 더한 값이고, 이 성은 종류마다 ${num(cap)}까지 보관`}>
       {seen.map(r => {
-        const have = city.resources[r.id] ?? 0;
+        const have = city.resources[r.id] ?? 0, full = !r.unlimited && have >= cap;
         return (
-          <li key={r.id} className={have >= cap ? 'full' : ''}>
-            <span aria-hidden="true">{r.icon}</span><small>{r.name}{have >= cap && ' 가득'}</small>
-            <b>{num(have)}</b><small>+{num(stats[`produce:${r.id}`] ?? 0)}/시간</small>
+          <li key={r.id} className={full ? 'full' : ''}>
+            <span aria-hidden="true">{r.icon}</span><small>{r.name}{full && ' 가득'}</small>
+            <b>{num(all[r.id] ?? 0)}</b><small>{r.id === 'ore' ? (stats['find:ore'] ? `약 ${stats['find:ore']!.toFixed(1)}/시간` : '채석장에서') : many && !r.unlimited ? `이 성 ${num(have)}` : `+${num(stats[`produce:${r.id}`] ?? 0)}/시간`}</small>
           </li>
         );
       })}
@@ -72,7 +81,7 @@ function Resources({ state, city }: { state: GameState; city: CityState }) {
 
 /** 종족 목록. 누르면 고른 것을 알려 준다 */
 function Races({ onPick }: { onPick: (id: string) => void }) {
-  return <ul className="choices">{CONTENT.races.map(r => <li key={r.id}><button onClick={() => onPick(r.id)}><Pic src={art('town', r.id)} /><span><b>{r.name}</b><small>{r.about}</small><small className="ready">{effectText(r.effects)}</small></span></button></li>)}</ul>;
+  return <ul className="choices">{CONTENT.races.map(r => <li key={r.id}><button onClick={() => onPick(r.id)}><Pic src={art('town', r.id)} /><span><b>{r.name}</b><small>{r.about}</small><small className="ready">{effectText(r.effects)}</small><small>{sunText(r.id)}</small></span></button></li>)}</ul>;
 }
 
 function Menu({ game, city, onDone }: { game: Game; city: CityState; onDone: () => void }) {
@@ -90,7 +99,7 @@ function Menu({ game, city, onDone }: { game: Game; city: CityState; onDone: () 
         <button>바꾸기</button>
       </form>
       <h3>종족</h3>
-      {CONTENT.races.filter(r => r.id === game.state?.factions[game.state.playerFactionId]?.raceId).map(r => <p key={r.id}>{r.icon} {r.name}<br /><small>{effectText(r.effects)}</small></p>)}
+      {CONTENT.races.filter(r => r.id === game.state?.factions[game.state.playerFactionId]?.raceId).map(r => <p key={r.id}>{r.icon} {r.name}<br /><small>{effectText(r.effects)}<br />{sunText(r.id)}</small></p>)}
       <h3>저장 백업</h3>
       <p>저장은 이 기기 안에만 있습니다. 앱을 지우거나 폰을 바꾸기 전에 파일로 내보내 두세요.</p>
       <button onClick={async () => setMessage(await share(game.exportSave()!))}>백업 내보내기</button>

@@ -23,7 +23,7 @@ test('난수와 동시 공격', () => {
   assert.deepEqual(nextRandom(0), [0.26642920868471265, 1831565813])
   const army = side({ bow: 100 })
   assert.deepEqual(fight(army, army, 0.1), {
-    won: false, attacker: { bow: 10 }, defender: { bow: 5 },
+    won: false, attacker: { bow: 10 }, parties: [{ bow: 10 }], defender: { bow: 5 }, health: 0.04671415826305747,
     rounds: [[10, 5]], rng: 3663131626,
   })
 })
@@ -33,7 +33,7 @@ test('빈 부대와 빈 성', () => {
     const attacker: Troops = a ? { bow: a } : {}
     const defender: Troops = d ? { bow: d } : {}
     assert.deepEqual(resolveBattle(units, side(attacker), side(defender), 0, 42),
-      { won: !!a, attacker, defender, rounds: [], rng: 42 })
+      { won: !!a, attacker, parties: [attacker], defender, health: d, rounds: [], rng: 42 })
   }
 })
 

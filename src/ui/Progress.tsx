@@ -3,8 +3,8 @@ import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { AgeDef, TechDef } from '../core/content.ts';
-import { advanceBlock, cityTasks, levelOf, meets, nationTasks, nextAge, researchBlock, type CityState, type GameState } from '../core/sim.ts';
-import { ageName, building, effectText, Needs, Sheet, Tasks } from './parts.tsx';
+import { advanceBlock, cityStats, cityTasks, levelOf, meets, nationTasks, nextAge, researchBlock, type CityState, type GameState } from '../core/sim.ts';
+import { ageName, building, effectText, Needs, Sheet, Slots, Tasks } from './parts.tsx';
 
 type Props = { state: GameState; city: CityState; game: Game };
 /** 지금 나라나 이 도시가 다음 시대로 갈 수 있는지 */
@@ -26,15 +26,20 @@ export function Progress({ state, city, game }: Props) {
       <Advance state={state} city={city} game={game} kind="nation" />
       <Advance state={state} city={city} game={game} kind="age" />
       <section className="queue">
-        <h2>연구 {known.length}/{CONTENT.techs.length}</h2>
-        <p>{lab ? `배운 기술은 모든 도시가 함께 씁니다. 연구소가 있는 도시마다 ${CONTENT.rules.researchQueue}개까지 맡길 수 있습니다.` : `${city.name}에 연구소를 지으면 연구할 수 있습니다.`}</p>
+        <Slots state={state} city={city} game={game} kind="research" used={cityTasks(state, city.id, 'research').length} />
+        <p>{lab ? `배운 기술 ${known.length}/${CONTENT.techs.length}개. 모든 도시가 함께 씁니다. 연구소가 있는 도시마다 칸 수만큼 동시에 연구합니다.` : `${city.name}에 연구소를 지으면 연구할 수 있습니다.`}</p>
         <Tasks state={state} tasks={research} game={game} where />
       </section>
       <section className="queue"><h3>병종 강화</h3><ul>{series.map(row)}</ul></section>
+      <section className="queue">
+        <h3>종족 연구</h3>
+        <p>다른 종족의 연구는 연구 속도가 +{CONTENT.rules.foreignSpeed}% 이상인 성에서 할 수 있습니다. {city.name}은 지금 +{cityStats(state, CONTENT, city).researchSpeed ?? 0}%입니다.</p>
+        <ul>{[race, ...CONTENT.races.filter(r => r !== race)].map(r => { const steps = CONTENT.techs.filter(x => x.raceId === r.id); return row(steps.find(x => !known.includes(x.id)) ?? steps.at(-1)!); })}</ul>
+      </section>
       {CONTENT.ages.map(a => (
         <section key={a.id} className="queue">
           <h3>{ageName(a.id)}</h3>
-          <ul>{CONTENT.techs.filter(x => x.ageId === a.id && !x.series).map(row)}</ul>
+          <ul>{CONTENT.techs.filter(x => x.ageId === a.id && !x.series && !x.raceId).map(row)}</ul>
         </section>
       ))}
       {tech && <Sheet title={`${tech.icon} ${tech.name}`} onClose={() => setOpen(null)}><Tech def={tech} state={state} city={city} game={game} onDone={() => setOpen(null)} /></Sheet>}

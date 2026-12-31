@@ -8,7 +8,7 @@ export type Requirement =
   | { type: 'population'; min: number };
 
 /** 도시의 값은 건물의 효과와 그 나라가 배운 연구의 효과를 stat마다 더한 것이다.
-    건물만: heroLuck(선술집에 높은 등급이 올 운), produce:<자원 ID>(시간당), store(자원마다 보관 한도), popCap(인구 한도), popGrow(시간당 인구)
+    건물만: shopLuck(상점에 높은 등급이 나올 운), enhanceMax(강화할 수 있는 단계), find:<자원 ID>(시간당 평균 몇 개를 우연히 찾는지), heroLuck(선술집에 높은 등급이 올 운), produce:<자원 ID>(시간당), drill:<건물 ID>(그 훈련소의 훈련 속도 +%), store(자원마다 보관 한도), popCap(인구 한도), popGrow(시간당 인구)
     건물, 연구, 종족(+%): buildSpeed, researchSpeed, trainSpeed
     연구, 종족(+%): boost:<자원 ID>(생산), attack, defense(부대 전체), front:attack, front:defense(앞줄), back:attack, back:defense(뒷줄),
     marchSpeed(행군), cityDefense(성을 지킬 때의 방어), troopCap(영웅의 병력 한도), revive(전투가 끝난 뒤 돌아오는 전사자) */
@@ -18,23 +18,24 @@ export interface Step { cost: Amounts; time: number; requires: Requirement[] }
 
 /** nation: 나라가 이 시대를 여는 일. city: 그다음에 도시 하나가 이 시대로 발전하는 일. 첫 시대에는 없다 */
 export interface AgeDef { id: string; order: number; name: string; nation?: Step; city?: Step }
-/** 나라가 한 번 배우면 모든 도시가 함께 쓴다. ageId: 배울 수 있는 시대. series: 단계별로 이어지는 연구의 묶음 이름 */
-export interface TechDef extends Step { id: string; series?: string; name: string; icon: string; about: string; ageId: string; effects: Effect[] }
-/** ageId: 처음 나타나는 시대. start: 새 도시가 가진 양 */
-export interface ResourceDef { id: string; name: string; icon: string; ageId: string; start: number }
+/** 나라가 한 번 배우면 모든 도시가 함께 쓴다. ageId: 배울 수 있는 시대. series: 단계별로 이어지는 연구의 묶음 이름.
+    raceId: 종족의 연구. 다른 종족은 연구 속도가 rules.foreignSpeed 이상인 성에서만 배운다 */
+export interface TechDef extends Step { id: string; series?: string; name: string; icon: string; about: string; ageId: string; effects: Effect[]; raceId?: string }
+/** ageId: 처음 나타나는 시대. start: 새 도시가 가진 양. unlimited: 보관 한도가 없는 자원. realm: 레벨 1인 다른 성이 한 시간에 버는 양 */
+export interface ResourceDef { id: string; name: string; icon: string; ageId: string; start: number; unlimited?: boolean; realm?: number }
 /** levels[0]이 Lv.1이다. effects는 그 레벨에서의 전체 값이며 이전 레벨에 더하지 않는다. startLevel: 새 도시에서의 레벨(0은 아직 없음).
     size: 가로세로 타일 수. many: 한 도시에 여러 채를 지을 수 있는지 */
 export interface BuildingDef { id: string; name: string; icon: string; about: string; startLevel: number; size: number; many: boolean; levels: BuildingLevel[] }
 export interface BuildingLevel extends Step { effects: Effect[] }
 export interface Rules {
-  buildQueue: number; // 도시마다 진행 중인 것을 포함한 건설 대기열 길이
+  buildQueue: number; // 도시마다 처음에 동시에 할 수 있는 건설
   refundStarted: number; // 시작한 작업을 취소할 때 돌려받는 비율
-  closedSeconds: number; // 앱을 꺼 둔 동안 자원과 인구가 쌓이는 최대 시간
   startPopulation: number;
   land: number; // 새 도시의 영지 한 변의 타일 수
   landPrices: Amounts[]; // 한 변을 1타일씩 늘리는 값. 다 사면 더 늘릴 수 없다
-  researchQueue: number; // 도시마다 진행 중인 것을 포함한 연구 대기열 길이
-  trainQueue: number; // 도시마다 진행 중인 것을 포함한 훈련 대기열 길이
+  researchQueue: number; // 도시마다 처음에 동시에 할 수 있는 연구
+  slotPrices: Record<'build' | 'research', Amounts[]>; // 한 칸씩 늘리는 값. 다 사면 더 늘릴 수 없다
+  trainQueue: number; // 훈련소마다 진행 중인 것을 포함한 훈련 대기열 길이
   cityDefense: number; // 성을 지키는 쪽의 방어 보너스(%)
   retreat: number; // 공격군이 처음의 이 비율 이하로 줄면 물러난다
   captureKeep: number; // 점령한 성의 자원과 취소된 작업의 비용 가운데 점령자가 갖는 비율
@@ -44,11 +45,50 @@ export interface Rules {
   heroesPerCity: number; // 성마다 둘 수 있는 영웅. 그 성에서 나간 영웅과 오고 있는 영웅도 센다
   tavernOffers: number; // 선술집에 한 번에 오는 영웅의 수
   tavernSeconds: number; // 새 영웅들로 바뀌는 간격
+  foreignSpeed: number; // 다른 종족의 연구를 할 수 있는 성의 연구 속도(+%)
+  giftFavor: number; // 선물 한 번에 오르는 친밀도
+  giftSeconds: number; // 같은 성에 다시 선물할 수 있는 간격
+  proposeFavor: number; // 내가 동맹을 제안할 수 있는 친밀도. 받아들일 확률은 친밀도와 같은 %다
+  offerFavor: number; // 상대가 먼저 동맹을 제안하는 친밀도
+  refuseFavor: number; // 동맹 제안을 거절하면 내려가는 친밀도
+  offerChance: number; // 친밀도가 offerFavor 이상인 성이 한 시간마다 먼저 제안할 확률(%)
+  breakFavor: number; // 동맹의 친밀도가 이보다 낮으면 상대가 동맹을 깰 수 있다
+  breakChance: number; // 그때 한 시간마다 깰 확률(%)
+  fadeSeconds: number; // 동맹의 친밀도가 1씩 내려가는 간격
+  allyMax: number;
+  leagueMin: number; // 연합을 창설하는 데 필요한 동맹
+  leagueShare: number; // 연합장이 받는 연합 성들의 수입(%)
+  leagueAid: number; // 연합한 성이 보스 사냥에 보태는 병력의 비율
+  leagueAidMax: number; // 보스 사냥을 돕는 성의 수. 레벨이 높은 성부터 돕는다
+  foeChance: number; // 다른 성의 영웅이 부대를 이끌고 들판에 나올 확률(한 시간마다 %)
+  foeMax: number; // 한꺼번에 나와 있을 수 있는 수
+  foeSeconds: number; // 나와서 목적지에 닿을 때까지의 시간(초). 그 사이에 막아설 수 있다
+  foeRaid: number; // 나온 부대가 내 성을 노릴 확률(%). 나머지는 이웃 성으로 간다
+  foeTown: number; // 중앙성이 이 레벨이 된 성부터 노린다
+  foeShare: number; // 데리고 나오는 병력의 비율
+  raidLoss: number; // 막지 못했을 때 그 성에서 빼앗기는 자원(%). 성은 빼앗기지 않는다
+  realmWars: number; // 한 시간마다 다른 성끼리 전쟁이 일어날 수 있는 횟수
+  realmWarChance: number; // 그때마다 정말 싸울 확률(%)
+  realmPactChance: number; // 한 시간마다 다른 성끼리 동맹을 맺을 확률(%)
+  realmPactMax: number; // 다른 성끼리 맺은 동맹의 수. 넘으면 오래된 것부터 풀린다
+  realmRise: number; // 다른 성을 점령해 오를 수 있는 레벨의 한도
+  daySeconds: number; // 낮의 길이(초). 밤도 같다
+  sunBonus: number; // 낮의 종족은 낮에, 밤의 종족은 밤에 오르는 공격과 방어(%). 16이면 병력 10%의 차이와 맞먹는다
+  restFrom: number; // 한국시간으로 이 시부터
+  restTo: number; // 이 시까지 다른 성들은 공격, 동맹, 사냥을 하지 않는다
+  realmHeal: number; // 싸운 성이 병력을 다시 채우는 시간(초)
+  rallyMax: number; // 연합 사냥에 함께 갈 수 있는 영웅
+  bagMax: number; // 보관함의 칸. 가득 차면 주운 장비를 그 자리에서 판다
+  shopOffers: number; // 상점에 한 번에 나오는 장비
+  sellRate: number; // 장비를 팔 때 받는 값의 비율
+  enhanceBonus: number; // 강화 한 단계마다 장비의 전투력(%)
+  enhanceSure: number; // 이 단계까지는 강화가 실패하지 않는다
+  enhanceOdds: number[]; // 그다음 단계마다의 성공 확률(%). 길이를 더한 것이 가장 높은 강화다
 }
 
-/** row: 앞줄이 살아 있는 동안 뒷줄은 다치지 않는다. defense: 체력에 더하는 %. speed: 1분에 가는 지도 거리. cost, time, population: 1명 기준 */
+/** row: 앞줄이 살아 있는 동안 뒷줄은 다치지 않는다. defense: 체력에 더하는 %. speed: 1분에 가는 지도 거리. cost, time, population: 1명 기준. buildingId: 이 병종을 훈련하는 건물 */
 export interface UnitDef {
-  id: string; name: string; icon: string; ageId: string; row: 'front' | 'back';
+  id: string; name: string; icon: string; ageId: string; buildingId: string; row: 'front' | 'back';
   attack: number; defense: number; hp: number; speed: number; cost: Amounts; time: number; population: number;
 }
 export interface Growth { base: number; perLevel: number } // Lv.1의 값과 레벨마다 늘어나는 값
@@ -63,17 +103,33 @@ export interface ClassDef { id: string; name: string; kind: string; weapon: stri
 /** 낮은 등급부터 놓는다. points: 레벨 1의 능력치 합. perLevel: 레벨마다 느는 능력치 합. odds: 선술집에 올 비율(운이 1 오를 때마다 perLevel) */
 export interface GradeDef { name: string; points: number; perLevel: number; cost: Amounts; odds: Growth }
 /** 세력이 고르는 종족. effects의 값은 음수(약점)도 된다. classes: 이 종족의 영웅이 갖는 직업. 첫째와 마지막은 시작 영웅의 직업이다 */
-export interface RaceDef { id: string; name: string; icon: string; about: string; effects: Effect[]; classes: string[]; names: Record<'m' | 'f', string[]> }
+/** sun: 힘을 더 내는 때 */
+export interface RaceDef { sun: 'day' | 'night'; id: string; name: string; icon: string; about: string; effects: Effect[]; classes: string[]; names: Record<'m' | 'f', string[]> }
 
-/** 월드맵의 자원지. buildingId가 있으면 그 건물을 지어야 나오고, 없으면 인부 한 명이 시간당 perWorker를 캔다 */
-export interface SiteKindDef { id: string; name: string; icon: string; resourceId: string; buildingId?: string; perWorker?: number }
+/** 월드맵의 자원지. buildingId가 있으면 그 건물을 지어야 나오고, 없으면 인부 한 명이 시간당 perWorker를 캔다. find: 인부 workers명마다 시간당 평균 한 개를 우연히 찾는 자원 */
+export interface SiteKindDef { id: string; name: string; icon: string; resourceId: string; buildingId?: string; perWorker?: number; find?: { resourceId: string; workers: number } }
 /** cityId: 처음에 자원을 받는 도시. null은 주인 없음. level: 처음부터 있는 건물의 레벨. maxWorkers: 넣을 수 있는 인부 */
 export interface SiteDef { id: string; name: string; kindId: string; x: number; y: number; cityId: string | null; level: number; workers: number; maxWorkers: number; troops: Amounts }
+/** 장비의 종류. classId: 이 직업만 쓰는 무기. attack, defense: 가장 높은 등급의 강화 전 전투력 */
+export interface ItemKindDef { id: string; name: string; slot: string; classId?: string; attack: number; defense: number }
+/** 낮은 등급부터 놓는다. power, option: 가장 높은 등급에 견준 전투력과 옵션의 크기(%). options: 옵션의 수. enhance: 강화 비용의 바탕. shop: 상점에 나올 비율 */
+export interface ItemGradeDef { name: string; power: number; option: number; options: number; price: number; enhance: number; shop: Growth }
+/** 옵션. max: 장비 하나에 붙을 수 있는 가장 큰 값. cap: 영웅 한 명이 입은 장비를 모두 더한 상한.
+    str, dex, vit, ene는 능력치, attack, defense, marchSpeed, troopCap은 연구와 같은 효과(%), xp, gold는 사냥에서 얻는 경험치와 금화(%) */
+export interface OptionDef { id: string; name: string; unit: string; max: number; cap: number }
+/** 월드맵의 몬스터. boss: 0은 일반, 1~10은 보스의 단계. attack, hp: 한 마리의 값. spoils: 자재 전리품의 양. drops: 장비의 수.
+    odds: 장비 등급의 비율. relic: 첫 장비가 가장 높은 등급일 확률(%). respawn: 다시 나타나는 시간(초). minHeroes: 함께 가야 하는 영웅 */
+export interface MonsterDef { id: string; name: string; art: string; level: number; boss: number; count: number; attack: number; hp: number; xp: number; gold: number; spoils: number; drops: number; odds: number[]; relic: number; respawn: number; minHeroes: number; x: number; y: number }
 /** raceId: 플레이어는 새 게임에서 고를 수 있다 */
 export interface FactionDef { id: string; name: string; raceId: string; ageId: string }
 /** x, y: 지도 위치. troops: 처음의 주둔군 */
 export interface CityDef { id: string; name: string; ownerId: string | null; ageId: string; x: number; y: number; troops: Amounts }
-export interface ScenarioDef { id: string; name: string; playerFactionId: string; factions: FactionDef[]; cities: CityDef[]; sites: SiteDef[] }
+/** 스스로 발전하는 다른 성. level: 처음의 레벨. pace: 발전하는 빠르기(1이 보통) */
+export interface RealmDef { id: string; name: string; raceId: string; level: number; pace: number; x: number; y: number }
+/** 새 게임마다 시작하는 땅의 자리가 달라지는 세계. x, y는 자료에 적힌 시작하는 땅의 왼쪽 위이고 크기는 size x size, margin은 그 둘레의 빈 곳.
+    cells: 나머지가 놓일 수 있는 자리. 자료에는 (x, y)에서 시작할 때의 자리가 적혀 있다(sim.ts의 position) */
+export interface WorldDef { width: number; height: number; x: number; y: number; size: number; margin: number; cells: { x: number; y: number }[] }
+export interface ScenarioDef { id: string; name: string; playerFactionId: string; factions: FactionDef[]; cities: CityDef[]; sites: SiteDef[]; monsters: MonsterDef[]; realms: RealmDef[]; world?: WorldDef }
 export interface Content {
   version: string;
   rules: Rules;
@@ -87,6 +143,10 @@ export interface Content {
   roles: RoleDef[];
   classes: ClassDef[];
   grades: GradeDef[];
+  itemKinds: ItemKindDef[];
+  itemGrades: ItemGradeDef[];
+  options: OptionDef[];
+  bossTitles: string[]; // 보스의 단계마다 부르는 이름
   scenarios: ScenarioDef[];
 }
 
@@ -119,7 +179,7 @@ export function checkContent(c: Content): string[] {
   const buildings = new Map(c.buildings.map(b => [b.id, b]));
   const techs = ids('연구', c.techs);
   const speeds = ['buildSpeed', 'researchSpeed', 'trainSpeed'];
-  const stats = new Set(['store', 'popCap', 'popGrow', 'heroLuck', ...speeds]);
+  const stats = new Set(['store', 'popCap', 'popGrow', 'heroLuck', 'shopLuck', 'enhanceMax', ...speeds]);
   const techStats = new Set([...speeds, 'attack', 'defense', 'front:attack', 'front:defense', 'back:attack', 'back:defense', 'marchSpeed', 'cityDefense', 'troopCap', 'revive']);
   const checkEffects = (where: string, effects: Effect[], known: Set<string>) => {
     for (const { stat, value } of effects) {
@@ -145,10 +205,13 @@ export function checkContent(c: Content): string[] {
   };
   for (const r of c.resources) {
     stats.add(`produce:${r.id}`);
+    stats.add(`find:${r.id}`);
     techStats.add(`boost:${r.id}`);
     if (!ages.has(r.ageId)) errors.push(`${r.id}: 없는 시대 "${r.ageId}"`);
+    if (!integer(r.realm ?? 0, 0)) errors.push(`${r.id}: 잘못된 다른 성의 수입(realm)`);
     if (!integer(r.start, 0)) errors.push(`${r.id}: 잘못된 시작 수량(start)`);
   }
+  for (const b of c.buildings) stats.add(`drill:${b.id}`);
   for (const b of c.buildings) {
     if (!b.levels.length) errors.push(`${b.id}: 레벨이 없다`);
     if (!integer(b.startLevel, 0) || b.startLevel > b.levels.length)
@@ -174,16 +237,19 @@ export function checkContent(c: Content): string[] {
     if (!ages.has(x.ageId)) errors.push(`${x.id}: 없는 시대 "${x.ageId}"`);
     checkStep(x.id, x);
     checkEffects(x.id, x.effects, techStats);
+    if (x.raceId && !c.races.some(r => r.id === x.raceId)) errors.push(`${x.id}: 없는 종족 "${x.raceId}"`);
   }
   const rules = c.rules;
-  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['closedSeconds', 0], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['cityDefense', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1]] as const)
+  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['cityDefense', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['giftFavor', 1], ['giftSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
     if (!integer(rules[key], min)) errors.push(`규칙: 잘못된 ${key}`);
-  for (const [i, price] of rules.landPrices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 영지 값 ${i + 1}`);
-  for (const key of ['refundStarted', 'retreat', 'captureKeep'] as const)
+  for (const [name, prices] of [['영지', rules.landPrices], ['건설 칸', rules.slotPrices.build], ['연구 칸', rules.slotPrices.research]] as const)
+    for (const [i, price] of prices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 ${name} 값 ${i + 1}`);
+  for (const key of ['refundStarted', 'retreat', 'captureKeep', 'sellRate', 'leagueAid'] as const)
     if (!(rules[key] >= 0 && rules[key] <= 1)) errors.push(`규칙: 잘못된 ${key}`);
 
   const units = ids('병종', c.units);
   for (const u of c.units) {
+    if (!buildings.has(u.buildingId)) errors.push(`${u.id}: 없는 훈련소 "${u.buildingId}"`);
     if (!ages.has(u.ageId)) errors.push(`${u.id}: 없는 시대 "${u.ageId}"`);
     for (const [key, min] of [['attack', 1], ['defense', 0], ['hp', 1], ['speed', 1], ['time', 1], ['population', 0]] as const)
       if (!integer(u[key], min)) errors.push(`${u.id}: 잘못된 ${key}`);
@@ -200,6 +266,7 @@ export function checkContent(c: Content): string[] {
   if (!(rules.heroRatio >= 0)) errors.push('규칙: 잘못된 heroRatio');
   for (const r of c.races) {
     mixed(r.id, r.effects);
+    if (r.sun !== 'day' && r.sun !== 'night') errors.push(`${r.id}: 힘을 내는 때가 없다`);
     if (!r.classes.length || r.classes.some(x => !classes.has(x))) errors.push(`${r.id}: 잘못된 직업`);
     if (!r.names.m.length || !r.names.f.length) errors.push(`${r.id}: 영웅의 이름이 없다`);
   }
@@ -214,11 +281,16 @@ export function checkContent(c: Content): string[] {
     if (!integer(g.points, 4) || !integer(g.perLevel, 1) || (last && (g.points <= last.points || g.perLevel <= last.perLevel))) errors.push(`등급 ${g.name}: 아래 등급보다 세야 한다`);
     for (const [id, n] of Object.entries(g.cost)) if (!resources.has(id) || !integer(n, 1)) errors.push(`등급 ${g.name}: 잘못된 비용`);
   }
+  if (rules.enhanceOdds.some(n => !(n > 0 && n <= 100))) errors.push('규칙: 잘못된 enhanceOdds');
+  ids('장비', c.itemKinds);
+  if (new Set(c.options.map(o => o.id)).size < c.options.length) errors.push('옵션: 겹치는 ID');
+  for (const k of c.itemKinds) if (!k.slot || (k.classId && !classes.has(k.classId)) || !integer(k.attack, 0) || !integer(k.defense, 0) || k.attack + k.defense < 1) errors.push(`${k.id}: 잘못된 장비`);
+  for (const o of c.options) if (!integer(o.max, 1) || !integer(o.cap, o.max)) errors.push(`${o.id}: 잘못된 옵션 상한`);
+  for (const [i, g] of c.itemGrades.entries()) if (!integer(g.options, 1) || g.options > c.options.length || !integer(g.price, 1) || !integer(g.enhance, 1) || !(g.power > (c.itemGrades[i - 1]?.power ?? 0) && g.option > 0)) errors.push(`장비 등급 ${g.name}: 잘못된 값`);
   if (c.races.length && c.grades.length < 2) errors.push('등급: 시작 영웅의 등급이 없다');
   for (const s of c.scenarios) {
     for (const x of s.cities) {
       if (!integer(x.x, 0) || !integer(x.y, 0)) errors.push(`${s.id} ${x.id}: 잘못된 위치`);
-      if (s.cities.some(y => y !== x && y.x === x.x && y.y === x.y)) errors.push(`${s.id} ${x.id}: 다른 도시와 위치가 겹친다`);
       for (const [id, n] of Object.entries(x.troops)) if (!units.has(id) || !integer(n, 1)) errors.push(`${s.id} ${x.id}: 잘못된 주둔군 "${id}"`);
     }
     for (const x of s.sites) {
@@ -226,8 +298,20 @@ export function checkContent(c: Content): string[] {
       if (!kinds.has(x.kindId)) errors.push(`${s.id} ${x.id}: 없는 자원지 종류 "${x.kindId}"`);
       if (![x.x, x.y, x.level, x.workers, x.maxWorkers].every(n => integer(n, 0)) || x.workers > x.maxWorkers) errors.push(`${s.id} ${x.id}: 잘못된 자원지`);
       if (x.cityId === null ? x.level + x.workers > 0 : !s.cities.some(y => y.id === x.cityId && y.ownerId !== null)) errors.push(`${s.id} ${x.id}: 잘못된 도시 "${x.cityId}"`);
-      if ([...s.cities, ...s.sites].some(y => y !== x && y.x === x.x && y.y === x.y)) errors.push(`${s.id} ${x.id}: 다른 곳과 위치가 겹친다`);
       for (const [id, n] of Object.entries(x.troops)) if (!units.has(id) || !integer(n, 1)) errors.push(`${s.id} ${x.id}: 잘못된 수비군 "${id}"`);
+    }
+    for (const m of ids(`${s.id} 몬스터`, s.monsters)) if ([...s.cities, ...s.sites, ...s.realms].some(y => y.id === m) || units.has(m)) errors.push(`${s.id}: 겹치는 몬스터 ID "${m}"`);
+    ids(`${s.id} 다른 성`, s.realms);
+    const spots = new Map<string, string>();
+    for (const p of [...s.cities, ...s.sites, ...s.monsters, ...s.realms]) {
+      const at = `${p.x},${p.y}`;
+      if (spots.has(at)) errors.push(`${s.id} ${p.id}: ${spots.get(at)}와 위치가 겹친다`);
+      spots.set(at, p.id);
+    }
+    for (const r of s.realms) if (!r.name || !races.has(r.raceId) || !integer(r.level, 1) || !(r.pace > 0) || !integer(r.x, 0) || !integer(r.y, 0) || [...s.cities, ...s.sites].some(y => y.id === r.id)) errors.push(`${s.id} ${r.id}: 잘못된 성`);
+    for (const m of s.monsters) {
+      if (([['level', 1], ['boss', 0], ['count', 1], ['attack', 1], ['hp', 1], ['xp', 1], ['gold', 1], ['spoils', 1], ['drops', 1], ['respawn', 1], ['minHeroes', 1], ['x', 0], ['y', 0]] as const).some(([k, min]) => !integer(m[k], min))
+        || m.boss > c.bossTitles.length || m.minHeroes > rules.rallyMax || (m.minHeroes > 1 && !m.boss) || m.odds.length !== c.itemGrades.length || !m.odds.some(n => n > 0)) errors.push(`${s.id} ${m.id}: 잘못된 몬스터`);
     }
     for (const f of s.factions) if (!races.has(f.raceId)) errors.push(`${s.id} ${f.id}: 없는 종족 "${f.raceId}"`);
   }
@@ -252,7 +336,7 @@ function unreachable(c: Content): string[] {
     const inAge = (id: string) => ages.findIndex(a => a.id === id) <= age;
     const can = (step: Step) => step.requires.every(r =>
       r.type === 'building' ? built.get(r.id)! >= r.level : r.type === 'population' ? population >= r.min : r.type === 'age' ? inAge(r.id) : known.has(r.id))
-      && Object.entries(step.cost).every(([id, cost]) => cost <= starts.get(id)! || (cost <= store && totals.has(`produce:${id}`)));
+      && Object.entries(step.cost).every(([id, cost]) => cost <= starts.get(id)! || ((cost <= store || !!c.resources.find(r => r.id === id)!.unlimited) && totals.has(`produce:${id}`)));
     // 이번 바퀴의 판단이 섞이지 않게 먼저 다 고른 뒤 반영한다
     const levels = c.buildings.filter(b => { const next = b.levels[built.get(b.id)!]; return next && can(next); });
     const learned = c.techs.filter(x => !known.has(x.id) && inAge(x.ageId) && can(x));
