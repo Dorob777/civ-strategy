@@ -1,0 +1,5 @@
+node_modules
+dist
+# 기획과 작업 기록, 그림 견본은 공개하지 않는다
+docs
+art
