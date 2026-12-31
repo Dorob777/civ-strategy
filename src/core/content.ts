@@ -8,7 +8,7 @@ export type Requirement =
   | { type: 'population'; min: number };
 
 /** 도시의 값은 건물의 효과와 그 나라가 배운 연구의 효과를 stat마다 더한 것이다.
-    건물만: shopLuck(상점에 높은 등급이 나올 운), enhanceMax(강화할 수 있는 단계), find:<자원 ID>(시간당 평균 몇 개를 우연히 찾는지), heroLuck(선술집에 높은 등급이 올 운), produce:<자원 ID>(시간당), drill:<건물 ID>(그 훈련소의 훈련 속도 +%), store(자원마다 보관 한도), popCap(인구 한도), popGrow(시간당 인구)
+    건물만: shopLuck(상점에 높은 등급이 나올 운), enhanceMax(강화할 수 있는 단계), find:<자원 ID>(시간당 평균 몇 개를 우연히 찾는지), heroLuck(선술집에 높은 등급이 올 운), produce:<자원 ID>(시간당), drill:<건물 ID>(그 훈련소의 훈련 속도 +%), store(자원마다 보관 한도), beds(병원에 누울 수 있는 부상병), popCap(인구 한도), popGrow(시간당 인구)
     건물, 연구, 종족(+%): buildSpeed, researchSpeed, trainSpeed
     연구, 종족(+%): boost:<자원 ID>(생산), attack, defense(부대 전체), front:attack, front:defense(앞줄), back:attack, back:defense(뒷줄),
     marchSpeed(행군), cityDefense(성을 지킬 때의 방어), troopCap(영웅의 병력 한도), revive(전투가 끝난 뒤 돌아오는 전사자) */
@@ -81,6 +81,12 @@ export interface Rules {
   wallHeal: number; // 한 시간마다 회복하는 내구도
   shieldSeconds: number; // 진 성을 아무도 공격할 수 없는 시간(초)
   lossShare: number; // 이긴 쪽이 잃는 병력의 비율: 이 값 x (상대 전투력 / 내 전투력). 진 쪽은 병력을 모두 잃는다
+  woundShare: number; // 쓰러진 병력 가운데 병원에 자리가 있으면 부상병으로 살아남는 비율
+  healCost: number; // 치료에 드는 자원과 시간: 새로 훈련하는 값의 이 비율
+  healTime: number;
+  scoutGold: number; // 정찰 비용(금화): 이 값 x 성의 레벨
+  scoutSpeed: number; // 정찰병이 1분에 가는 지도 거리
+  scoutSeconds: number; // 닿은 뒤 그 성의 병력을 볼 수 있는 시간(초)
   captiveChance: number; // 성을 함락했을 때 지키던 영웅마다 사로잡을 확률(%)
   realmWars: number; // 한 시간마다 다른 성끼리 전쟁이 일어날 수 있는 횟수
   realmWarChance: number; // 그때마다 정말 싸울 확률(%)
@@ -194,7 +200,7 @@ export function checkContent(c: Content): string[] {
   const buildings = new Map(c.buildings.map(b => [b.id, b]));
   const techs = ids('연구', c.techs);
   const speeds = ['buildSpeed', 'researchSpeed', 'trainSpeed'];
-  const stats = new Set(['store', 'popCap', 'popGrow', 'heroLuck', 'shopLuck', 'enhanceMax', ...speeds]);
+  const stats = new Set(['store', 'popCap', 'popGrow', 'heroLuck', 'shopLuck', 'enhanceMax', 'beds', ...speeds]);
   const techStats = new Set([...speeds, 'attack', 'defense', 'front:attack', 'front:defense', 'back:attack', 'back:defense', 'marchSpeed', 'cityDefense', 'troopCap', 'revive']);
   const checkEffects = (where: string, effects: Effect[], known: Set<string>) => {
     for (const { stat, value } of effects) {
@@ -255,11 +261,11 @@ export function checkContent(c: Content): string[] {
     if (x.raceId && !c.races.some(r => r.id === x.raceId)) errors.push(`${x.id}: 없는 종족 "${x.raceId}"`);
   }
   const rules = c.rules;
-  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
+  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
     if (!integer(rules[key], min)) errors.push(`규칙: 잘못된 ${key}`);
   for (const [name, prices] of [['영지', rules.landPrices], ['건설 칸', rules.slotPrices.build], ['연구 칸', rules.slotPrices.research]] as const)
     for (const [i, price] of prices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 ${name} 값 ${i + 1}`);
-  for (const key of ['refundStarted', 'retreat', 'captureKeep', 'sellRate', 'leagueAid', 'lossShare'] as const)
+  for (const key of ['refundStarted', 'retreat', 'captureKeep', 'sellRate', 'leagueAid', 'lossShare', 'woundShare', 'healCost', 'healTime'] as const)
     if (!(rules[key] >= 0 && rules[key] <= 1)) errors.push(`규칙: 잘못된 ${key}`);
 
   const units = ids('병종', c.units);

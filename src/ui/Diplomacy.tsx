@@ -5,7 +5,7 @@ import { CONTENT } from '../content/index.ts';
 import { josa } from '../content/lines.ts';
 import type { RealmDef } from '../core/content.ts';
 import { bloc, realmAge, realmLevel, realmState, realmTroops } from '../core/realm.ts';
-import { allied, leagueBlock, leagueIncome, monster, placeName, proposeBlock, realm, realmHeroes, siege, tradeBlock, tradeGoods, type Command, type GameState, type Plea } from '../core/sim.ts';
+import { allied, leagueBlock, leagueIncome, monster, placeName, proposeBlock, realm, realmHeroes, scoutBlock, scoutStep, seen, siege, tradeBlock, tradeGoods, type Command, type GameState, type Plea } from '../core/sim.ts';
 import { ageName, amountText, art, Confirm, duration, effectText, num, Pic, Sheet, sunText, troopText, Wall } from './parts.tsx';
 
 const R = CONTENT.rules;
@@ -28,7 +28,7 @@ export function Realm({ state, def, game, onGo }: { state: GameState; def: Realm
       {lord && <p>{placeName(state, CONTENT, lord)}에 점령되어 있습니다.</p>}
       {held.length > 0 && <p>차지한 성: {held.map(id => placeName(state, CONTENT, id)).join(', ')}</p>}
       {friends.length > 0 && <p>{friends.length + 1 >= R.leagueMin ? '연합' : '동맹'}: {friends.map(id => placeName(state, CONTENT, id)).join(', ')}</p>}
-      <p>수비군: 영웅 {realmHeroes(realmLevel(state, def))}명, 병력 {troopText(realmTroops(state, CONTENT, def))}{r.hurt && r.hurt.until > state.tick && <small className="ready"> · 지난 싸움으로 줄었습니다. {duration(r.hurt.until - state.tick)} 뒤까지 조금씩 회복합니다.</small>}</p>
+      {!seen(state, CONTENT, def.id) ? <><p>수비군: 정찰해야 알 수 있습니다.</p><Scout state={state} def={def} game={game} /></> : <p>{state.scouts[def.id] && !r.ally && <small className="can">🔭 정찰병이 {duration(state.scouts[def.id]!.until - state.tick)} 더 지켜봅니다.<br /></small>}수비군: 영웅 {realmHeroes(realmLevel(state, def))}명, 병력 {troopText(realmTroops(state, CONTENT, def))}{r.hurt && r.hurt.until > state.tick && <small className="ready"> · 지난 싸움으로 줄었습니다. {duration(r.hurt.until - state.tick)} 뒤까지 조금씩 회복합니다.</small>}</p>}
       <Wall state={state} id={def.id} />
       <h3>외교</h3>
       <div className="amount"><span>친밀도</span><b>{r.favor}/100</b><progress max={100} value={r.favor} aria-label="친밀도" /></div>
@@ -45,6 +45,13 @@ export function Realm({ state, def, game, onGo }: { state: GameState; def: Realm
       <form onSubmit={e => { e.preventDefault(); run({ type: 'nameRealm', realmId: def.id, name }, () => '이름을 바꿨습니다.'); }}><label htmlFor="realm-name">성 이름</label><input id="realm-name" value={name} onChange={e => setName(e.target.value)} /><button>바꾸기</button></form>
     </>
   );
+}
+
+/** 정찰병을 보내는 단추. 이미 보냈으면 남은 시간 */
+export function Scout({ state, def, game }: { state: GameState; def: RealmDef; game: Game }) {
+  const { cost, time } = scoutStep(state, CONTENT, def), block = scoutBlock(state, CONTENT, def), sent = state.scouts[def.id];
+  if (sent) return <small>🔭 {sent.at > state.tick ? `정찰병이 ${duration(sent.at - state.tick)} 뒤에 닿습니다` : '정찰병이 지켜보고 있습니다'}</small>;
+  return <><button disabled={!!block} onClick={() => { game.command({ type: 'scout', realmId: def.id }); }}>🔭 정찰 · 금화 {num(cost.gold!)} · {duration(time)}</button>{block && <small className="short">{block}</small>}</>;
 }
 
 /** 연합 창설과 연합장이 받는 몫 */

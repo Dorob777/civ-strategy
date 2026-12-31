@@ -59,6 +59,7 @@ const buildings: BuildingDef[] = [
   building('smithy', '대장간', '🔨', 0, '금화와 강화석으로 장비를 강화합니다. 레벨이 오르면 더 높이 강화할 수 있습니다.', { wood: 60, stone: 80, gold: 40 }, 45, n => ({ enhanceMax: Math.min(20, n * 2) }), n => need('town', Math.max(2, n - 1))),
   // 처음에는 보병 훈련소 하나뿐이고, 청동기부터 병종마다 훈련소가 생긴다. 훈련소마다 따로 훈련한다
   building('barracks', '보병 훈련소', '⚔️', 1, '보병을 훈련합니다. 레벨을 올리면 이곳의 훈련이 빨라집니다.', { food: 60, wood: 80, stone: 40 }, 35, drill('barracks'), afterTown),
+  building('hospital', '병원', '🏥', 0, '싸움에서 쓰러진 병사의 절반을 부상병으로 데려와 치료합니다. 새로 훈련하는 것보다 싸고 빠릅니다. 자리가 없으면 살리지 못합니다.', { food: 60, wood: 80, stone: 50 }, 40, n => ({ beds: curve(40, 1.4, n), ...drill('hospital')(n) }), n => need('town', Math.max(2, n - 1))),
   building('archery', '궁병 훈련소', '🏹', 0, '활을 쏘는 병사를 훈련합니다. 청동기 시대부터 지을 수 있습니다.', { food: 200, wood: 300, stone: 100 }, 80, drill('archery'), hall(4)),
   building('stable', '기병 훈련소', '🐎', 0, '빠르게 달리는 병사를 훈련합니다. 청동기 시대부터 지을 수 있습니다.', { food: 400, wood: 300, metal: 60 }, 100, drill('stable'), hall(5)),
   building('workshop', '공성 작업장', '🛠️', 0, '성과 큰 적을 무너뜨리는 병기를 만듭니다. 청동기 시대부터 지을 수 있습니다.', { wood: 400, stone: 400, metal: 100 }, 120, drill('workshop'), hall(5)),
@@ -188,13 +189,13 @@ const site = (id: string, name: string, kindId: string, x: number, y: number, ci
   ({ id, name, kindId, x: WORLD.x + x, y: WORLD.y + y, cityId, level: 0, workers: 0, maxWorkers: 0, troops, ...more });
 
 export const CONTENT: Content = {
-  version: '7',
+  version: '8',
   rules: {
     buildQueue: 3, refundStarted: 0.5, startPopulation: 80,
     land: 4, landPrices: [500, 1500, 5000, 15000, 45000, 130000].map(gold => ({ gold })),
     researchQueue: 3, trainQueue: 2, slotPrices: { build: [3000, 15000].map(gold => ({ gold })), research: [1000, 3000, 8000, 20000, 45000, 90000, 180000].map(gold => ({ gold })) }, castleLevel: 1, castleAge: 10, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 0.5, heroesPerCity: 5, tavernOffers: 3, tavernSeconds: 4 * 3600,
     foreignSpeed: 60, pleaChance: 20, pleaMax: 3, pleaWait: 12 * 3600, pleaSeconds: { hunt: 2 * 3600, avenge: 6 * 3600 }, pleaFavor: { trade: 15, hunt: 20, avenge: 25, ransom: 30 }, pleaRefuse: 5, pleaFail: 10, tradeFavor: 10, tradeSeconds: 1800, proposeFavor: 30, offerFavor: 50, refuseFavor: 30, offerChance: 10, breakFavor: 30, breakChance: 3, fadeSeconds: 4 * 3600, allyMax: 20, leagueMin: 5, leagueShare: 15, leagueAid: 0.3, leagueAidMax: 5, realmHeal: 2 * 3600,
-    foeChance: 30, foeMax: 4, foeSeconds: 2 * 3600, foeRaid: 30, foeTown: 4, foeShare: 0.5, raidLoss: 15, wallBase: 100, wallLevel: 10, wallHit: 40, wallHeal: 5, shieldSeconds: 15 * 60, lossShare: 0.5, captiveChance: 50,
+    foeChance: 30, foeMax: 4, foeSeconds: 2 * 3600, foeRaid: 30, foeTown: 4, foeShare: 0.5, raidLoss: 15, wallBase: 100, wallLevel: 10, wallHit: 40, wallHeal: 5, shieldSeconds: 15 * 60, lossShare: 0.5, captiveChance: 50, woundShare: 0.5, healCost: 0.3, healTime: 0.5, scoutGold: 10, scoutSpeed: 90, scoutSeconds: 2 * 3600,
     realmWars: 2, realmWarChance: 25, realmPactChance: 40, realmPactMax: 60, realmRise: 3, daySeconds: 30 * 60, sunBonus: 16, restFrom: 23, restTo: 7,
     rallyMax: 10, bagMax: 100, shopOffers: 6, sellRate: 0.2, enhanceBonus: 5, enhanceSure: 10, enhanceOdds: [80, 70, 60, 50, 45, 40, 35, 30, 25, 20],
   },

@@ -6,7 +6,7 @@ import type { BuildingDef } from '../core/content.ts';
 import { cityTasks, fits, landPrice, stock, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
 import { Tavern } from './Heroes.tsx';
 import { Shop, Smithy } from './Items.tsx';
-import { Train } from './Train.tsx';
+import { Hospital, Train } from './Train.tsx';
 import { art, building, duration, Needs, num, Sheet, statName, statValue } from './parts.tsx';
 
 const W = 96, H = 48, SKY = 138; // 마름모 타일 하나의 크기와, 맨 뒤 건물이 솟을 위쪽 여백
@@ -141,6 +141,7 @@ export function Village({ state, city, game, ghost, setGhost }: { state: GameSta
             {def.id === 'tavern' && b.level > 0 && <><Tavern state={state} city={city} game={game} /><h3>선술집 키우기</h3></>}
             {b.level > 0 && CONTENT.units.some(u => u.buildingId === def.id) && <><Train state={state} city={city} game={game} buildingId={def.id} /><h3>{def.name} 키우기</h3></>}
             {def.id === 'shop' && b.level > 0 && <><Shop state={state} city={city} game={game} /><h3>상점 키우기</h3></>}
+            {def.id === 'hospital' && b.level > 0 && <><Hospital state={state} city={city} game={game} /><h3>병원 키우기</h3></>}
             {def.id === 'smithy' && b.level > 0 && <><Smithy state={state} city={city} game={game} /><h3>대장간 키우기</h3></>}
             <Building def={def} level={b.level} block={upgradeBlock(state, CONTENT, city, open.at)} state={state} city={city} game={game} cmd={{ type: 'upgrade', cityId: city.id, at: open.at }} onDone={() => setOpen(null)} />
             <button onClick={() => { setReady(false); setError(''); setGhost({ defId: b.defId, at: open.at, x: b.x, y: b.y }); setOpen(null); }}>다른 자리로 옮기기</button>

@@ -1,8 +1,9 @@
-/* 훈련: 훈련소마다 병종과 수를 골라 훈련한다 */
+/* 훈련: 훈련소마다 병종과 수를 골라 훈련한다. 치료: 병원에 온 부상병을 다시 병력으로 만든다 */
 import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
-import { cityTasks, headcount, laneOf, meets, stock, taskTime, trainBlock, type CityState, type GameState } from '../core/sim.ts';
+import type { Amounts } from '../core/content.ts';
+import { cityStats, cityTasks, freeBeds, headcount, healBlock, healStep, laneOf, meets, stock, taskTime, trainBlock, type CityState, type GameState } from '../core/sim.ts';
 import { building, duration, num, Tasks } from './parts.tsx';
 
 /** 수를 밀거나 직접 적어 고른다 */
@@ -43,6 +44,31 @@ export function Train({ state, city, game, buildingId }: { state: GameState; cit
       <button className="primary" disabled={!!block} onClick={() => game.command({ type: 'train', cityId: city.id, unitId: unit.id, count })}>{num(count)}명 훈련하기</button>
       {block && <p className="short" role="status">{block}</p>}
       <p><small>지금 이 성의 병력은 {num(headcount(city.troops))}명입니다. {building(buildingId).name}의 레벨을 올리면 이곳의 훈련이 빨라집니다.</small></p>
+    </div>
+  );
+}
+
+/** 부상병. 처음에는 가진 자원으로 치료할 수 있는 만큼 골라 둔다 */
+export function Hospital({ state, city, game }: { state: GameState; city: CityState; game: Game }) {
+  const [picked, setPicked] = useState<Amounts | null>(null);
+  const tasks = cityTasks(state, city.id, 'heal'), beds = cityStats(state, CONTENT, city).beds ?? 0, held = stock(state, city), units = CONTENT.units.filter(u => city.wounded[u.id]);
+  const all = healStep(CONTENT, city.wounded).cost, part = Math.min(1, ...Object.entries(all).map(([id, n]) => (held[id] ?? 0) / n));
+  const troops: Amounts = Object.fromEntries(units.map(u => [u.id, Math.min(city.wounded[u.id]!, picked?.[u.id] ?? Math.floor(city.wounded[u.id]! * part))]));
+  const { cost, time } = healStep(CONTENT, troops), block = healBlock(state, CONTENT, city, troops), count = headcount(troops);
+  return (
+    <div className="queue">
+      <h3>부상병 자리 {num(beds - freeBeds(state, CONTENT, city))}/{num(beds)}</h3>
+      <Tasks state={state} tasks={tasks} game={game} />
+      {!units.length && <p>{tasks.length ? '기다리는 부상병이 없습니다.' : '부상병이 없습니다.'} 싸움에서 쓰러진 병사의 {CONTENT.rules.woundShare * 100}%가 자리가 있는 만큼 이곳으로 옵니다.</p>}
+      {units.map(u => <Amount key={u.id} label={`${u.icon} ${u.name}`} value={troops[u.id]!} max={city.wounded[u.id]!} onChange={n => setPicked({ ...troops, [u.id]: n })} />)}
+      {units.length > 0 && <>
+        <ul className="needs">
+          {CONTENT.resources.filter(r => cost[r.id]).map(r => { const ok = (held[r.id] ?? 0) >= cost[r.id]!; return <li key={r.id} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {r.name} {num(cost[r.id]!)} <small>(보유 {num(held[r.id] ?? 0)})</small></li>; })}
+          <li>⏱ {count ? duration(taskTime(state, CONTENT, city, 'heal', time, 'hospital')) : '-'}</li>
+        </ul>
+        <button className="primary" disabled={!!block} onClick={() => { if (game.command({ type: 'heal', cityId: city.id, troops }).ok) setPicked(null); }}>{num(count)}명 치료하기</button>
+        {block && <p className="short" role="status">{block}</p>}
+      </>}
     </div>
   );
 }

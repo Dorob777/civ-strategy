@@ -4,7 +4,7 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { josa } from '../content/lines.ts';
 import type { Amounts, Effect, Requirement, Step } from '../core/content.ts';
-import { castleBonus, cityStats, defence, meets, siege, slotPrice, stock, taskName, taskTime, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
+import { castleBonus, cityStats, defence, meets, seen, siege, slotPrice, stock, taskName, taskTime, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
 
 export const num = (n: number) => n.toLocaleString('ko');
 /** 1000이 넘으면 1.2K, 3.4M처럼 줄인다. 가진 것보다 많아 보이지 않게 버림한다 */
@@ -45,13 +45,13 @@ export const ageName = (id: string) => `${CONTENT.ages.find(a => a.id === id)!.n
 export const building = (id: string) => CONTENT.buildings.find(b => b.id === id)!;
 
 const STATS: Record<string, [name: string, unit: string]> = {
-  store: ['자원별 보관 한도', ''], popCap: ['인구 한도', ''], popGrow: ['인구 증가', '/시간'], heroLuck: ['높은 등급이 올 운', ''], shopLuck: ['높은 등급이 나올 운', ''], enhanceMax: ['강화할 수 있는 단계', ''],
+  store: ['자원별 보관 한도', ''], popCap: ['인구 한도', ''], popGrow: ['인구 증가', '/시간'], heroLuck: ['높은 등급이 올 운', ''], shopLuck: ['높은 등급이 나올 운', ''], enhanceMax: ['강화할 수 있는 단계', ''], beds: ['부상병 자리', '명'],
   buildSpeed: ['건설 속도', '%'], researchSpeed: ['연구 속도', '%'], trainSpeed: ['훈련 속도', '%'], attack: ['부대 공격', '%'], defense: ['부대 방어', '%'],
   'front:attack': ['앞줄 공격', '%'], 'front:defense': ['앞줄 방어', '%'], 'back:attack': ['뒷줄 공격', '%'], 'back:defense': ['뒷줄 방어', '%'],
   marchSpeed: ['행군 속도', '%'], cityDefense: ['성을 지킬 때 방어', '%'], troopCap: ['영웅의 병력 한도', '%'], revive: ['전투 뒤 돌아오는 전사자', '%'],
 };
 for (const r of CONTENT.resources) { STATS[`produce:${r.id}`] = [`${r.name} 생산`, '/시간']; STATS[`boost:${r.id}`] = [`${r.name} 생산`, '%']; STATS[`find:${r.id}`] = [`${r.name} 발견(평균)`, '/시간']; }
-for (const b of CONTENT.buildings) STATS[`drill:${b.id}`] = ['이곳의 훈련 속도', '%'];
+for (const b of CONTENT.buildings) STATS[`drill:${b.id}`] = [b.id === 'hospital' ? '치료 속도' : '이곳의 훈련 속도', '%'];
 export const troopText = (t: Amounts) => CONTENT.units.filter(u => t[u.id]).map(u => `${u.name} ${num(t[u.id]!)}`).join(', ') || '없음';
 export const amountText = (t: Amounts) => CONTENT.resources.filter(r => t[r.id]).map(r => `${r.name} ${num(t[r.id]!)}`).join(', ') || '없음';
 export const statName = (stat: string) => STATS[stat]?.[0] ?? stat;
@@ -65,8 +65,8 @@ export const Troops = ({ troops }: { troops: Amounts }) => {
 /** 성의 내구도와 보호막 */
 export function Wall({ state, id }: { state: GameState; id: string }) {
   const { left, max, shield } = siege(state, CONTENT, id);
-  const power = defence(state, CONTENT, id);
-  return <div className="wall"><div className="amount"><span>🧱 내구도</span><b>{num(left)}/{num(max)}</b><progress max={max} value={left} aria-label="성의 내구도" /></div><p>방어 전투력 <b>공격 {num(power.attack)} · 방어 {num(power.defense)}</b><br /><small>성 안의 모든 영웅과 병력에 성 보너스 +{castleBonus(state, CONTENT, id)}%(성 레벨과 시대)를 더한 값입니다.</small></p>{shield > 0 && <p className="can">🛡️ 보호막 {duration(shield)} 남음. 그동안 아무도 공격할 수 없습니다.</p>}</div>;
+  const power = seen(state, CONTENT, id) ? defence(state, CONTENT, id) : null;
+  return <div className="wall"><div className="amount"><span>🧱 내구도</span><b>{num(left)}/{num(max)}</b><progress max={max} value={left} aria-label="성의 내구도" /></div><p>방어 전투력 <b>{power ? `공격 ${num(power.attack)} · 방어 ${num(power.defense)}` : '정찰해야 알 수 있습니다'}</b><br /><small>성 안의 모든 영웅과 병력에 성 보너스 +{castleBonus(state, CONTENT, id)}%(성 레벨과 시대)를 더한 값입니다.</small></p>{shield > 0 && <p className="can">🛡️ 보호막 {duration(shield)} 남음. 그동안 아무도 공격할 수 없습니다.</p>}</div>;
 }
 /** 건물의 그림. 중앙성은 종족마다 모양이 다르다. 파일은 public에 있다 */
 export const art = (id: string, raceId: string) => id === 'town' ? `c-${raceId}.webp` : `b-${id}.webp`;
@@ -116,7 +116,7 @@ export function Tasks({ state, tasks, game, where }: { state: GameState; tasks: 
         return (
           <li key={t.id}>
             <span>{taskName(CONTENT, t)}<small>{where && `${state.cities[t.cityId]!.name} · `}{active ? `${duration(left)} 남음` : '순서 대기'}</small></span>
-            <Confirm label="취소" text={`${back}${t.kind === 'train' ? ' 인구는 모두 돌아옵니다.' : ''} 취소할까요?`} yes="취소하기" no="계속하기"
+            <Confirm label="취소" text={`${back}${t.kind === 'train' ? ' 인구는 모두 돌아옵니다.' : t.kind === 'heal' ? ' 부상병은 병원에 남습니다.' : ''} 취소할까요?`} yes="취소하기" no="계속하기"
               onYes={() => { game.command({ type: 'cancelTask', taskId: t.id }); }} />
             {active && <progress max={total} value={total - left} aria-label="진행" />}
           </li>

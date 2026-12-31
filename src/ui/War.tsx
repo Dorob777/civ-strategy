@@ -6,8 +6,8 @@ import { josa } from '../content/lines.ts';
 import type { Amounts, MonsterDef } from '../core/content.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmLevel, realmState } from '../core/realm.ts';
-import { allied, bounty, campOf, foeHome, headcount, isNight, lossRate, marchBlock, marchTime, monster, ownerOf, placeName, position, powers, rallyBlock, realm, recallBlock, respawnIn, scenario, siege, siteDef, siteKind, sunPower, troopCap, upgradeBlock, winChance, type FoeState, type GameState, type March, type Report, type SiteState } from '../core/sim.ts';
-import { League, pleaText, Realm } from './Diplomacy.tsx';
+import { allied, bounty, campOf, foeHome, headcount, isNight, lossRate, marchBlock, marchTime, monster, ownerOf, placeName, position, powers, rallyBlock, realm, recallBlock, respawnIn, scenario, seen, siege, siteDef, siteKind, sunPower, troopCap, upgradeBlock, winChance, type FoeState, type GameState, type March, type Report, type SiteState } from '../core/sim.ts';
+import { League, pleaText, Realm, Scout } from './Diplomacy.tsx';
 import { face, Hero, HeroDetail } from './Heroes.tsx';
 import { ItemCard } from './Items.tsx';
 import { amountText, building, duration, num, Pic, Sheet, statName, statValue, troopText, Wall } from './parts.tsx';
@@ -28,6 +28,7 @@ export function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene
   const [focus, setFocus] = useState<Point & { n: number }>(() => ({ ...spot(cityId), n: 0 }));
   const look = (p: Point) => setFocus(f => ({ ...p, n: f.n + 1 }));
   const armies = Object.values(state.armies).filter(a => a.ownerId === me);
+  const scouts = Object.entries(state.scouts);
   const tasks = Object.values(state.pleas).filter(p => p.state === 'taken');
   const reports = state.reports.filter(r => r.ownerId === me);
   const city = open ? state.cities[open] : undefined, site = open ? state.sites[open] : undefined, other = open ? realm(state, CONTENT, open) : undefined, prey = open ? monster(state, CONTENT, open) : undefined, foe = open ? state.foes[open] : undefined;
@@ -47,7 +48,7 @@ export function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene
       {hero.cityId === null && <button disabled={!!blocked} onClick={() => { const r = game.command({ type: 'recall', heroId: hero.id }); if (r.ok) pick(null); else setError(r.reason); }}>{blocked ? '돌아오는 중' : '회군하기'}</button>}{campOf(state, hero.id) && <small>다른 곳을 누르면 이어서 보낼 수 있습니다</small>}{error && <small className="short" role="status">{error}</small>}</>,
   } : enemy ? {
     at: spot(enemy), content: <><b>{placeName(state, CONTENT, enemy)}</b><div className="pick"><button className="primary" disabled={!!stop} onClick={() => attack(enemy)}>공격</button><button className="primary" disabled={!!stop} onClick={() => attack(enemy, true)}>연합공격</button></div>
-      {stop && <small className="short">{stop}</small>}<button onClick={() => { pick(null); setOpen(enemy); }}>정보 보기</button></>,
+      {stop && <small className="short">{stop}</small>}{!seen(state, CONTENT, enemy) && <Scout state={state} def={realm(state, CONTENT, enemy)!} game={game} />}<button onClick={() => { pick(null); setOpen(enemy); }}>정보 보기</button></>,
   } : null;
 
   return (
@@ -70,8 +71,9 @@ export function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene
           </section>}
           <section className="queue">
             <h3>행군</h3>
-            {!armies.length && <p>지도의 성, 자원지, 몬스터를 눌러 출정하세요. 앱을 꺼 두어도 행군과 전투는 그대로 진행됩니다.</p>}
+            {!armies.length && !scouts.length && <p>지도의 성, 자원지, 몬스터를 눌러 출정하세요. 앱을 꺼 두어도 행군과 전투는 그대로 진행됩니다.</p>}
             <ul>
+              {scouts.map(([id, x]) => <li key={id}><span>🔭 정찰병 → {placeName(state, CONTENT, id)}<small>{x.at > state.tick ? `${duration(x.at - state.tick)} 남음` : `도착. ${duration(x.until - state.tick)} 더 지켜봄`}</small></span><button onClick={() => { close(); setOpen(id); }}>보기</button></li>)}
               {armies.map(a => {
                 if (a.camped) return <li key={a.id}><span>{state.heroes[a.heroId]!.name} · 들판에서 대기 중<small>{troopText(a.troops)}</small></span></li>;
                 const total = a.arriveAt - a.departAt, left = Math.max(0, a.arriveAt - state.tick);
@@ -229,7 +231,8 @@ function fill(have: Amounts, cap: number): Amounts {
   }
   return t;
 }
-const Verdict = ({ chance }: { chance: number }) => <b className={chance >= 0.8 ? 'ready' : chance < 0.3 ? 'short' : ''}>{chance >= 0.8 ? '유리' : chance < 0.3 ? '위험' : '접전'}</b>;
+/** 승산. 정찰하지 않은 성이면 모른다 */
+const Verdict = ({ chance }: { chance: number | null }) => chance === null ? <b>알 수 없음</b> : <b className={chance >= 0.8 ? 'ready' : chance < 0.3 ? 'short' : ''}>{chance >= 0.8 ? '유리' : chance < 0.3 ? '위험' : '접전'}</b>;
 /** 도착할 때의 낮밤과 그때 더 강한 쪽 */
 function Sky({ state, m }: { state: GameState; m: March[] }) {
   const at = state.tick + Math.max(...m.map(m => marchTime(state, CONTENT, m))), to = m[0]!.toId, foe = state.foes[to], owner = ownerOf(state, to);
@@ -237,13 +240,13 @@ function Sky({ state, m }: { state: GameState; m: March[] }) {
   return <small> · 도착하면 {isNight(state, CONTENT, at) ? '🌙 밤' : '☀️ 낮'}{[['우리', state.factions[state.playerFactionId]!.raceId], ['상대', theirs]].map(([who, id]) => power(id!) > 0 && ` · ${who} 공격·방어 +${power(id!)}%`)}</small>;
 }
 /** 이겼을 때 잃을 병력 */
-const Toll = ({ state, m }: { state: GameState; m: March | March[] }) => <p><small>이기면 병력의 약 {Math.round(lossRate(state, CONTENT, m) * 100)}%를 잃고, 지면 영웅만 돌아옵니다.</small></p>;
+const Toll = ({ state, m }: { state: GameState; m: March | March[] }) => !seen(state, CONTENT, [m].flat()[0]!.toId) ? <p className="short">🔭 아직 정찰하지 않아 상대의 병력과 승산을 알 수 없습니다.</p> : <p><small>이기면 병력의 약 {Math.round(lossRate(state, CONTENT, m) * 100)}%를 잃고, 지면 영웅만 돌아옵니다.</small></p>;
 function Versus({ state, m }: { state: GameState; m: March | March[] }) {
-  const [ours, theirs] = powers(state, CONTENT, m);
+  const [ours, theirs] = powers(state, CONTENT, m), known = seen(state, CONTENT, [m].flat()[0]!.toId);
   return (
     <table>
       <thead><tr><th>전투력</th><th>영웅</th><th>병력</th><th>합계</th><th>상대</th></tr></thead>
-      <tbody>{([['attack', '공격'], ['defense', '방어']] as const).map(([k, name]) => <tr key={k}><th>{name}</th><td>{num(ours.hero[k])}</td><td>{num(ours[k] - ours.hero[k])}</td><td><b>{num(ours[k])}</b></td><td>{num(theirs[k])}</td></tr>)}</tbody>
+      <tbody>{([['attack', '공격'], ['defense', '방어']] as const).map(([k, name]) => <tr key={k}><th>{name}</th><td>{num(ours.hero[k])}</td><td>{num(ours[k] - ours.hero[k])}</td><td><b>{num(ours[k])}</b></td><td>{known ? num(theirs[k]) : '?'}</td></tr>)}</tbody>
     </table>
   );
 }
@@ -284,7 +287,7 @@ function Rally({ state, game, toId, first, onDone }: { state: GameState; game: G
           );
         })}
       </ul>
-      {!block && <><p>⏱ {duration(Math.max(...marches.map(m => marchTime(state, CONTENT, m))))} 뒤 공격 · 예상 <Verdict chance={winChance(state, CONTENT, marches)} /><Sky state={state} m={marches} />{aid > 0 && <small> · 연합한 성 {aid}곳이 병력을 보탭니다</small>}</p><Versus state={state} m={marches} /><Toll state={state} m={marches} /></>}
+      {!block && <><p>⏱ {duration(Math.max(...marches.map(m => marchTime(state, CONTENT, m))))} 뒤 공격 · 예상 <Verdict chance={seen(state, CONTENT, toId) ? winChance(state, CONTENT, marches) : null} /><Sky state={state} m={marches} />{aid > 0 && <small> · 연합한 성 {aid}곳이 병력을 보탭니다</small>}</p><Versus state={state} m={marches} /><Toll state={state} m={marches} /></>}
       <button className="primary" disabled={!!block} onClick={() => { const r = game.command({ type: 'rally', marches }); if (r.ok) onDone(); else setError(r.reason); }}>연합공격 떠나기</button>
       {(error || block) && <p className="short" role="status">{error || block}</p>}
     </>
@@ -303,7 +306,7 @@ function Send({ state, game, toId, first, onDone }: { state: GameState; game: Ga
   const m: March = { type: 'march', fromCityId: from.id, toId, heroId: hero.id, troops };
   const block = marchBlock(state, CONTENT, state.playerFactionId, m);
   const mine = ownerOf(state, toId) === state.playerFactionId;
-  const chance = block || mine ? null : winChance(state, CONTENT, m);
+  const fighting = !block && !mine;
   return (
     <>
       <ul className="heroes">
@@ -311,8 +314,8 @@ function Send({ state, game, toId, first, onDone }: { state: GameState; game: Ga
       </ul>
       <p>{camp ? '들판의 부대가 모두 함께 움직입니다' : `${from.name}에서 출발`} · 병력 {num(headcount(troops))}/{num(cap)}명</p>
       {!camp && CONTENT.units.filter(u => from.troops[u.id]).map(u => <Amount key={u.id} label={`${u.icon} ${u.name}`} value={troops[u.id] ?? 0} max={from.troops[u.id] ?? 0} onChange={n => { setHeroId(hero.id); setPicked({ ...troops, [u.id]: n }); }} />)}
-      {!block && <p>⏱ {duration(marchTime(state, CONTENT, m))}{chance !== null && <> · 예상 <Verdict chance={chance} /><Sky state={state} m={[m]} /></>}</p>}
-      {chance !== null && <><Versus state={state} m={m} /><Toll state={state} m={m} /></>}
+      {!block && <p>⏱ {duration(marchTime(state, CONTENT, m))}{fighting && <> · 예상 <Verdict chance={seen(state, CONTENT, toId) ? winChance(state, CONTENT, m) : null} /><Sky state={state} m={[m]} /></>}</p>}
+      {fighting && <><Versus state={state} m={m} /><Toll state={state} m={m} /></>}
       <button className="primary" disabled={!!block} onClick={() => { const r = game.command(m); if (r.ok) onDone(); else setError(r.reason); }}>{mine ? '병력 옮기기' : '공격하러 가기'}</button>
       {(error || block) && <p className="short" role="status">{error || block}</p>}
     </>
@@ -337,6 +340,7 @@ function Battle({ state, r }: { state: GameState; r: Report }) {
       <ol className="rounds" aria-label="라운드마다 남은 병력. 왼쪽이 우리, 오른쪽이 상대">
         {rounds.map(([a, d], i) => <li key={i}><span>{a}</span><i style={{ width: `${a / most * 100}%` }} /><i style={{ width: `${d / most * 100}%` }} /><span>{d}</span></li>)}
       </ol>
+      {r.wounded > 0 && <p className="can">🏥 쓰러진 병사 가운데 {num(r.wounded)}명이 부상병으로 살아남아 병원으로 갔습니다.</p>}
       {!r.won && !r.defend && <p>상대에게 남은 체력: {r.health}%</p>}
       {(prey || field) && r.won && <><p>전리품: {amountText(r.loot)}</p><ul className="items">{r.items.map(x => <ItemCard key={x.id} item={x} />)}</ul></>}
       {r.defend && !r.won && <p>빼앗긴 자원: {amountText(r.loot)}</p>}
