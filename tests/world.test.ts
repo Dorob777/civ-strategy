@@ -8,7 +8,7 @@ import { heroPower } from '../src/core/hero.ts';
 import { enhanceStep, gearSum, itemPower, optionMax, rollItem, sellPrice, type OwnedItem } from '../src/core/item.ts';
 import { realmIncome, realmLevel, realmTroops } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, newGame, position, powers, rallyBlock, realm, researchBlock, respawnIn, resting, runClosed, SCHEMA, stock, sunPower, tick, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
+import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, newGame, position, powers, rallyBlock, realm, researchBlock, respawnIn, resting, runClosed, SCHEMA, stock, sunPower, tick, tradeGoods, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
 import { CONTENT as OLD, put } from './help.ts';
 
 /** 다른 시험에 끼어들지 않게, 들판에 나오는 부대는 WILD로 하는 시험에서만 본다 */
@@ -280,19 +280,37 @@ test('다른 성은 시간이 지나면 스스로 강해진다', () => {
   for (let i = 1; i < list.length; i++) assert(list[i]![0]! > list[i - 1]![0]! && list[i]![1]! > list[i - 1]![1]!);
 });
 
-const gift = (s: GameState, realmId: string) => { s.tick += C.rules.giftSeconds; return go(s, { type: 'gift', cityId: 'home', realmId }); };
+const trade = (s: GameState, realmId: string, give = 'food', take = 'gold') => { s.tick += C.rules.tradeSeconds; return go(s, { type: 'trade', cityId: 'home', realmId, give, take }); };
 const befriend = (s: GameState, ids: string[], favor = 60) => { for (const id of ids) s.realms[id] = { name: null, favor, ally: true, word: null, giftAt: 0, hurt: null }; };
 
-test('선물로 친해지면 상대가 동맹을 제안하고, 승인하거나 거절할 수 있다. 거절하면 친밀도가 크게 내려간다', () => {
+test('무역은 값이 같은 자원을 서로 바꾸고 친밀도를 올린다. 모자라거나 담을 자리가 없으면 할 수 없다', () => {
+  const s = fresh(), home = s.cities.home!, goods = tradeGoods(s, C, home, realm(s, C, 'middle')!);
+  assert.equal(goods.food, goods.gold! * 4);
+  home.resources.food = goods.food!;
+  home.resources.gold = 0;
+  assert(!trade(s, 'middle', 'gold', 'food').ok, '줄 금화가 없다');
+  for (const [a, b] of [['food', 'food'], ['food', 'ore'], ['food', 'metal'], ['x', 'gold'], ['food', 'toString']]) assert(!trade(s, 'middle', a, b).ok);
+  assert(trade(s, 'middle').ok);
+  assert.deepEqual([home.resources.food, home.resources.gold, s.realms.middle!.favor], [0, goods.gold, C.rules.tradeFavor]);
+  home.resources.wood = cityStats(s, C, home).store!;
+  assert(!trade(s, 'middle', 'gold', 'wood').ok, '창고가 가득 찼다');
+  assert.equal(home.resources.gold, goods.gold);
+  s.realms.middle!.favor = 100;
+  assert(trade(s, 'middle', 'gold', 'food').ok, '가장 친해도 무역은 계속한다');
+  assert.equal(s.realms.middle!.favor, 100);
+  valid(s);
+});
+
+test('무역으로 친해지면 상대가 동맹을 제안하고, 승인하거나 거절할 수 있다. 거절하면 친밀도가 크게 내려간다', () => {
   for (const accept of [true, false]) {
     const s = fresh();
-    s.cities.home!.resources.gold = 1e6;
+    s.cities.home!.resources.food = 1e6;
     s.tick = 1;
     assert(!go(s, { type: 'propose', realmId: 'middle' }).ok, '아직 모르는 사이');
     assert(!go(s, { type: 'answer', realmId: 'middle', accept }).ok);
-    assert(gift(s, 'middle').ok);
-    assert(!go(s, { type: 'gift', cityId: 'home', realmId: 'middle' }).ok, '연달아 보낼 수 없다');
-    for (let i = 0; i < 4; i++) { assert.equal(s.realms.middle!.word, null); assert(gift(s, 'middle').ok); }
+    assert(trade(s, 'middle').ok);
+    assert(!go(s, { type: 'trade', cityId: 'home', realmId: 'middle', give: 'food', take: 'gold' }).ok, '연달아 할 수 없다');
+    for (let i = 0; i < 4; i++) { assert.equal(s.realms.middle!.word, null); assert(trade(s, 'middle').ok); }
     assert.equal(s.realms.middle!.word, 'offer');
     valid(s);
     assert(go(s, { type: 'answer', realmId: 'middle', accept }).ok);
@@ -561,7 +579,7 @@ test('아무 명령이나 섞어 보내도 상태가 망가지지 않고, 실패
       const march = () => ({ ...m(pick(Object.keys(s.heroes)), pick(near), random(60)), fromCityId: city });
       const cmd = pick<Command>([
         { type: 'browse', cityId: city }, { type: 'buy', cityId: city, itemId: item, heroId: pick([hero, null]) }, { type: 'sell', cityId: city, itemId: item }, { type: 'equip', cityId: city, itemId: item, heroId: pick([hero, null]) },
-        { type: 'enhance', cityId: city, itemId: item }, { type: 'gift', cityId: city, realmId }, { type: 'propose', realmId }, { type: 'answer', realmId, accept: random(3) > 0 }, { type: 'breakPact', realmId }, { type: 'league', cityId: city, name: '가' }, { type: 'slot', cityId: city, kind: pick(['build', 'research'] as const) }, { type: 'nameRealm', realmId, name: pick(['가', '']) },
+        { type: 'enhance', cityId: city, itemId: item }, { type: 'trade', cityId: city, realmId, give: pick(['food', 'wood', 'x']), take: pick(['gold', 'wood', 'metal']) }, { type: 'propose', realmId }, { type: 'answer', realmId, accept: random(3) > 0 }, { type: 'breakPact', realmId }, { type: 'league', cityId: city, name: '가' }, { type: 'slot', cityId: city, kind: pick(['build', 'research'] as const) }, { type: 'nameRealm', realmId, name: pick(['가', '']) },
         march(), march(), march(), { type: 'rally', marches: [march(), march()].map(x => ({ ...x, toId: boss1.id })) }, { type: 'recall', heroId: hero }, { type: 'dismiss', cityId: city, heroId: hero }, { type: 'hire', cityId: city, heroId: s.cities[city]!.tavern?.offers[0]?.id ?? 'x' },
       ]);
       const before = structuredClone(s);

@@ -3,7 +3,7 @@ import type { Amounts, Content, RealmDef } from './content.ts';
 import type { GameState } from './sim.ts';
 
 /** 플레이어와 얽힌 성만 저장한다. favor: 친밀도 0~100. ally: 동맹인지. word: 상대가 먼저 건넨 말(offer: 동맹 제안, broke: 동맹을 깼다는 소식). 답하면 null.
-    giftAt: 다음 선물을 보낼 수 있는 시각. hurt: 싸워서 줄어든 병력과, 조금씩 늘어 다시 가득 차는 시각 */
+    giftAt: 다음에 무역할 수 있는 시각. hurt: 싸워서 줄어든 병력과, 조금씩 늘어 다시 가득 차는 시각 */
 export interface RealmState { name: string | null; favor: number; ally: boolean; word: 'offer' | 'broke' | null; giftAt: number; hurt: { troops: Amounts; until: number } | null }
 
 /** 다른 성끼리 벌인 일. lords: 점령된 성 → 차지한 성. rise: 점령해서 오른 레벨. pacts: 서로 맺은 동맹, 오래된 것이 앞. news: 최근 소식이 앞 */
@@ -35,7 +35,6 @@ export function realmTroops(state: GameState, content: Content, def: RealmDef): 
 }
 /** 그 성을 지키는 이름 없는 장수의 전투력 */
 export const realmHero = (level: number) => ({ attack: 6 * (level - 1), defense: 5 * (level - 1) });
-export const giftCost = (state: GameState, def: RealmDef): Amounts => ({ gold: 100 * realmLevel(state, def) });
 /** 그 성이 한 시간에 버는 자원 */
 export function realmIncome(state: GameState, content: Content, def: RealmDef): Amounts {
   const level = realmLevel(state, def), order = (id: string) => content.ages.find(a => a.id === id)!.order, now = order(realmAge(content, level));

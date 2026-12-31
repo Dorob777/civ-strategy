@@ -193,7 +193,7 @@ export const CONTENT: Content = {
     buildQueue: 3, refundStarted: 0.5, startPopulation: 80,
     land: 4, landPrices: [500, 1500, 5000, 15000, 45000, 130000].map(gold => ({ gold })),
     researchQueue: 3, trainQueue: 2, slotPrices: { build: [3000, 15000].map(gold => ({ gold })), research: [1000, 3000, 8000, 20000, 45000, 90000, 180000].map(gold => ({ gold })) }, castleLevel: 1, castleAge: 10, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 0.5, heroesPerCity: 5, tavernOffers: 3, tavernSeconds: 4 * 3600,
-    foreignSpeed: 60, giftFavor: 10, giftSeconds: 1800, proposeFavor: 30, offerFavor: 50, refuseFavor: 30, offerChance: 10, breakFavor: 30, breakChance: 3, fadeSeconds: 4 * 3600, allyMax: 20, leagueMin: 5, leagueShare: 15, leagueAid: 0.3, leagueAidMax: 5, realmHeal: 2 * 3600,
+    foreignSpeed: 60, tradeFavor: 10, tradeSeconds: 1800, proposeFavor: 30, offerFavor: 50, refuseFavor: 30, offerChance: 10, breakFavor: 30, breakChance: 3, fadeSeconds: 4 * 3600, allyMax: 20, leagueMin: 5, leagueShare: 15, leagueAid: 0.3, leagueAidMax: 5, realmHeal: 2 * 3600,
     foeChance: 30, foeMax: 4, foeSeconds: 2 * 3600, foeRaid: 30, foeTown: 4, foeShare: 0.5, raidLoss: 15, wallBase: 100, wallLevel: 10, wallHit: 40, wallHeal: 5, shieldSeconds: 15 * 60, lossShare: 0.5, captiveChance: 50,
     realmWars: 2, realmWarChance: 25, realmPactChance: 40, realmPactMax: 60, realmRise: 3, daySeconds: 30 * 60, sunBonus: 16, restFrom: 23, restTo: 7,
     rallyMax: 10, bagMax: 100, shopOffers: 6, sellRate: 0.2, enhanceBonus: 5, enhanceSure: 10, enhanceOdds: [80, 70, 60, 50, 45, 40, 35, 30, 25, 20],

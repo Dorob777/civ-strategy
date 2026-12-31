@@ -3,8 +3,8 @@ import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { RealmDef } from '../core/content.ts';
-import { bloc, giftCost, realmAge, realmLevel, realmState, realmTroops } from '../core/realm.ts';
-import { allied, leagueBlock, leagueIncome, placeName, proposeBlock, realm, realmHeroes, siege, stock, type Command, type GameState } from '../core/sim.ts';
+import { bloc, realmAge, realmLevel, realmState, realmTroops } from '../core/realm.ts';
+import { allied, leagueBlock, leagueIncome, placeName, proposeBlock, realm, realmHeroes, siege, tradeBlock, tradeGoods, type Command, type GameState } from '../core/sim.ts';
 import { ageName, amountText, art, Confirm, duration, effectText, num, Pic, Sheet, sunText, troopText, Wall } from './parts.tsx';
 
 const R = CONTENT.rules;
@@ -15,7 +15,10 @@ export function Realm({ state, def, game, onGo }: { state: GameState; def: Realm
   const [message, setMessage] = useState('');
   const [name, setName] = useState(placeName(state, CONTENT, def.id));
   const race = raceOf(def), r = realmState(state, def.id), wait = r.giftAt - state.tick, { lords } = state.world, lord = lords[def.id], held = Object.keys(lords).filter(id => lords[id] === def.id), friends = bloc(state, def.id);
-  const home = Object.values(state.cities).find(c => c.ownerId === state.playerFactionId)!, cost = giftCost(state, def).gold!, poor = (stock(state, home).gold ?? 0) < cost, block = proposeBlock(state, CONTENT, def.id);
+  const home = Object.values(state.cities).find(c => c.ownerId === state.playerFactionId)!, block = proposeBlock(state, CONTENT, def.id);
+  const [give, setGive] = useState('food'), [take, setTake] = useState('gold');
+  const goods = tradeGoods(state, CONTENT, home, def), tradable = CONTENT.resources.filter(x => goods[x.id]), stuck = tradeBlock(state, CONTENT, home, def, give, take);
+  const choose = (label: string, value: string, set: (id: string) => void) => <label>{label} <select value={value} onChange={e => set(e.target.value)}>{tradable.map(x => <option key={x.id} value={x.id}>{x.icon} {x.name} {num(goods[x.id]!)}</option>)}</select></label>;
   const { shield } = siege(state, CONTENT, def.id);
   const run = (cmd: Command, done: () => string) => { const x = game.command(cmd); setMessage(x.ok ? done() : x.reason); };
   return (
@@ -28,12 +31,13 @@ export function Realm({ state, def, game, onGo }: { state: GameState; def: Realm
       <Wall state={state} id={def.id} />
       <h3>외교</h3>
       <div className="amount"><span>친밀도</span><b>{r.favor}/100</b><progress max={100} value={r.favor} aria-label="친밀도" /></div>
-      <button disabled={wait > 0 || r.favor >= 100 || poor} onClick={() => run({ type: 'gift', cityId: home.id, realmId: def.id }, () => `친밀도가 ${R.giftFavor} 올랐습니다.`)}>금화 {num(cost)} 선물하기 (친밀도 +{R.giftFavor}){wait > 0 ? ` · ${duration(wait)} 뒤` : poor ? ' · 금화 부족' : ''}</button>
+      <div className="trade">{choose('줄 자원', give, id => { if (id === take) setTake(give); setGive(id); })}<span aria-hidden="true">⇄</span>{choose('받을 자원', take, id => { if (id === give) setGive(take); setTake(id); })}</div>
+      <button disabled={!!stuck} onClick={() => run({ type: 'trade', cityId: home.id, realmId: def.id, give, take }, () => `무역했습니다. 지금 친밀도는 ${game.state!.realms[def.id]!.favor}입니다.`)}>무역하기 (친밀도 +{R.tradeFavor}){wait > 0 ? ` · ${duration(wait)} 뒤` : stuck ? ` · ${stuck}` : ''}</button>
       {r.ally
         ? <Confirm label="동맹 깨기" text="친밀도가 0이 됩니다. 동맹을 깰까요?" yes="깨기" no="그만두기" onYes={() => run({ type: 'breakPact', realmId: def.id }, () => '동맹을 깼습니다.')} />
         : <button className="primary" disabled={!!block} onClick={() => run({ type: 'propose', realmId: def.id }, () => game.state!.realms[def.id]!.ally ? '제안을 받아들였습니다. 이제 동맹입니다.' : `제안을 거절했습니다. 친밀도가 ${R.refuseFavor} 내려갔습니다.`)}>동맹 제안하기 · {block ?? `받아들일 확률 ${r.favor}%`}</button>}
       <p role="status">{message}</p>
-      <p><small>동맹끼리는 공격할 수 없습니다. 친밀도가 {R.offerFavor}이 되면 상대가 먼저 제안하기도 합니다. 제안을 거절하면 친밀도가 {R.refuseFavor} 내려갑니다. 동맹의 친밀도는 {duration(R.fadeSeconds)}마다 1씩 식고, {R.breakFavor}보다 낮으면 상대가 동맹을 깰 수 있습니다.</small></p>
+      <p><small>무역은 값이 같은 자원을 서로 바꾸는 것이라 손해가 없습니다. 동맹끼리는 공격할 수 없습니다. 친밀도가 {R.offerFavor}이 되면 상대가 먼저 제안하기도 합니다. 제안을 거절하면 친밀도가 {R.refuseFavor} 내려갑니다. 동맹의 친밀도는 {duration(R.fadeSeconds)}마다 1씩 식고, {R.breakFavor}보다 낮으면 상대가 동맹을 깰 수 있습니다.</small></p>
       <h3>공격</h3>
       <p><small>이길 때마다 내구도가 {R.wallHit} 깎이고 자원의 {R.raidLoss}%를 빼앗습니다. 내구도가 0이 되면 함락됩니다. 내구도는 한 시간에 {R.wallHeal}씩 회복합니다. 성을 친 부대는 바로 돌아오고, 빼앗은 자원은 그 부대가 닿을 때 성에 들어갑니다.</small></p>
       <button disabled={r.ally || shield > 0} onClick={onGo}>{r.ally ? '동맹은 공격할 수 없습니다' : shield ? '보호막이 있습니다' : '이곳으로 출정'}</button>

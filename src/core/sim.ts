@@ -3,7 +3,7 @@ import { armyPower, nextRandom, resolveBattle, type BattleResult, type BattleUni
 import type { AgeDef, Amounts, Content, Effect, MonsterDef, RealmDef, Requirement, ScenarioDef, Step } from './content.ts';
 import { baseCap, classOf, gradeOf, heroPower, recruit, roleStat, startHeroes, type HeroState, type Recruit } from './hero.ts';
 import { enhanceStep, gearSum, itemGrade, itemOdds, kindOf, rollItem, sellPrice, type Item, type OwnedItem } from './item.ts';
-import { bloc, freshWorld, giftCost, realmAge, realmHero, realmIncome, realmLevel, realmState, realmTroops, type News, type RealmState, type WorldState } from './realm.ts';
+import { bloc, freshWorld, realmAge, realmHero, realmIncome, realmLevel, realmState, realmTroops, type News, type RealmState, type WorldState } from './realm.ts';
 
 export const SCHEMA = 8;
 
@@ -106,7 +106,7 @@ export type Command =
   | { type: 'equip'; cityId: string; itemId: string; heroId: string | null } // heroId가 null이면 벗긴다
   | { type: 'enhance'; cityId: string; itemId: string }
   | { type: 'nameRealm'; realmId: string; name: string }
-  | { type: 'gift'; cityId: string; realmId: string }
+  | { type: 'trade'; cityId: string; realmId: string; give: string; take: string }
   | { type: 'propose'; realmId: string } // 동맹을 제안한다. 거절당할 수 있다
   | { type: 'answer'; realmId: string; accept: boolean } // 상대의 제안에 답한다. 동맹이 깨진 소식에는 어느 쪽이든 확인했다는 뜻이다
   | { type: 'breakPact'; realmId: string }
@@ -296,6 +296,19 @@ function pay(state: GameState, city: CityState, cost: Amounts) {
     left -= n;
   }
 }
+/** 이 도시부터 차례로 창고에 담고, 다 담지 못한 양을 돌려준다. 금화는 한도가 없다 */
+function stow(state: GameState, content: Content, city: CityState, goods: Amounts): number {
+  let over = 0;
+  for (let [id, left] of Object.entries(goods)) {
+    for (const c of allies(state, city)) {
+      const room = content.resources.find(r => r.id === id)!.unlimited ? left : Math.max(0, (cityStats(state, content, c).store ?? 0) - (c.resources[id] ?? 0)), n = Math.min(left, room);
+      add(c.resources, { [id]: n });
+      left -= n;
+    }
+    over += left;
+  }
+  return over;
+}
 export const headcount = (troops: Amounts): number => Object.values(troops).reduce((a, b) => a + b, 0);
 
 export const cityTasks = <K extends Task['kind']>(state: GameState, cityId: string, kind: K) =>
@@ -416,6 +429,18 @@ export function trainBlock(state: GameState, content: Content, city: CityState, 
   if (cityTasks(state, city.id, 'train').filter(t => laneOf(content, t) === `train:${hall.id}`).length >= content.rules.trainQueue) return '이 훈련소의 훈련 대기열이 가득 찼습니다';
   if (city.population < def.population * count) return '인구가 부족합니다';
   return shortage(state, content, city, times(def.cost, count));
+}
+
+/** 이 성과 한 번에 바꾸는 자원과 양. 모두 값이 같다. 금화 1은 다른 자원 4와 같고, 센 성일수록 크게 거래한다 */
+export const tradeGoods = (state: GameState, content: Content, city: CityState, def: RealmDef): Amounts =>
+  Object.fromEntries(Object.keys(realmIncome(state, content, def)).map(id => content.resources.find(r => r.id === id)!).filter(r => meets(state, content, city, { type: 'age', id: r.ageId })).map(r => [r.id, (r.unlimited ? 25 : 100) * realmLevel(state, def)]));
+/** 지금 무역할 수 없는 이유. 할 수 있으면 null */
+export function tradeBlock(state: GameState, content: Content, city: CityState, def: RealmDef, give: string, take: string): string | null {
+  const goods = tradeGoods(state, content, city, def);
+  if (give === take || !own(goods, give) || !own(goods, take)) return '바꿀 수 없는 자원입니다';
+  if (realmState(state, def.id).giftAt > state.tick) return '조금 뒤에 다시 무역할 수 있습니다';
+  const room = content.resources.find(r => r.id === take)!.unlimited ? Infinity : allies(state, city).reduce((n, c) => n + Math.max(0, (cityStats(state, content, c).store ?? 0) - (c.resources[take] ?? 0)), 0);
+  return shortage(state, content, city, { [give]: goods[give]! }) ?? (room < goods[take]! ? '받을 자원을 담을 창고 자리가 부족합니다' : null);
 }
 
 /** 이 성에 동맹을 제안할 수 없는 이유. 할 수 있으면 null */
@@ -1046,11 +1071,7 @@ function diplomacy(state: GameState, content: Content) {
   const { rules } = content, chance = (percent: number) => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v * 100 < percent; };
   const lead = state.league && state.cities[state.league.cityId]!, rest = resting(state, content);
   // 몫은 연합장의 성에 먼저 담고, 차면 같은 주인의 다른 성에 담는다. 모든 창고가 차면 더 받지 못한다. 금화는 한도가 없다
-  if (lead) for (let [id, left] of Object.entries(leagueIncome(state, content))) for (const c of allies(state, lead)) {
-    const room = content.resources.find(r => r.id === id)!.unlimited ? left : Math.max(0, (cityStats(state, content, c).store ?? 0) - (c.resources[id] ?? 0)), n = Math.min(left, room);
-    add(c.resources, { [id]: n });
-    left -= n;
-  }
+  if (lead) stow(state, content, lead, leagueIncome(state, content));
   for (const [id, r] of Object.entries(state.realms)) {
     if (r.ally) {
       if (state.tick % rules.fadeSeconds === 0) r.favor = Math.max(0, r.favor - 1);
@@ -1283,13 +1304,14 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
       for (const m of cmd.marches) depart(m, fightAt, rallyId);
       return { ok: true };
     }
-    case 'gift': {
-      const r = realmState(state, other!.id), cost = giftCost(state, other!);
-      const block = r.giftAt > state.tick ? '조금 뒤에 다시 선물할 수 있습니다' : r.favor >= 100 ? '친밀도가 가장 높습니다' : shortage(state, content, city, cost);
+    case 'trade': {
+      const block = tradeBlock(state, content, city, other!, cmd.give, cmd.take);
       if (block) return fail(block);
-      pay(state, city, cost);
-      const { giftFavor, giftSeconds, offerFavor } = content.rules, favor = Math.min(100, r.favor + giftFavor);
-      state.realms[other!.id] = { ...r, favor, giftAt: state.tick + giftSeconds };
+      const r = realmState(state, other!.id), goods = tradeGoods(state, content, city, other!);
+      pay(state, city, { [cmd.give]: goods[cmd.give]! });
+      stow(state, content, city, { [cmd.take]: goods[cmd.take]! });
+      const { tradeFavor, tradeSeconds, offerFavor } = content.rules, favor = Math.min(100, r.favor + tradeFavor);
+      state.realms[other!.id] = { ...r, favor, giftAt: state.tick + tradeSeconds };
       // 충분히 친해진 순간 상대가 먼저 동맹을 제안한다
       if (r.favor < offerFavor && favor >= offerFavor && !resting(state, content) && !proposeBlock(state, content, other!.id)) state.realms[other!.id]!.word = 'offer';
       return { ok: true };
