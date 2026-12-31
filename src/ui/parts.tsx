@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
+import { josa } from '../content/lines.ts';
 import type { Amounts, Effect, Requirement, Step } from '../core/content.ts';
 import { castleBonus, cityStats, defence, meets, siege, slotPrice, stock, taskName, taskTime, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
 
@@ -23,7 +24,7 @@ export function Confirm({ label, onYes, ...ask }: { label: string; text: string;
   return <Ask {...ask} onYes={() => { setAsking(false); onYes(); }} onNo={() => setAsking(false)} />;
 }
 export function Ask({ text, yes, no, onYes, onNo }: { text: string; yes: string; no: string; onYes: () => void; onNo: () => void }) {
-  return <div className="ask" role="alert"><p>{text}</p><button className="danger" onClick={onYes}>{yes}</button><button onClick={onNo}>{no}</button></div>;
+  return <div className="ask" role="alert"><p>{josa(text)}</p><button className="danger" onClick={onYes}>{yes}</button><button onClick={onNo}>{no}</button></div>;
 }
 
 /** 아래에서 올라오는 창. 바깥을 누르면 닫힌다 */

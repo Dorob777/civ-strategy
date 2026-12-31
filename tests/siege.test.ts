@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CONTENT as REAL } from '../src/content/index.ts';
-import { oath } from '../src/content/lines.ts';
+import { josa, oath } from '../src/content/lines.ts';
 import type { Content } from '../src/core/content.ts';
 import { realmTroops } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
@@ -233,4 +233,9 @@ test('영웅마다 충성의 말이 다르고, 같은 영웅은 늘 같은 말�
   assert.deepEqual(oath('h1', '이름1', '새벽성'), all[1]);
   assert(new Set(all.map(x => x.voice)).size === 10 && new Set(all.map(x => x.text)).size > 150);
   assert(all.every(x => !/[{}]/.test(x.text)));
+});
+
+test('조사는 앞 글자의 받침에 맞춘다', () => {
+  assert.equal(josa('서울을(를) 광주을(를) 서울(으)로 광주(으)로 부산(으)로 카엘이라(라) 미라이다(다)'), '서울을 광주를 서울로 광주로 부산으로 카엘이라 미라다');
+  for (let i = 0; i < 300; i++) for (const n of ['카엘', '미라']) assert.doesNotMatch(oath(`h${i}`, n, '서울').text, /[가-힣]\([가-힣]+\)|서울를|카엘라|미라이라/);
 });

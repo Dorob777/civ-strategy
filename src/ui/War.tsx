@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
+import { josa } from '../content/lines.ts';
 import type { Amounts, MonsterDef } from '../core/content.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmLevel, realmState } from '../core/realm.ts';
@@ -158,7 +159,7 @@ function Foe({ state, foe, onGo }: { state: GameState; foe: FoeState; onGo: () =
   return (
     <>
       <div className="realm"><Pic src={`h-${def.raceId}-${foe.sex}.webp`} /><p>{CONTENT.races.find(r => r.id === def.raceId)!.name} {CONTENT.classes.find(c => c.id === foe.classId)!.name} Lv.{foe.level}<br /><small>{placeName(state, CONTENT, def.id)}의 부대 · {troopText(foe.troops)}</small></p></div>
-      {foe.goneAt !== null ? <p>들판을 떠났습니다.</p> : raid ? <p className="short">{state.cities[foe.toId]!.name}을(를) 공격하러 오고 있습니다. {duration(left)} 뒤에 도착합니다. 막지 못하면 그 성의 자원 {CONTENT.rules.raidLoss}%를 빼앗기고 내구도가 {CONTENT.rules.wallHit} 깎입니다.</p> : <p>{placeName(state, CONTENT, foe.toId)}(으)로 가고 있습니다. {duration(left)} 뒤에 도착하면 들판에서 사라집니다.</p>}
+      {foe.goneAt !== null ? <p>들판을 떠났습니다.</p> : raid ? <p className="short">{josa(`${state.cities[foe.toId]!.name}을(를)`)} 공격하러 오고 있습니다. {duration(left)} 뒤에 도착합니다. 막지 못하면 그 성의 자원 {CONTENT.rules.raidLoss}%를 빼앗기고 내구도가 {CONTENT.rules.wallHit} 깎입니다.</p> : <p>{josa(`${placeName(state, CONTENT, foe.toId)}(으)로`)} 가고 있습니다. {duration(left)} 뒤에 도착하면 들판에서 사라집니다.</p>}
       <p>이기면: 금화 약 {num(gain.gold)}, 장비 {gain.drops}개, 자재 약 {num(gain.spoils)}, 경험치 {num(gain.xp)}. 그 성의 수비군도 줄어들어 {duration(CONTENT.rules.realmHeal)}에 걸쳐 회복합니다.</p>
       <button className="primary" disabled={ally || foe.goneAt !== null} onClick={onGo}>{ally ? '동맹의 부대입니다' : '들판에서 막아서기'}</button>
     </>

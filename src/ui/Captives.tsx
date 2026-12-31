@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
-import { oath } from '../content/lines.ts';
+import { josa, oath } from '../content/lines.ts';
 import { gradeOf, type Recruit } from '../core/hero.ts';
 import { housed, type CityState, type GameState } from '../core/sim.ts';
 import { face, Hero } from './Heroes.tsx';
@@ -42,7 +42,7 @@ export function Captives({ state, city, game, onMoment }: { state: GameState; ci
   };
   return (
     <>
-      <p>{city.name}을(를) 지키다 사로잡힌 영웅입니다. 받아들이면 이 성에 머뭅니다.{full && <b className="short"> 이 성의 영웅 자리가 다 찼습니다.</b>}</p>
+      <p>{josa(`${city.name}을(를)`)} 지키다 사로잡힌 영웅입니다. 받아들이면 이 성에 머뭅니다.{full && <b className="short"> 이 성의 영웅 자리가 다 찼습니다.</b>}</p>
       <ul className="heroes">
         {city.captives.map(h => (
           <Hero key={h.id} state={state} hero={h}>
