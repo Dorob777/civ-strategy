@@ -1,5 +1,6 @@
 /* 저장 내용의 변환과 검사. 어디에 저장하는지는 모른다(app/storage.ts) */
-import type { Content } from './content.ts';
+import { STATS, type Content } from './content.ts';
+import { startHeroes } from './hero.ts';
 import { fits, newGame, onSite, SCHEMA, settle, type GameState } from './sim.ts';
 
 export interface SaveFile { seq: number; savedAt: number; state: GameState }
@@ -64,6 +65,16 @@ export const MIGRATIONS: Migrations = {
       reports: s.reports.map(({ cityId, ...r }: any) => ({ ...r, placeId: cityId })),
     };
   },
+  // 5: 영웅의 능력치와 직업과 등급, 선술집. 그때의 영웅은 종족마다 정해진 시작 영웅뿐이었다. 레벨과 경험치는 그대로 잇는다
+  4: (s, content) => {
+    const born = (id: string) => startHeroes(content, id.slice(0, id.lastIndexOf('-'))).find(h => h.id === id)!;
+    return {
+      ...s,
+      heroes: Object.fromEntries(Object.entries<any>(s.heroes).map(([id, h]) => [id, { ...born(id), level: h.level, xp: h.xp, ownerId: h.ownerId, cityId: h.cityId }])),
+      cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => [id, { ...c, tavern: null }])),
+      reports: s.reports.map((r: any) => ({ ...r, heroName: born(r.heroId).name })),
+    };
+  },
 };
 
 export const encode = (file: SaveFile): string => JSON.stringify(file);
@@ -82,14 +93,12 @@ export function decode(raw: string, content: Content, migrations = MIGRATIONS, t
       if (!step) return { ok: false, error: `버전 ${v} 저장을 바꿀 방법이 없습니다` };
       state = { ...step(state, content), schemaVersion: v + 1 };
     }
-    // 업데이트로 늘어난 세력, 도시, 자원지, 영웅을 진행 중인 세계에 더한다. 이미 있는 것은 그대로 둔다
+    // 업데이트로 늘어난 세력, 도시, 자원지를 진행 중인 세계에 더한다. 이미 있는 것은 그대로 둔다
     if (isObj(state.factions) && isObj(state.cities) && content.scenarios.some(x => x.id === state.scenarioId)) {
       const added = newGame(content, state.scenarioId, 0, (state.factions as any)[state.playerFactionId]?.raceId);
       state.factions = { ...added.factions, ...state.factions };
       state.cities = { ...added.cities, ...state.cities };
       if (isObj(state.sites)) state.sites = { ...added.sites, ...state.sites };
-      // 처음 머물 도시를 그사이 잃었거나 빼앗았으면 그 도시의 주인을 따른다
-      if (isObj(state.heroes)) for (const h of Object.values(added.heroes)) if (!Object.hasOwn(state.heroes, h.id)) state.heroes[h.id] = { ...h, ownerId: state.cities[h.cityId!].ownerId };
     }
     const problems = checkState(state, content);
     if (problems.length) return { ok: false, error: problems.join(', ') };
@@ -192,8 +201,21 @@ export function checkState(s: any, content: Content): string[] {
   if (!isObj(s.heroes) || !isObj(s.armies) || !Array.isArray(s.reports)) return [...errors, '영웅, 부대, 전투 기록이 없습니다'];
   const isPlace = (id: unknown) => typeof id === 'string' && (Object.hasOwn(cities, id) || Object.hasOwn(sites, id));
   const leading = Object.values<any>(s.armies).map(a => a?.heroId);
+  const isHero = (h: any, id: unknown) => {
+    const race = isObj(h) && content.races.find(r => r.id === h.raceId), base = isObj(h) ? h.base : null;
+    return !!race && h.id === id && typeof id === 'string' && (numbered('h', id) || startHeroes(content, race.id).some(x => x.id === id)) && (h.sex === 'm' || h.sex === 'f') && typeof h.name === 'string' && !!h.name
+      && content.roles.some(r => r.id === h.roleId) && content.classes.some(c => c.id === h.classId) && isInt(h.grade) && !!content.grades[h.grade - 1] && isObj(base) && STATS.every(k => isInt(base[k]))
+      && isInt(h.xp) && isInt(h.level) && h.level >= 1 && h.level <= content.rules.heroMaxLevel;
+  };
+  const offered = new Set<string>();
+  /** 고용하면 영웅의 ID가 되므로 어디에도 겹치면 안 된다 */
+  const isOffer = (h: any) => isHero(h, h?.id) && !('ownerId' in h) && !('cityId' in h) && !Object.hasOwn(s.heroes, h.id) && !offered.has(h.id) && !!offered.add(h.id);
+  for (const c of Object.values<any>(cities)) {
+    if (c.tavern !== null && !(isObj(c.tavern) && isInt(c.tavern.until) && Array.isArray(c.tavern.offers) && c.tavern.offers.every(isOffer))) errors.push(`도시 "${c.id}"의 선술집이 잘못됐습니다`);
+    if (Object.values<any>(s.heroes).filter(h => h?.cityId === c.id).length > content.rules.heroesPerCity) errors.push(`도시 "${c.id}"의 영웅이 너무 많습니다`);
+  }
   for (const [id, h] of Object.entries<any>(s.heroes))
-    if (!isObj(h) || h.id !== id || !content.heroes.some(d => d.id === id) || !hasFaction(h.ownerId) || !isInt(h.xp) || !isInt(h.level) || h.level < 1 || h.level > content.rules.heroMaxLevel
+    if (!isHero(h, id) || !hasFaction(h.ownerId)
       || (h.cityId === null ? leading.filter(x => x === id).length !== 1 : typeof h.cityId !== 'string' || !Object.hasOwn(cities, h.cityId) || (cities[h.cityId] as any).ownerId !== h.ownerId))
       errors.push(`영웅 "${id}"의 내용이 잘못됐습니다`);
   for (const [id, a] of Object.entries<any>(s.armies)) {
@@ -203,7 +225,7 @@ export function checkState(s: any, content: Content): string[] {
       || !isInt(a.departAt) || !isInt(a.arriveAt) || a.arriveAt < a.departAt) errors.push(`부대 "${id}"의 내용이 잘못됐습니다`);
   }
   for (const r of s.reports)
-    if (!isObj(r) || typeof r.id !== 'string' || !isInt(r.tick) || !isInt(r.xp) || !isInt(r.levels) || typeof r.won !== 'boolean' || !content.heroes.some(h => h.id === r.heroId) || !isPlace(r.placeId)
+    if (!isObj(r) || typeof r.id !== 'string' || !isInt(r.tick) || !isInt(r.xp) || !isInt(r.levels) || typeof r.won !== 'boolean' || typeof r.heroId !== 'string' || typeof r.heroName !== 'string' || !isPlace(r.placeId)
       || ![r.sent, r.left, r.enemy, r.enemyLeft].every(x => amounts(x, isUnit)) || !amounts(r.loot, isResource)
       || !Array.isArray(r.rounds) || !r.rounds.every(x => Array.isArray(x) && x.length === 2 && x.every(isInt))) errors.push('전투 기록이 잘못됐습니다');
   return errors;

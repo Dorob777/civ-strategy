@@ -9,12 +9,13 @@ import { cityStats, cityTasks, execute, headcount, newGame, runClosed, tick, tro
 
 // 실제 균형이 바뀌어도 깨지지 않게 수치를 정해 둔다
 const C: Content = structuredClone(CONTENT);
-for (const r of C.races) r.effects = [];
-Object.assign(C.rules, { trainQueue: 2, cityDefense: 0, retreat: 0.3, captureKeep: 0.5, heroXp: 10, heroMaxLevel: 5, startPopulation: 80 });
+for (const x of [...C.races, ...C.classes]) x.effects = [];
+C.grades.forEach((g, i) => { g.points = 4 + i; g.perLevel = 1 + i; }); // 병력의 규칙을 보는 시험이라 영웅의 전투력은 아주 작게 둔다. 영웅은 hero.test.ts에서 본다
+Object.assign(C.rules, { trainQueue: 2, cityDefense: 0, retreat: 0.3, captureKeep: 0.5, heroXp: 10, heroMaxLevel: 5, heroRatio: 0, startPopulation: 80 });
 Object.assign(C.units[0]!, { attack: 2, defense: 0, hp: 10, speed: 60, cost: { food: 10 }, time: 5, population: 1 });
 Object.assign(C.units[1]!, { attack: 4, defense: 0, hp: 5, speed: 120, cost: { food: 10, wood: 10 }, time: 5, population: 1 });
-Object.assign(C.heroes[0]!, { troopCap: { base: 50, perLevel: 10 }, effects: { attack: { base: 10, perLevel: 5 } } });
-Object.assign(C.heroes[1]!, { troopCap: { base: 20, perLevel: 2 }, effects: { produce: { base: 10, perLevel: 1 } } });
+Object.assign(C.roles.find(r => r.id === 'attack')!, { troopCap: { base: 50, perLevel: 10 }, effects: { attack: { base: 10, perLevel: 5 } } });
+Object.assign(C.roles.find(r => r.id === 'finance')!, { troopCap: { base: 20, perLevel: 2 }, effects: { produce: { base: 10, perLevel: 1 } } });
 const [home, middle, far] = C.scenarios[0]!.cities as [any, any, any];
 Object.assign(home, { x: 0, y: 0, troops: { clubman: 40, slinger: 20 } });
 Object.assign(middle, { x: 30, y: 40, troops: { clubman: 10 } });
@@ -34,7 +35,7 @@ test('시험용 자료와 시작 상태가 정상이다', () => {
 test('검사기가 잘못된 병종, 영웅, 시작 배치를 잡는다', () => {
   for (const breakIt of [
     (c: Content) => { c.units[0]!.hp = 0; }, (c: Content) => { c.units[0]!.cost.gem = 1; }, (c: Content) => { c.units[0]!.speed = 0; }, (c: Content) => { c.units[1]!.id = 'clubman'; },
-    (c: Content) => { c.heroes[0]!.roleId = 'cook'; }, (c: Content) => { c.heroes[0]!.troopCap.perLevel = 0; }, (c: Content) => { c.heroes[0]!.effects.attack!.base = 0.5; },
+    (c: Content) => { c.races[0]!.classes = ['cook']; }, (c: Content) => { c.roles[0]!.troopCap.perLevel = 0; }, (c: Content) => { c.roles[0]!.effects.attack!.base = 0.5; },
     (c: Content) => { c.scenarios[0]!.cities[1]!.troops = { ghost: 1 }; }, (c: Content) => { Object.assign(c.scenarios[0]!.cities[1]!, { x: 0, y: 0 }); },
     (c: Content) => { c.rules.retreat = 2; }, (c: Content) => { c.rules.heroXp = 0; },
   ]) {

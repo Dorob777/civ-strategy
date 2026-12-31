@@ -18,7 +18,9 @@ export function toV3(state: GameState): any {
   const { sites, ...s }: any = structuredClone(state);
   for (const f of Object.values<any>(s.factions)) { delete f.techs; delete f.raceId; }
   for (const c of Object.values<any>(s.cities)) { c.buildings = { ...levels(c), lumber: sites[`${c.id}-forest`]?.level ?? 1 };
-    for (const b of ['house', 'farm']) c.buildings[b] = Math.floor(1 + (c.buildings[b] - 1) * 0.6); delete c.land; }
+    for (const b of ['house', 'farm']) c.buildings[b] = Math.floor(1 + (c.buildings[b] - 1) * 0.6); delete c.land; delete c.tavern; }
+  if (s.heroes) for (const [id, h] of Object.entries<any>(s.heroes)) s.heroes[id] = { id, ownerId: h.ownerId, level: h.level, xp: h.xp, cityId: h.cityId };
+  for (const r of s.reports ?? []) delete r.heroName;
   for (const t of Object.values<any>(s.tasks)) { delete t.at; if (t.kind === 'build') t.level = s.cities[t.cityId].buildings[t.buildingId] + 1; }
   for (const a of Object.values<any>(s.armies)) { a.fromCityId = a.fromId; a.toCityId = a.toId; delete a.fromId; delete a.toId; }
   return { ...s, schemaVersion: 3, contentVersion: '3' };

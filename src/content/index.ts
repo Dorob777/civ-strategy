@@ -1,6 +1,6 @@
 /* 게임 자료. 이름과 도시 배치는 모두 임시다(결정 필요 D17). ID는 배포한 뒤에 바꾸거나 지우지 않는다.
    성장 속도는 node tools/pace.ts로 잰다 */
-import type { AgeDef, Amounts, BuildingDef, Content, HeroDef, RaceDef, Requirement, SiteDef, TechDef } from '../core/content.ts';
+import type { AgeDef, Amounts, BuildingDef, ClassDef, Content, GradeDef, RaceDef, Requirement, SiteDef, TechDef } from '../core/content.ts';
 
 const LEVELS = 12;
 /** base에서 레벨마다 growth배. 읽기 쉽게 앞 두 자리만 남긴다 */
@@ -49,6 +49,7 @@ const buildings: BuildingDef[] = [
   building('mine', '광산', '⛏️', 0, '금속을 캡니다. 청동기 시대부터 지을 수 있습니다.', { wood: 200, stone: 150, gold: 80 }, 75, n => ({ 'produce:metal': curve(250, 1.45, n) }),
     n => [inAge('bronze'), ...need('town', Math.max(4, n - 1))]),
   building('lab', '연구소', '📜', 0, '새 기술을 배웁니다. 배운 기술은 모든 도시가 함께 쓰고, 다음 시대를 여는 데 필요합니다.', { wood: 70, stone: 50, gold: 20 }, 35, n => ({ researchSpeed: 10 * n }), n => need('town', Math.max(2, n - 1))),
+  building('tavern', '선술집', '🍺', 0, '떠돌이 영웅이 찾아옵니다. 능력치를 보고 고용하세요. 레벨이 오르면 높은 등급이 더 자주 옵니다.', { food: 80, wood: 60, gold: 30 }, 40, n => ({ heroLuck: n }), n => need('town', Math.max(2, n - 1))),
 ];
 
 const MIN = 60, HOUR = 3600;
@@ -93,38 +94,51 @@ const techs: TechDef[] = [
 ];
 
 // 이름과 수치는 임시다. 장점의 크기를 비슷하게 하고, 센 장점에는 약점을 붙인다
-const race = (id: string, name: string, icon: string, about: string, effects: Amounts): RaceDef => ({ id, name, icon, about, effects: Object.entries(effects).map(([stat, value]) => ({ stat, value })) });
+const effects = (list: Amounts) => Object.entries(list).map(([stat, value]) => ({ stat, value }));
+const race = (id: string, name: string, icon: string, about: string, more: Amounts, classes: string[], m: string, f: string): RaceDef => ({ id, name, icon, about, effects: effects(more), classes, names: { m: m.split(' '), f: f.split(' ') } });
 const races: RaceDef[] = [
-  race('human', '인간', '🧑', '빨리 짓고 빨리 배웁니다. 약점이 없습니다.', { buildSpeed: 20, researchSpeed: 20 }),
-  race('elf', '엘프', '🧝', '숲을 다루고 활을 잘 쏩니다.', { 'back:attack': 20, 'boost:wood': 25, 'front:defense': -10 }),
-  race('darkelf', '다크 엘프', '🌘', '빠르게 다가가 먼저 칩니다.', { marchSpeed: 20, attack: 12, cityDefense: -15 }),
-  race('dwarf', '드워프', '⛏️', '돌과 쇠를 잘 캐고 성을 단단히 지킵니다.', { 'boost:stone': 30, 'boost:metal': 25, cityDefense: 20, marchSpeed: -15 }),
-  race('orc', '오크', '👹', '앞줄이 거세고 병사를 빨리 모읍니다.', { 'front:attack': 25, trainSpeed: 25, researchSpeed: -15 }),
-  race('beast', '수인족', '🐺', '누구보다 빨리 움직이고 식량을 많이 거둡니다.', { marchSpeed: 40, 'boost:food': 20, attack: 5, cityDefense: -15 }),
-  race('dragon', '드래곤족', '🐉', '강한 힘으로 무너뜨리지만 병사를 모으는 데 오래 걸립니다.', { attack: 18, cityDefense: -10, trainSpeed: -25 }),
-  race('angel', '천족', '🕊️', '성을 지키는 데 가장 강하고 순례자가 금화를 가져옵니다.', { cityDefense: 60, 'boost:gold': 15, attack: -8 }),
-  race('demon', '마족', '😈', '영웅이 더 많은 병력을 이끕니다.', { troopCap: 20, attack: 5, 'boost:food': -10 }),
-  race('undead', '언데드', '💀', '쓰러진 병사 일부가 다시 일어납니다.', { revive: 25, 'boost:gold': -10 }),
+  race('human', '인간', '🧑', '빨리 짓고 빨리 배웁니다. 약점이 없습니다.', { buildSpeed: 20, researchSpeed: 20 }, ['sword', 'spear', 'crossbow', 'mage'], '카엘 로웬 다리안 에드릭 토빈 가레스', '미라 엘렌 로잘린 이소벨 케이트 브리엔'),
+  race('elf', '엘프', '🧝', '숲을 다루고 활을 잘 쏩니다.', { 'back:attack': 20, 'boost:wood': 25, 'front:defense': -10 }, ['bow', 'blade', 'spear', 'mage'], '실린 타엘론 에란디르 파엘 루시온 아르웰', '페어나 네리엘 실비아 이스라 엘라린 미리엔'),
+  race('darkelf', '다크 엘프', '🌘', '빠르게 다가가 먼저 칩니다.', { marchSpeed: 20, attack: 12, cityDefense: -15 }, ['blade', 'bow', 'crossbow', 'warlock'], '바르카 드라이젠 말락 제르온 녹티스 벨로스', '네리사 샤이라 드리나 모르웬 세실라 자이라'),
+  race('dwarf', '드워프', '⛏️', '돌과 쇠를 잘 캐고 성을 단단히 지킵니다.', { 'boost:stone': 30, 'boost:metal': 25, cityDefense: 20, marchSpeed: -15 }, ['mace', 'axe', 'sword', 'crossbow'], '토르간 두린다 발가르 그림볼트 오릭 하르덴', '브리나 헬가 잉그라 토라 군나 마그다'),
+  race('orc', '오크', '👹', '앞줄이 거세고 병사를 빨리 모읍니다.', { 'front:attack': 25, trainSpeed: 25, researchSpeed: -15 }, ['axe', 'mace', 'blade', 'warlock'], '부르칸 그롬바 자그라 우르독 카르낙 모르가쉬', '우즈카 가르샤 나즈라 로크타 샤그나 드루가'),
+  race('beast', '수인족', '🐺', '누구보다 빨리 움직이고 식량을 많이 거둡니다.', { marchSpeed: 40, 'boost:food': 20, attack: 5, cityDefense: -15 }, ['spear', 'axe', 'bow', 'warlock'], '라칸 울가르 펜릭 카이오 시로 바루크', '니아 루파 타마라 시라 라이카 유나'),
+  race('dragon', '드래곤족', '🐉', '강한 힘으로 무너뜨리지만 병사를 모으는 데 오래 걸립니다.', { attack: 18, cityDefense: -10, trainSpeed: -25 }, ['blade', 'mace', 'spear', 'mage'], '이그나스 드라코스 아즈란 바하룬 케르온 솔락', '벨리아 이르마 스카디아 아즈라 루비나 티아마'),
+  race('angel', '천족', '🕊️', '성을 지키는 데 가장 강하고 순례자가 금화를 가져옵니다.', { cityDefense: 60, 'boost:gold': 15, attack: -8 }, ['sword', 'spear', 'bow', 'mage'], '세라딘 우리온 카시엘 라미온 아리엔 테오른', '오리엘 세라피나 루미엘 아델라 셀레스 이리나'),
+  race('demon', '마족', '😈', '영웅이 더 많은 병력을 이끕니다.', { troopCap: 20, attack: 5, 'boost:food': -10 }, ['axe', 'sword', 'mage', 'warlock'], '제르반 아자젤론 모락스 벨제온 카르둔 라그노스', '리테아 릴리안 모르가나 바네사 이자벨라 나마'),
+  race('undead', '언데드', '💀', '쓰러진 병사 일부가 다시 일어납니다.', { revive: 25, 'boost:gold': -10 }, ['sword', 'axe', 'crossbow', 'warlock'], '모르단 바르겐 네크론 볼테르 그레이브 오스릭', '엘제 카밀라 빅토리아 로즈나 이레나 모르티아'),
 ];
-/** 종족마다 공격형과 재정형 한 명씩. 나머지 세 명은 7단계에서 더한다 */
-const names: Record<string, [attack: string, finance: string]> = {
-  human: ['카엘', '미라'], elf: ['실린', '페어나'], darkelf: ['바르카', '네리사'], dwarf: ['토르간', '브리나'], orc: ['부르칸', '우즈카'],
-  beast: ['라칸', '니아'], dragon: ['이그나스', '벨리아'], angel: ['세라딘', '오리엘'], demon: ['제르반', '리테아'], undead: ['모르단', '엘제'],
-};
-const heroes: HeroDef[] = Object.entries(names).flatMap(([raceId, [attack, finance]]): HeroDef[] => [
-  { id: `${raceId}-attack`, raceId, name: attack, icon: '⚔️', roleId: 'attack', troopCap: { base: 50, perLevel: 10 }, effects: { attack: { base: 10, perLevel: 4 }, defense: { base: 5, perLevel: 2 } } },
-  { id: `${raceId}-finance`, raceId, name: finance, icon: '💰', roleId: 'finance', troopCap: { base: 25, perLevel: 4 }, effects: { produce: { base: 10, perLevel: 3 }, defense: { base: 0, perLevel: 1 } } },
-]);
+/** 능력치 비율은 힘, 민첩, 체력, 마력 순서 */
+const job = (id: string, name: string, kind: string, weapon: string, about: string, [str, dex, vit, ene]: [number, number, number, number], attack: ClassDef['attack'], more: Amounts): ClassDef =>
+  ({ id, name, kind, weapon, about, stats: { str, dex, vit, ene }, attack, effects: effects(more) });
+const classes: ClassDef[] = [
+  job('sword', '검사', '전사', '검', '공격과 방어가 고르고 앞줄을 두루 이끕니다.', [34, 22, 32, 12], { str: 1.15, dex: 0.5 }, { 'front:attack': 6, 'front:defense': 6 }),
+  job('spear', '창술사', '전사', '창', '긴 창으로 앞줄을 버티게 합니다.', [28, 24, 38, 10], { str: 1.05, dex: 0.6 }, { 'front:defense': 14 }),
+  job('blade', '도객', '전사', '도', '빠른 베기로 앞줄의 공격을 끌어올립니다.', [28, 38, 24, 10], { dex: 0.95, str: 0.7 }, { 'front:attack': 14 }),
+  job('axe', '광전사', '광전사', '도끼', '방어를 버리고 모두를 거칠게 몰아붙입니다.', [46, 18, 28, 8], { str: 1.2, dex: 0.2 }, { attack: 14, defense: -10 }),
+  job('mace', '파쇄자', '광전사', '철퇴', '한 방이 무겁습니다. 앞줄이 강해지지만 몸을 사리지 않습니다.', [44, 10, 38, 8], { str: 1.05 }, { 'front:attack': 18, 'front:defense': -6 }),
+  job('bow', '궁수', '원거리', '활', '뒷줄의 화살을 날카롭게 합니다.', [16, 50, 22, 12], { dex: 1.1, str: 0.2 }, { 'back:attack': 14 }),
+  job('crossbow', '석궁수', '원거리', '석궁', '뒷줄을 단단하게 지키며 쏩니다.', [24, 40, 26, 10], { dex: 1, str: 0.3 }, { 'back:attack': 6, 'back:defense': 14 }),
+  job('mage', '마법사', '마법', '지팡이', '혼자서 큰 피해를 주지만 몸이 약합니다.', [8, 16, 20, 56], { ene: 1.4 }, { attack: 4 }),
+  job('warlock', '주술사', '마법', '보주', '쓰러진 병사 일부를 다시 일으킵니다.', [10, 14, 28, 48], { ene: 1.15 }, { revive: 8 }),
+];
+const grades: GradeDef[] = [
+  { name: '일반', points: 40, perLevel: 4, cost: { gold: 150 }, odds: { base: 58, perLevel: -4 } },
+  { name: '고급', points: 50, perLevel: 5, cost: { gold: 500 }, odds: { base: 28, perLevel: 0 } },
+  { name: '희귀', points: 62, perLevel: 7, cost: { gold: 1800 }, odds: { base: 10, perLevel: 2 } },
+  { name: '영웅', points: 76, perLevel: 9, cost: { gold: 6000 }, odds: { base: 3, perLevel: 1 } },
+  { name: '전설', points: 92, perLevel: 12, cost: { gold: 18000 }, odds: { base: 0.5, perLevel: 0.2 } },
+];
 
 const site = (id: string, name: string, kindId: string, x: number, y: number, cityId: string | null, troops: Amounts, more: Partial<SiteDef> = {}): SiteDef =>
   ({ id, name, kindId, x, y, cityId, level: 0, workers: 0, maxWorkers: 0, troops, ...more });
 
 export const CONTENT: Content = {
-  version: '4',
+  version: '5',
   rules: {
     buildQueue: 3, refundStarted: 0.5, closedSeconds: 8 * 3600, startPopulation: 80,
     land: 4, landPrices: [500, 1500, 5000, 15000, 45000, 130000].map(gold => ({ gold })),
-    researchQueue: 2, trainQueue: 2, cityDefense: 25, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30,
+    researchQueue: 2, trainQueue: 2, cityDefense: 25, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 0.5, heroesPerCity: 5, tavernOffers: 3, tavernSeconds: 4 * 3600,
   },
   ages,
   resources: [
@@ -151,9 +165,14 @@ export const CONTENT: Content = {
   ],
   races,
   roles: [
-    { id: 'attack', name: '공격형' }, { id: 'defense', name: '방어형' }, { id: 'finance', name: '재정형' }, { id: 'research', name: '연구형' }, { id: 'mobility', name: '기동형' },
+    { id: 'attack', name: '공격형', about: '원정과 공성', troopCap: { base: 50, perLevel: 10 }, effects: { attack: { base: 15, perLevel: 1 } } },
+    { id: 'defense', name: '방어형', about: '성을 지키는 일', troopCap: { base: 45, perLevel: 8 }, effects: { defense: { base: 25, perLevel: 1 } } },
+    { id: 'mobility', name: '기동형', about: '빠른 행군', troopCap: { base: 40, perLevel: 7 }, effects: { march: { base: 20, perLevel: 1 } } },
+    { id: 'research', name: '연구형', about: '머무는 성의 연구', troopCap: { base: 25, perLevel: 4 }, effects: { research: { base: 15, perLevel: 2 } } },
+    { id: 'finance', name: '재정형', about: '머무는 성의 자원 생산', troopCap: { base: 25, perLevel: 4 }, effects: { produce: { base: 10, perLevel: 2 } } },
   ],
-  heroes,
+  classes,
+  grades,
   scenarios: [
     {
       id: 'first',
@@ -170,7 +189,7 @@ export const CONTENT: Content = {
       ],
       sites: [
         site('home-forest', '시냇가 숲', 'forest', 62, 91, 'home', {}),
-        site('home-quarry', '들판 채석장', 'quarry', 18, 64, null, { clubman: 6, slinger: 2 }, { maxWorkers: 50 }),
+        site('home-quarry', '들판 채석장', 'quarry', 16, 59, null, { clubman: 6, slinger: 2 }, { maxWorkers: 50 }),
         site('middle-forest', '안개 숲', 'forest', 80, 66, null, { clubman: 12, slinger: 6 }),
         site('middle-quarry', '언덕 채석장', 'quarry', 15, 38, null, { clubman: 16, slinger: 8 }, { maxWorkers: 150 }),
         site('far-forest', '검은 숲', 'forest', 42, 12, 'far', { clubman: 18, slinger: 8 }, { level: 3 }),

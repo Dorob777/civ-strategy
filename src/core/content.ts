@@ -8,7 +8,7 @@ export type Requirement =
   | { type: 'population'; min: number };
 
 /** 도시의 값은 건물의 효과와 그 나라가 배운 연구의 효과를 stat마다 더한 것이다.
-    건물만: produce:<자원 ID>(시간당), store(자원마다 보관 한도), popCap(인구 한도), popGrow(시간당 인구)
+    건물만: heroLuck(선술집에 높은 등급이 올 운), produce:<자원 ID>(시간당), store(자원마다 보관 한도), popCap(인구 한도), popGrow(시간당 인구)
     건물, 연구, 종족(+%): buildSpeed, researchSpeed, trainSpeed
     연구, 종족(+%): boost:<자원 ID>(생산), attack, defense(부대 전체), front:attack, front:defense(앞줄), back:attack, back:defense(뒷줄),
     marchSpeed(행군), cityDefense(성을 지킬 때의 방어), troopCap(영웅의 병력 한도), revive(전투가 끝난 뒤 돌아오는 전사자) */
@@ -40,6 +40,10 @@ export interface Rules {
   captureKeep: number; // 점령한 성의 자원과 취소된 작업의 비용 가운데 점령자가 갖는 비율
   heroXp: number; // Lv.n에서 다음 레벨까지 필요한 경험치는 이 값 x n
   heroMaxLevel: number;
+  heroRatio: number; // 영웅의 전투력 1이 이끄는 병력의 전투력을 몇 % 올리는지
+  heroesPerCity: number; // 성마다 둘 수 있는 영웅. 그 성에서 나간 영웅과 오고 있는 영웅도 센다
+  tavernOffers: number; // 선술집에 한 번에 오는 영웅의 수
+  tavernSeconds: number; // 새 영웅들로 바뀌는 간격
 }
 
 /** row: 앞줄이 살아 있는 동안 뒷줄은 다치지 않는다. defense: 체력에 더하는 %. speed: 1분에 가는 지도 거리. cost, time, population: 1명 기준 */
@@ -48,13 +52,18 @@ export interface UnitDef {
   attack: number; defense: number; hp: number; speed: number; cost: Amounts; time: number; population: number;
 }
 export interface Growth { base: number; perLevel: number } // Lv.1의 값과 레벨마다 늘어나는 값
-export interface RoleDef { id: string; name: string }
-/** attack, defense(%): 이끄는 부대. produce(%): 머무는 도시의 모든 자원 생산 */
-export type HeroStat = 'attack' | 'defense' | 'produce';
-/** 세력이 고르는 종족. effects의 값은 음수(약점)도 된다 */
-export interface RaceDef { id: string; name: string; icon: string; about: string; effects: Effect[] }
-/** raceId의 세력이 처음부터 데리고 시작한다 */
-export interface HeroDef { id: string; raceId: string; name: string; icon: string; roleId: string; troopCap: Growth; effects: Partial<Record<HeroStat, Growth>> }
+export const STATS = ['str', 'dex', 'vit', 'ene'] as const;
+export type Stat = typeof STATS[number]; // 힘, 민첩, 체력, 마력
+/** attack, defense(%): 영웅의 전투력. produce(%): 머무는 도시의 모든 자원 생산. research(%): 머무는 도시의 연구 속도. march(%): 행군 속도 */
+export type RoleStat = 'attack' | 'defense' | 'produce' | 'research' | 'march';
+/** 영웅의 유형. 하는 일과 이끄는 병력의 수를 정한다 */
+export interface RoleDef { id: string; name: string; about: string; troopCap: Growth; effects: Partial<Record<RoleStat, Growth>> }
+/** 영웅의 직업. kind: 화면에 쓰는 계열. stats: 능력치의 비율(합이 100). attack: 공격 전투력에 쓰는 능력치와 배율. effects: 이끄는 병력에 주는 효과(연구와 같은 이름, 음수도 된다) */
+export interface ClassDef { id: string; name: string; kind: string; weapon: string; about: string; stats: Record<Stat, number>; attack: Partial<Record<Stat, number>>; effects: Effect[] }
+/** 낮은 등급부터 놓는다. points: 레벨 1의 능력치 합. perLevel: 레벨마다 느는 능력치 합. odds: 선술집에 올 비율(운이 1 오를 때마다 perLevel) */
+export interface GradeDef { name: string; points: number; perLevel: number; cost: Amounts; odds: Growth }
+/** 세력이 고르는 종족. effects의 값은 음수(약점)도 된다. classes: 이 종족의 영웅이 갖는 직업. 첫째와 마지막은 시작 영웅의 직업이다 */
+export interface RaceDef { id: string; name: string; icon: string; about: string; effects: Effect[]; classes: string[]; names: Record<'m' | 'f', string[]> }
 
 /** 월드맵의 자원지. buildingId가 있으면 그 건물을 지어야 나오고, 없으면 인부 한 명이 시간당 perWorker를 캔다 */
 export interface SiteKindDef { id: string; name: string; icon: string; resourceId: string; buildingId?: string; perWorker?: number }
@@ -76,7 +85,8 @@ export interface Content {
   units: UnitDef[];
   races: RaceDef[];
   roles: RoleDef[];
-  heroes: HeroDef[];
+  classes: ClassDef[];
+  grades: GradeDef[];
   scenarios: ScenarioDef[];
 }
 
@@ -109,7 +119,7 @@ export function checkContent(c: Content): string[] {
   const buildings = new Map(c.buildings.map(b => [b.id, b]));
   const techs = ids('연구', c.techs);
   const speeds = ['buildSpeed', 'researchSpeed', 'trainSpeed'];
-  const stats = new Set(['store', 'popCap', 'popGrow', ...speeds]);
+  const stats = new Set(['store', 'popCap', 'popGrow', 'heroLuck', ...speeds]);
   const techStats = new Set([...speeds, 'attack', 'defense', 'front:attack', 'front:defense', 'back:attack', 'back:defense', 'marchSpeed', 'cityDefense', 'troopCap', 'revive']);
   const checkEffects = (where: string, effects: Effect[], known: Set<string>) => {
     for (const { stat, value } of effects) {
@@ -166,7 +176,7 @@ export function checkContent(c: Content): string[] {
     checkEffects(x.id, x.effects, techStats);
   }
   const rules = c.rules;
-  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['closedSeconds', 0], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['cityDefense', 0], ['heroXp', 1], ['heroMaxLevel', 1]] as const)
+  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['closedSeconds', 0], ['startPopulation', 0], ['land', 1], ['trainQueue', 1], ['cityDefense', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1]] as const)
     if (!integer(rules[key], min)) errors.push(`규칙: 잘못된 ${key}`);
   for (const [i, price] of rules.landPrices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 영지 값 ${i + 1}`);
   for (const key of ['refundStarted', 'retreat', 'captureKeep'] as const)
@@ -182,17 +192,29 @@ export function checkContent(c: Content): string[] {
       if (!integer(amount, 1)) errors.push(`${u.id}: 잘못된 비용 "${id}"`);
     }
   }
-  const roles = ids('영웅 유형', c.roles);
-  const races = ids('종족', c.races);
-  for (const r of c.races) for (const { stat, value } of r.effects)
-    if (!techStats.has(stat) || !Number.isInteger(value) || value === 0 || value < -50) errors.push(`${r.id}: 잘못된 종족 효과 "${stat}"`);
-  ids('영웅', c.heroes);
-  for (const h of c.heroes) {
-    if (!races.has(h.raceId)) errors.push(`${h.id}: 없는 종족 "${h.raceId}"`);
-    if (!roles.has(h.roleId)) errors.push(`${h.id}: 없는 유형 "${h.roleId}"`);
-    for (const [key, g] of [['troopCap', h.troopCap], ...Object.entries(h.effects)] as const)
-      if (!integer(g.base, key === 'troopCap' ? 1 : 0) || !integer(g.perLevel, key === 'troopCap' ? 1 : 0)) errors.push(`${h.id}: 잘못된 ${key}`);
+  const roles = ids('영웅 유형', c.roles), races = ids('종족', c.races), classes = ids('직업', c.classes);
+  const mixed = (where: string, effects: Effect[]) => {
+    for (const { stat, value } of effects) if (!techStats.has(stat) || !Number.isInteger(value) || value === 0 || value < -50) errors.push(`${where}: 잘못된 효과 "${stat}"`);
+  };
+  for (const id of ['attack', 'finance']) if (c.races.length && !roles.has(id)) errors.push(`영웅 유형: 시작 영웅의 유형 "${id}"가 없다`);
+  if (!(rules.heroRatio >= 0)) errors.push('규칙: 잘못된 heroRatio');
+  for (const r of c.races) {
+    mixed(r.id, r.effects);
+    if (!r.classes.length || r.classes.some(x => !classes.has(x))) errors.push(`${r.id}: 잘못된 직업`);
+    if (!r.names.m.length || !r.names.f.length) errors.push(`${r.id}: 영웅의 이름이 없다`);
   }
+  for (const r of c.roles) for (const [key, g] of [['troopCap', r.troopCap], ...Object.entries(r.effects)] as const)
+    if (!integer(g.base, key === 'troopCap' ? 1 : 0) || !integer(g.perLevel, key === 'troopCap' ? 1 : 0)) errors.push(`${r.id}: 잘못된 ${key}`);
+  for (const x of c.classes) {
+    mixed(x.id, x.effects);
+    if (STATS.some(s => !integer(x.stats[s], 1)) || STATS.reduce((n, s) => n + x.stats[s], 0) !== 100 || !Object.keys(x.attack).length) errors.push(`${x.id}: 잘못된 능력치 비율`);
+  }
+  for (const [i, g] of c.grades.entries()) {
+    const last = c.grades[i - 1];
+    if (!integer(g.points, 4) || !integer(g.perLevel, 1) || (last && (g.points <= last.points || g.perLevel <= last.perLevel))) errors.push(`등급 ${g.name}: 아래 등급보다 세야 한다`);
+    for (const [id, n] of Object.entries(g.cost)) if (!resources.has(id) || !integer(n, 1)) errors.push(`등급 ${g.name}: 잘못된 비용`);
+  }
+  if (c.races.length && c.grades.length < 2) errors.push('등급: 시작 영웅의 등급이 없다');
   for (const s of c.scenarios) {
     for (const x of s.cities) {
       if (!integer(x.x, 0) || !integer(x.y, 0)) errors.push(`${s.id} ${x.id}: 잘못된 위치`);

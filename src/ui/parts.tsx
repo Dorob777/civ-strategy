@@ -39,7 +39,7 @@ export const ageName = (id: string) => `${CONTENT.ages.find(a => a.id === id)!.n
 export const building = (id: string) => CONTENT.buildings.find(b => b.id === id)!;
 
 const STATS: Record<string, [name: string, unit: string]> = {
-  store: ['자원별 보관 한도', ''], popCap: ['인구 한도', ''], popGrow: ['인구 증가', '/시간'],
+  store: ['자원별 보관 한도', ''], popCap: ['인구 한도', ''], popGrow: ['인구 증가', '/시간'], heroLuck: ['높은 등급이 올 운', ''],
   buildSpeed: ['건설 속도', '%'], researchSpeed: ['연구 속도', '%'], trainSpeed: ['훈련 속도', '%'], attack: ['부대 공격', '%'], defense: ['부대 방어', '%'],
   'front:attack': ['보병 공격', '%'], 'front:defense': ['보병 방어', '%'], 'back:attack': ['원거리 공격', '%'], 'back:defense': ['원거리 방어', '%'],
   marchSpeed: ['행군 속도', '%'], cityDefense: ['성을 지킬 때 방어', '%'], troopCap: ['영웅의 병력 한도', '%'], revive: ['전투 뒤 돌아오는 전사자', '%'],
@@ -48,8 +48,9 @@ for (const r of CONTENT.resources) { STATS[`produce:${r.id}`] = [`${r.name} 생�
 export const statName = (stat: string) => STATS[stat]?.[0] ?? stat;
 export const statValue = (stat: string, n: number) => `${num(n)}${STATS[stat]?.[1] ?? ''}`;
 export const effectText = (effects: Effect[]) => effects.map(e => `${statName(e.stat)} ${e.value > 0 ? '+' : ''}${statValue(e.stat, e.value)}`).join(' · ');
-/** 건물이나 월드맵의 그림. 파일은 public에 있다 */
-export const Pic = ({ id }: { id: string }) => <img className="pic" src={`b-${id}.png`} alt="" />;
+/** 건물의 그림. 중앙성은 종족마다 모양이 다르다. 파일은 public에 있다 */
+export const art = (id: string, raceId: string) => id === 'town' ? `c-${raceId}.png` : `b-${id}.png`;
+export const Pic = ({ src }: { src: string }) => <img className="pic" src={src} alt="" />;
 
 function requirement(r: Requirement): string {
   switch (r.type) {

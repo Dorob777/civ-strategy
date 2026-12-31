@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { cityAge, cityStats, meets, workers, type CityState, type GameState } from '../core/sim.ts';
-import { ageName, Ask, effectText, num, Sheet } from './parts.tsx';
+import { ageName, art, Ask, effectText, num, Pic, Sheet } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
 import { Village } from './Village.tsx';
 import { War } from './War.tsx';
@@ -72,7 +72,7 @@ function Resources({ state, city }: { state: GameState; city: CityState }) {
 
 /** 종족 목록. 누르면 고른 것을 알려 준다 */
 function Races({ onPick }: { onPick: (id: string) => void }) {
-  return <ul className="choices">{CONTENT.races.map(r => <li key={r.id}><button onClick={() => onPick(r.id)}><span className="face" aria-hidden="true">{r.icon}</span><span><b>{r.name}</b><small>{r.about}</small><small className="ready">{effectText(r.effects)}</small></span></button></li>)}</ul>;
+  return <ul className="choices">{CONTENT.races.map(r => <li key={r.id}><button onClick={() => onPick(r.id)}><Pic src={art('town', r.id)} /><span><b>{r.name}</b><small>{r.about}</small><small className="ready">{effectText(r.effects)}</small></span></button></li>)}</ul>;
 }
 
 function Menu({ game, city, onDone }: { game: Game; city: CityState; onDone: () => void }) {

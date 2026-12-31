@@ -170,7 +170,7 @@ test('종족마다 특색이 다르고, 고른 종족의 영웅과 효과로 시
   assert(farm('beast') > farm('orc') && farm('orc') > farm('demon'));
   // 천족의 성은 치기 어렵지만, 성벽이 없는 자원지에서는 차이가 없다
   const chance = (rival: string, toId: string) => {
-    const s = fresh(CONTENT), n = toId === 'far' ? 34 : 14;
+    const s = fresh(CONTENT), n = toId === 'far' ? 15 : 3;
     s.factions.rival!.raceId = rival;
     return Array.from({ length: 80 }, (_, i) => i).find(i => winChance(s, CONTENT, { type: 'march', heroId: 'human-attack', fromCityId: 'home', toId, troops: { clubman: n + i, slinger: n + i } }) > 0.5)!;
   };
@@ -183,8 +183,9 @@ test('언데드는 전사자 일부가 돌아오고, 승패는 바뀌지 않는�
     const c = structuredClone(C);
     c.races.find(r => r.id === 'undead')!.effects = [{ stat: 'revive', value: 25 }];
     const s = fresh(c, race);
-    s.sites['home-quarry']!.troops = { clubman: 12 };
-    assert(go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: `${race}-attack`, troops: { clubman: 16 } }, c).ok);
+    s.sites['home-quarry']!.troops = { clubman: 20, slinger: 16 };
+    s.cities.home!.troops = { clubman: 42 };
+    assert(go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: `${race}-attack`, troops: { clubman: 40 } }, c).ok);
     run(s, 200, c);
     const r = s.reports[0]!;
     assert.equal(s.cities.home!.troops.clubman, 2 + r.left.clubman!);
@@ -312,7 +313,7 @@ test('무작위로 짓고 옮기고 넓히고 빼앗아도 저장이 규칙에 �
 
 test('검사기가 잘못된 종족, 자원지, 영지를 잡는다', () => {
   for (const breakIt of [
-    (c: Content) => { c.races[0]!.effects = [{ stat: 'luck', value: 1 }]; }, (c: Content) => { c.races[0]!.effects = [{ stat: 'attack', value: -80 }]; }, (c: Content) => { c.races[1]!.id = 'human'; }, (c: Content) => { c.heroes[0]!.raceId = 'x'; }, (c: Content) => { c.scenarios[0]!.factions[0]!.raceId = 'x'; },
+    (c: Content) => { c.races[0]!.effects = [{ stat: 'luck', value: 1 }]; }, (c: Content) => { c.races[0]!.effects = [{ stat: 'attack', value: -80 }]; }, (c: Content) => { c.races[1]!.id = 'human'; }, (c: Content) => { c.races[2]!.icon = ''; c.races[2]!.classes = []; }, (c: Content) => { c.scenarios[0]!.factions[0]!.raceId = 'x'; },
     (c: Content) => { c.scenarios[0]!.sites[0]!.kindId = 'x'; }, (c: Content) => { c.scenarios[0]!.sites[0]!.cityId = 'middle'; }, (c: Content) => { c.scenarios[0]!.sites[1]!.workers = 5; }, (c: Content) => { c.scenarios[0]!.sites[1]!.troops = { ghost: 1 }; }, (c: Content) => { c.scenarios[0]!.sites[1]!.id = 'home'; },
     (c: Content) => { Object.assign(c.scenarios[0]!.sites[0]!, { x: 20, y: 82 }); }, (c: Content) => { c.siteKinds[0]!.resourceId = 'x'; }, (c: Content) => { delete c.siteKinds[1]!.perWorker; }, (c: Content) => { c.buildings[0]!.size = 9; }, (c: Content) => { c.rules.landPrices[0] = { gem: 1 }; }, (c: Content) => { c.rules.land = 0; },
   ]) {

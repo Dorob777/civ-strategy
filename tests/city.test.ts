@@ -13,7 +13,7 @@ const level = (n: number, effects: [string, number][], requires: any[] = []) =>
   ({ cost: { wood: 100 * n }, time: 100 * n, requires, effects: effects.map(([stat, value]) => ({ stat, value })) });
 const C: Content = {
   ...CONTENT,
-  heroes: [], siteKinds: [], races: CONTENT.races.map(r => ({ ...r, effects: [] })), scenarios: CONTENT.scenarios.map(x => ({ ...x, sites: [] })),
+  siteKinds: [], roles: CONTENT.roles.map(r => ({ ...r, effects: {} })), races: CONTENT.races.map(r => ({ ...r, effects: [] })), scenarios: CONTENT.scenarios.map(x => ({ ...x, sites: [] })),
   rules: { ...CONTENT.rules, buildQueue: 3, refundStarted: 0.5, closedSeconds: 8 * 3600, startPopulation: 10 },
   resources: [
     { id: 'food', name: '식량', icon: '', ageId: 'primitive', start: 0 },
