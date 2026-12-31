@@ -4,9 +4,18 @@ const CACHE = PREFIX + __CACHE__;
 const FILES = __FILES__;
 
 // 새 버전은 게임을 완전히 닫았다 열 때 적용된다. 플레이 중에 파일이 섞이지 않는다
-self.addEventListener('install', e => e.waitUntil(
-  caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
-));
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(async c => {
+  // 한꺼번에 받으면 하나만 끊겨도 모두 취소된다. 몇 개씩 받고, 끊기면 다시 받고, 지난번에 받아 둔 것은 건너뛴다
+  const left = [...FILES], get = async (f, tries) => {
+    try { if (!await c.match(f, { ignoreVary: true })) await c.add(new Request(f, { cache: 'reload' })); }
+    catch (error) {
+      if (!tries) throw error;
+      await new Promise(done => setTimeout(done, 1000));
+      await get(f, tries - 1);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, async () => { while (left.length) await get(left.shift(), 4); }));
+})));
 
 // 같은 주소에 있는 다른 게임의 캐시는 건드리지 않는다
 self.addEventListener('activate', e => e.waitUntil(
