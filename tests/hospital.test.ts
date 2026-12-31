@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import { CONTENT as REAL } from '../src/content/index.ts';
 import type { Content } from '../src/core/content.ts';
 import { checkState, decode } from '../src/core/save.ts';
-import { cityStats, execute, freeBeds, headcount, healStep, newGame, realm, runClosed, scoutStep, seen, type Command, type GameState } from '../src/core/sim.ts';
-import { put } from './help.ts';
+import { cityStats, execute, freeBeds, headcount, healStep, realm, runClosed, scoutStep, seen, type Command, type GameState } from '../src/core/sim.ts';
+import { put, newGame } from './help.ts';
 
 const C: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, pleaChance: 0, eventChance: 0 } }, R = C.rules;
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);

@@ -5,7 +5,8 @@ import { CONTENT as REAL } from '../src/content/index.ts';
 import type { Content } from '../src/core/content.ts';
 import { realmLevel } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { allied, bag, cityStats, execute, headcount, newGame, powers, realm, resting, runClosed, scenario, seen, stock, tick, tribute, upkeep, vassals, type Command, type GameState, type March } from '../src/core/sim.ts';
+import { allied, bag, cityStats, execute, headcount, powers, realm, resting, runClosed, scenario, seen, stock, tick, tribute, upkeep, vassals, type Command, type GameState, type March } from '../src/core/sim.ts';
+import { newGame } from './help.ts';
 
 const quiet = { foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, offerChance: 0 };
 const C: Content = { ...REAL, rules: { ...REAL.rules, ...quiet, captiveChance: 100 } }, R = C.rules;

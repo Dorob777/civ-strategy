@@ -4,6 +4,7 @@ import { CONTENT } from '../content/index.ts';
 import { cityAge, meets, stock, vassalBlock, type CityState, type GameState, type Report } from '../core/sim.ts';
 import { Prisoners } from './Captives.tsx';
 import { City } from './City.tsx';
+import { Tavern } from './Heroes.tsx';
 import { ageName, art, Ask, Confirm, effectText, Pic, Sheet, short, sunText } from './parts.tsx';
 import { Word } from './Diplomacy.tsx';
 import { Scene } from './Scene.tsx';
@@ -14,6 +15,7 @@ export function App({ game }: { game: Game }) {
   useSyncExternalStore(game.subscribe, game.version);
   const [cityId, setCityId] = useState('');
   const [menu, setMenu] = useState(false);
+  const [tavern, setTavern] = useState(false);
   const [inside, setInside] = useState(false); // 성 안에 있는지, 월드맵에 있는지
   const [seen, setSeen] = useState(() => game.state?.reports[0]?.id);
   const [scene, setScene] = useState<Report | null>(null);
@@ -43,10 +45,12 @@ export function App({ game }: { game: Game }) {
           </div>
         )}
         {game.saveFailed && <p className="alert" role="alert">저장하지 못했습니다. 아이폰의 저장 공간을 확인해 주세요. <button onClick={game.save}>다시 저장</button></p>}
+        {s.freeHire && city.tavern && !tavern && <p className="alert" role="status">🍺 선술집에 영웅 {city.tavern.offers.length}명이 찾아왔습니다. 첫 영웅은 무료입니다. <button onClick={() => setTavern(true)}>영웅 고르기</button></p>}
         {game.notice && <p className="alert" role="status">{game.notice} <button onClick={game.dismiss}>확인</button></p>}
       </header>
       {scene ? <Scene key={scene.id} state={s} r={scene} onClose={() => setScene(null)} /> : <Word state={s} game={game} />}
       <Prisoners state={s} game={game} busy={!!scene} />
+      {tavern && <Sheet title="선술집" onClose={() => setTavern(false)}><Tavern state={s} city={city} game={game} /></Sheet>}
       {menu && <Sheet title="메뉴" onClose={() => setMenu(false)}><Menu game={game} city={city} onDone={() => setMenu(false)} /></Sheet>}
     </main>
   );

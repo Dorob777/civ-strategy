@@ -1,8 +1,8 @@
 /* 종족 균형 측정: node tools/balance.ts. 같은 등급과 레벨의 영웅이 자기 종족의 병력을 한도까지 이끌 때의 전투력을 열 종족의 평균(100)에 견준다.
    전투력은 (공격 x 방어)의 제곱근이다. 시대, 영웅의 레벨, 그 종족이 쓰는 직업마다 재어 평균한다. 낮밤의 힘은 똑같이 돌아오므로 뺀다 */
-import { CONTENT } from '../tests/help.ts';
+import { CONTENT, newGame } from '../tests/help.ts';
 import type { Amounts, Content } from '../src/core/content.ts';
-import { defence, newGame, powers, troopCap, winChance, type GameState } from '../src/core/sim.ts';
+import { defence, powers, troopCap, winChance, type GameState } from '../src/core/sim.ts';
 
 export interface Force { race: string; classId: string; age: string; level: number; attack: number; castle: number }
 const LEVELS = [5, 15, 25], GRADE = 3;

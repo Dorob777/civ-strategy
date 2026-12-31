@@ -4,10 +4,10 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { STATS } from '../core/content.ts';
 import { classOf, gradeOdds, gradeOf, heroPower, heroStats, roleOf, roleStat, type HeroState, type Recruit } from '../core/hero.ts';
-import { cityHeroes, cityStats, gear, housed, stock, troopCap, troopRace, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
+import { cityHeroes, cityStats, gear, hireCost, housed, rerollCost, stock, troopCap, troopRace, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
 import { Captives, Cinema, type Moment } from './Captives.tsx';
 import { Gear } from './Items.tsx';
-import { Confirm, duration, effectText, num, Sheet, Troops } from './parts.tsx';
+import { amountText, Confirm, duration, effectText, num, Sheet, Troops } from './parts.tsx';
 import { heroDoing } from './World.tsx';
 
 const STAT = { str: '힘', dex: '민첩', vit: '체력', ene: '마력' };
@@ -61,6 +61,7 @@ export function Roster({ state, city, game }: { state: GameState; city: CityStat
   return (
     <>
       <p><small>{heroes.length}/{CONTENT.rules.heroesPerCity}명 · 새 영웅은 마을의 선술집에서 고용합니다. 성은 방어가 가장 높은 영웅이 지킵니다.</small></p>
+      {!heroes.length && <p>아직 영웅이 없습니다. 선술집에서 고용하세요.</p>}
       <ul className="roster">
         {heroes.map(h => (
           <li key={h.id}><button className={`g${h.grade}`} onClick={() => setOpen(h.id)}>
@@ -81,22 +82,27 @@ export function Tavern({ state, city, game }: { state: GameState; city: CityStat
   const [moment, setMoment] = useState<Moment | null>(null);
   const mine = cityHeroes(state, city.id), max = CONTENT.rules.heroesPerCity, count = housed(state, city.id), full = count >= max;
   const held = stock(state, city);
+  const again = rerollCost(state, CONTENT, city), poor = (held.gold ?? 0) < (again.gold ?? 0);
   const odds = gradeOdds(CONTENT, cityStats(state, CONTENT, city).heroLuck ?? 0);
   const last = Object.values(state.heroes).filter(h => h.ownerId === city.ownerId).length < 2;
   return (
     <>
       <h3>찾아온 영웅</h3>
       {city.tavern
-        ? <p><small>{duration(city.tavern.until - state.tick)} 뒤에 새 영웅들로 바뀝니다. 고용하기 전에 능력치를 모두 볼 수 있습니다.</small></p>
+        ? <p><small>{duration(city.tavern.until - state.tick)} 뒤에 새 영웅들로 바뀝니다. 고용하기 전에 능력치를 모두 볼 수 있습니다.{state.freeHire && <b className="can"> 첫 영웅은 무료입니다. 한 명을 고르세요.</b>}</small></p>
         : <p><small>아직 찾아온 영웅이 없습니다.</small></p>}
+      {city.tavern && <>
+        <button disabled={poor} onClick={() => { const r = game.command({ type: 'reroll', cityId: city.id }); setError(r.ok ? '' : r.reason); }}>🎲 다시 뽑기 · {state.freeRerolls ? `무료 ${state.freeRerolls}번 남음` : amountText(again)}{poor && ' (부족)'}</button>
+        <p><small>지금 있는 영웅은 떠나고 새 영웅 {CONTENT.rules.tavernOffers}명이 옵니다. {!state.freeRerolls && '뽑을 때마다 값이 두 배가 되고, 새 영웅들로 바뀌는 때가 되면 처음 값으로 돌아갑니다.'}</small></p>
+      </>}
       {full && <p className="short">이 성의 영웅 자리가 다 찼습니다({count}/{max}명).</p>}
       <ul className="heroes">
         {city.tavern?.offers.map(h => {
-          const { cost } = gradeOf(CONTENT, h), short = CONTENT.resources.filter(r => (held[r.id] ?? 0) < (cost[r.id] ?? 0));
+          const cost = hireCost(state, CONTENT, h), short = CONTENT.resources.filter(r => (held[r.id] ?? 0) < (cost[r.id] ?? 0));
           return (
             <Hero key={h.id} state={state} hero={h}>
               <button className="primary" disabled={full || short.length > 0} onClick={() => { const r = game.command({ type: 'hire', cityId: city.id, heroId: h.id }); setError(r.ok ? '' : r.reason); if (r.ok) setMoment({ kind: 'join', hero: h, city: city.name }); }}>
-                {CONTENT.resources.filter(r => cost[r.id]).map(r => `${r.name} ${num(cost[r.id]!)}`).join(', ')}{short.length ? ' (부족)' : '으로 고용'}
+                {state.freeHire ? '무료로 고용' : <>{amountText(cost)}{short.length ? ' (부족)' : '으로 고용'}</>}
               </button>
             </Hero>
           );

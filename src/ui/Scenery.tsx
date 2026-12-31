@@ -128,7 +128,7 @@ export const Air = memo(function Air({ race }: { race: string }) {
   const [color, size, dx, dy] = MOTES[race] ?? MOTES.human!, [sky, sun] = SKY[race] ?? SKY.human!;
   return (
     <div className="air" aria-hidden="true" style={{ '--sun': sun.join(), '--shade': sky.map(n => Math.round(n * 0.35)).join(), '--mote': color, '--dx': `${dx}vw`, '--dy': `${dy}vh` } as React.CSSProperties}>
-      <div className="grade" />
+      <div className="tone" />
       <div className="rays" />
       {Array.from({ length: 18 }, (_, i) => { const far = 0.5 + i * 37 % 10 / 10; return <i key={i} style={{ left: `${i * 61 % 100}%`, top: `${i * 47 % 100}%`, width: size * far, height: size * far, animationDuration: `${9 + i * 5 % 8}s`, animationDelay: `${-i * 1.7}s` }} />; })}
     </div>

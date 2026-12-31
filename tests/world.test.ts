@@ -8,11 +8,11 @@ import { heroPower } from '../src/core/hero.ts';
 import { enhanceStep, gearSum, itemPower, optionMax, rollItem, sellPrice, type OwnedItem } from '../src/core/item.ts';
 import { realmIncome, realmLevel, realmTroops } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, newGame, position, powers, rallyBlock, realm, researchBlock, respawnIn, resting, runClosed, SCHEMA, stock, sunPower, tick, tradeGoods, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
-import { CONTENT as OLD, put } from './help.ts';
+import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, position, powers, rallyBlock, realm, researchBlock, respawnIn, resting, runClosed, SCHEMA, stock, sunPower, tick, tradeGoods, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
+import { CONTENT as OLD, put, newGame } from './help.ts';
 
 /** 다른 시험에 끼어들지 않게, 들판에 나오는 부대는 WILD로 하는 시험에서만 본다 */
-const C: Content = { ...REAL, buildings: REAL.buildings.map(b => b.id === 'barracks' ? { ...b, startLevel: 1 } : b), rules: { ...REAL.rules, captiveChance: 0, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0 } }, WILD: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 100, foeRaid: 60, foeTown: 1 } };
+const C: Content = { ...REAL, buildings: REAL.buildings.map(b => b.id === 'barracks' ? { ...b, startLevel: 1 } : b.id === 'tavern' ? { ...b, startLevel: 0 } : b), rules: { ...REAL.rules, captiveChance: 0, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0 } }, WILD: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 100, foeRaid: 60, foeTown: 1 } };
 const S = C.scenarios[0]!, A = 'human-attack', F = 'human-finance';
 const fresh = (seed = 1) => newGame(C, 'first', seed, 'human');
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);

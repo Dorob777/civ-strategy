@@ -2,11 +2,11 @@
 import { armyPower, nextRandom, resolveBattle, type BattleResult, type BattleUnit, type Power, type Side } from './battle.ts';
 import { unitName } from './content.ts';
 import type { AgeDef, Amounts, Content, Effect, MonsterDef, RealmDef, Requirement, ScenarioDef, SiteKindDef, Step, WorldDef } from './content.ts';
-import { baseCap, classOf, gradeOf, heroPower, recruit, roleStat, startHeroes, type HeroState, type Recruit } from './hero.ts';
+import { baseCap, classOf, gradeOf, heroPower, recruit, roleStat, type HeroState, type Recruit } from './hero.ts';
 import { enhanceStep, gearSum, itemGrade, itemOdds, kindOf, rollItem, sellPrice, type Item, type OwnedItem } from './item.ts';
 import { bloc, freshWorld, mood, realmAge, realmHero, realmIncome, realmLevel, realmState, realmTroops, type News, type RealmState, type Why, type WorldState } from './realm.ts';
 
-export const SCHEMA = 13;
+export const SCHEMA = 14;
 
 /** techs: 배운 연구의 ID */
 export interface FactionState { id: string; raceId: string; ageId: string; techs: string[] }
@@ -28,7 +28,7 @@ export interface CityState {
   population: number;
   troops: Amounts; // 주둔군. 병종 ID → 수
   wounded: Amounts; // 병원에서 치료를 기다리는 부상병. 치료 중인 병사는 작업에 있다
-  tavern: { offers: Recruit[]; until: number } | null; // 선술집에 와 있는 영웅과 떠나는 시각
+  tavern: { offers: Recruit[]; until: number; paid: number } | null; // 선술집에 와 있는 영웅과 떠나는 시각. paid: 그때까지 금화를 내고 다시 뽑은 횟수
   captives: Recruit[]; // 이 성을 함락할 때 사로잡은 영웅. 받아들이거나 처형할 때까지 남는다
   shop: Item[]; // 상점에 나와 있는 장비. 상점을 열 때마다 바뀐다
 }
@@ -86,6 +86,8 @@ export interface GameState {
   sites: Record<string, SiteState>;
   tasks: Record<string, Task>; // 넣은 순서대로 진행한다
   heroes: Record<string, HeroState>;
+  freeHire: boolean; // 첫 영웅을 아직 고용하지 않아 무료인지
+  freeRerolls: number; // 선술집의 영웅을 무료로 다시 뽑을 수 있는 남은 횟수
   armies: Record<string, ArmyState>;
   items: Record<string, OwnedItem>;
   realms: Record<string, RealmState>; // 플레이어와 얽힌 다른 성. 점령한 성은 cities에 있다
@@ -113,6 +115,8 @@ export type Command =
   | { type: 'research'; cityId: string; techId: string }
   | { type: 'advance'; cityId: string; kind: 'nation' | 'age' }
   | { type: 'hire'; cityId: string; heroId: string }
+  | { type: 'reroll'; cityId: string } // 선술집의 영웅을 모두 새로 뽑는다
+  | { type: 'exchange'; cityId: string; give: string; take: string; amount: number } // 시장에서 give를 amount만큼 내고 take를 받는다
   | { type: 'dismiss'; cityId: string; heroId: string }
   | { type: 'captive'; cityId: string; heroId: string; accept: boolean } // 사로잡은 영웅을 받아들이거나 처형한다
   | { type: 'cancelTask'; taskId: string }
@@ -179,7 +183,9 @@ export function newGame(content: Content, scenarioId: string, seed: number, race
     }])),
     sites: Object.fromEntries(s.sites.map(x => [x.id, { id: x.id, cityId: null, level: x.level, left: content.siteKinds.find(k => k.id === x.kindId)!.levels[x.level - 1]!.reserve, until: null, at: null }])),
     tasks: {},
-    heroes: Object.fromEntries(startHeroes(content, race).map(h => [h.id, { ...h, ownerId: s.playerFactionId, cityId: s.cities.find(c => c.ownerId === s.playerFactionId)!.id }])),
+    heroes: {},
+    freeHire: true,
+    freeRerolls: content.rules.rerollFree,
     armies: {},
     items: {},
     slain: {},
@@ -520,9 +526,39 @@ export function tradeBlock(state: GameState, content: Content, city: CityState, 
   const goods = tradeGoods(state, content, city, def);
   if (give === take || !own(goods, give) || !own(goods, take)) return '바꿀 수 없는 자원입니다';
   if (realmState(state, def.id).giftAt > state.tick) return '조금 뒤에 다시 무역할 수 있습니다';
-  const room = content.resources.find(r => r.id === take)!.unlimited ? Infinity : allies(state, city).reduce((n, c) => n + Math.max(0, (cityStats(state, content, c).store ?? 0) - (c.resources[take] ?? 0)), 0);
-  return shortage(state, content, city, { [give]: goods[give]! }) ?? (room < goods[take]! ? '받을 자원을 담을 창고 자리가 부족합니다' : null);
+  return swapBlock(state, content, city, { [give]: goods[give]! }, take, goods[take]!);
 }
+/** 자원이 모자라거나, 받을 자원을 담을 자리가 없는 이유 */
+function swapBlock(state: GameState, content: Content, city: CityState, cost: Amounts, take: string, n: number): string | null {
+  const room = content.resources.find(r => r.id === take)!.unlimited ? Infinity : allies(state, city).reduce((n, c) => n + Math.max(0, (cityStats(state, content, c).store ?? 0) - (c.resources[take] ?? 0)), 0);
+  return shortage(state, content, city, cost) ?? (room < n ? '받을 자원을 담을 창고 자리가 부족합니다' : null);
+}
+
+/** 시장에서 바꿀 수 있는 자원 */
+export const marketGoods = (state: GameState, content: Content, city: CityState) => content.resources.filter(r => r.realm && meets(state, content, city, { type: 'age', id: r.ageId }));
+/** 시장의 비율이 바뀔 때까지 남은 시간(초) */
+export const marketLeft = (state: GameState, content: Content): number => content.rules.marketSeconds - (state.epoch + state.tick) % content.rules.marketSeconds;
+/** give 100을 내면 받는 take의 양. 금화 1은 다른 자원 4와 같은 값에서 시작해, 정해진 시간마다 자원의 값이 저마다 오르내린다. 수수료를 뺀 값이다 */
+export function marketRate(state: GameState, content: Content, give: string, take: string): number {
+  const { marketSeconds, marketSwing, marketFee } = content.rules, mark = Math.floor((state.epoch + state.tick) / marketSeconds);
+  const price = (id: string) => (content.resources.find(r => r.id === id)!.unlimited ? 4 : 1) * (100 - marketSwing + 2 * marketSwing * luckAt(`market-${id}`, mark));
+  return Math.floor(price(give) / price(take) * (100 - marketFee));
+}
+export const marketGain = (state: GameState, content: Content, give: string, take: string, amount: number): number => Math.floor(amount * marketRate(state, content, give, take) / 100);
+/** 시장에서 바꿀 수 없는 이유. 할 수 있으면 null */
+export function exchangeBlock(state: GameState, content: Content, city: CityState, give: string, take: string, amount: number): string | null {
+  const goods = marketGoods(state, content, city).map(r => r.id);
+  if (!levelOf(city, 'market')) return '시장을 먼저 지어 주세요';
+  if (give === take || !goods.includes(give) || !goods.includes(take)) return '바꿀 수 없는 자원입니다';
+  if (!Number.isSafeInteger(amount) || amount < 1) return '바꿀 양을 골라 주세요';
+  const n = marketGain(state, content, give, take, amount);
+  return n < 1 ? '너무 적어 바꿀 수 없습니다' : swapBlock(state, content, city, { [give]: amount }, take, n);
+}
+
+/** 이 영웅을 고용하는 값. 첫 영웅은 무료다 */
+export const hireCost = (state: GameState, content: Content, hero: Recruit): Amounts => state.freeHire ? {} : gradeOf(content, hero).cost;
+/** 선술집의 영웅을 다시 뽑는 값. 무료 횟수를 다 쓰면 뽑을 때마다 두 배가 되고, 새 영웅들이 찾아오면 처음 값으로 돌아간다 */
+export const rerollCost = (state: GameState, content: Content, city: CityState): Amounts => state.freeRerolls ? {} : { gold: content.rules.rerollGold * 2 ** (city.tavern?.paid ?? 0) };
 
 /** 이 성에 동맹을 제안할 수 없는 이유. 할 수 있으면 null */
 export function proposeBlock(state: GameState, content: Content, realmId: string): string | null {
@@ -1206,17 +1242,21 @@ function clear(city: CityState, t: BuildTask) { if (own(city.buildings, t.at)?.l
 function visit(state: GameState, content: Content) {
   for (const city of Object.values(state.cities)) {
     if (city.ownerId === null || (city.tavern && city.tavern.until > state.tick) || !levelOf(city, 'tavern')) continue;
-    const luck = cityStats(state, content, city).heroLuck ?? 0, offers: Recruit[] = [];
-    while (offers.length < content.rules.tavernOffers) {
-      const taken = [...offers, ...Object.values(state.heroes)].map(h => h.name);
-      const [hero, rng] = recruit(content, state.factions[city.ownerId]!.raceId, luck, `h${state.nextId++}`, taken, state.rng);
-      state.rng = rng;
-      offers.push(hero);
-    }
     // 오래 꺼 두었어도 처음 정한 간격을 지킨다
     const { tavernSeconds } = content.rules, due = city.tavern?.until ?? state.tick;
-    city.tavern = { offers, until: due + (Math.floor((state.tick - due) / tavernSeconds) + 1) * tavernSeconds };
+    city.tavern = { offers: guests(state, content, city), until: due + (Math.floor((state.tick - due) / tavernSeconds) + 1) * tavernSeconds, paid: 0 };
   }
+}
+/** 선술집에 올 영웅들을 뽑는다 */
+function guests(state: GameState, content: Content, city: CityState): Recruit[] {
+  const luck = cityStats(state, content, city).heroLuck ?? 0, offers: Recruit[] = [];
+  while (offers.length < content.rules.tavernOffers) {
+    const taken = [...offers, ...Object.values(state.heroes)].map(h => h.name);
+    const [hero, rng] = recruit(content, state.factions[city.ownerId!]!.raceId, luck, `h${state.nextId++}`, taken, state.rng);
+    state.rng = rng;
+    offers.push(hero);
+  }
+  return offers;
 }
 
 /** 한 시간마다: 연합장이 몫을 받고, 속국이 자원을 바치고, 동맹의 친밀도가 식고, 가까운 성이 동맹을 제안하거나 멀어진 동맹이 약속을 깬다 */
@@ -1665,11 +1705,29 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
     case 'hire': {
       const hero = city.tavern?.offers.find(h => h.id === cmd.heroId);
       if (!hero) return fail('이미 떠난 영웅입니다');
-      const { cost } = gradeOf(content, hero), block = housed(state, city.id) >= content.rules.heroesPerCity ? `한 성에는 영웅을 ${content.rules.heroesPerCity}명까지 둘 수 있습니다` : shortage(state, content, city, cost);
+      const cost = hireCost(state, content, hero), block = housed(state, city.id) >= content.rules.heroesPerCity ? `한 성에는 영웅을 ${content.rules.heroesPerCity}명까지 둘 수 있습니다` : shortage(state, content, city, cost);
       if (block) return fail(block);
       pay(state, city, cost);
       city.tavern!.offers = city.tavern!.offers.filter(h => h !== hero);
       state.heroes[hero.id] = { ...hero, ownerId: actorId, cityId: city.id };
+      state.freeHire = false;
+      return { ok: true };
+    }
+    case 'reroll': {
+      if (!city.tavern) return fail('선술집에 찾아온 영웅이 없습니다');
+      const cost = rerollCost(state, content, city), short = shortage(state, content, city, cost);
+      if (short) return fail(short);
+      pay(state, city, cost);
+      if (state.freeRerolls) state.freeRerolls--; else city.tavern.paid++;
+      city.tavern.offers = guests(state, content, city);
+      return { ok: true };
+    }
+    case 'exchange': {
+      const block = exchangeBlock(state, content, city, cmd.give, cmd.take, cmd.amount);
+      if (block) return fail(block);
+      const n = marketGain(state, content, cmd.give, cmd.take, cmd.amount);
+      pay(state, city, { [cmd.give]: cmd.amount });
+      stow(state, content, city, { [cmd.take]: n });
       return { ok: true };
     }
     case 'captive': {

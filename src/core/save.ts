@@ -21,8 +21,8 @@ export const MIGRATIONS: Migrations = {
   },
   // 3: 주둔군, 영웅, 부대, 전투 기록
   2: (s, content) => {
-    const start = newGame(content, s.scenarioId, 0);
-    return { ...s, heroes: start.heroes, armies: {}, reports: [], cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => [id, { troops: start.cities[id]?.troops, ...c }])) };
+    const start = newGame(content, s.scenarioId, 0), { cities, playerFactionId: ownerId } = content.scenarios.find(x => x.id === s.scenarioId)!, cityId = cities.find(c => c.ownerId === ownerId)!.id;
+    return { ...s, heroes: Object.fromEntries(startHeroes(content, start.factions[ownerId]!.raceId).map(h => [h.id, { ...h, ownerId, cityId }])), armies: {}, reports: [], cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => [id, { troops: start.cities[id]?.troops, ...c }])) };
   },
   // 4: 나라가 배운 연구, 영지의 타일에 놓인 건물, 월드맵의 자원지
   3: (s, content) => {
@@ -158,6 +158,11 @@ export const MIGRATIONS: Migrations = {
     for (const c of Object.values<any>(cities)) if (c.ownerId !== null && !mills[c.id]) mill(c.id, 1);
     return { ...s, sites, tasks, cities };
   },
+  // 14: 첫 영웅을 무료로 고르고, 선술집의 영웅을 다시 뽑는다. 하던 게임에는 이미 영웅이 있으므로 다시 뽑기만 무료로 준다
+  13: (s, content) => ({
+    ...s, freeHire: false, freeRerolls: content.rules.rerollFree,
+    cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => [id, { ...c, tavern: c.tavern && { ...c.tavern, paid: 0 } }])),
+  }),
 };
 
 /** 그때는 훈련소 없이도 훈련했다. 한 채를 세워 준다 */
@@ -336,11 +341,12 @@ export function checkState(s: any, content: Content): string[] {
   };
   if (!isObj(s.scouts) || !Object.entries<any>(s.scouts).every(([id, x]) => isRealm(id) && isObj(x) && isInt(x.at) && isInt(x.until) && x.until >= x.at)) errors.push('정찰이 잘못됐습니다');
   if (!isObj(s.sieges) || !Object.entries<any>(s.sieges).every(([id, x]) => (isRealm(id) || Object.hasOwn(cities, id)) && isObj(x) && isInt(x.lost) && isInt(x.at) && isInt(x.shield))) errors.push('성의 내구도가 잘못됐습니다');
+  if (typeof s.freeHire !== 'boolean' || !isInt(s.freeRerolls)) errors.push('선술집의 무료 횟수가 잘못됐습니다');
   const offered = new Set<string>();
   /** 고용하면 영웅의 ID가 되므로 어디에도 겹치면 안 된다 */
   const isOffer = (h: any) => isHero(h, h?.id) && !('ownerId' in h) && !('cityId' in h) && !Object.hasOwn(s.heroes, h.id) && !offered.has(h.id) && !!offered.add(h.id);
   for (const c of Object.values<any>(cities)) {
-    if (c.tavern !== null && !(isObj(c.tavern) && isInt(c.tavern.until) && Array.isArray(c.tavern.offers) && c.tavern.offers.every(isOffer))) errors.push(`도시 "${c.id}"의 선술집이 잘못됐습니다`);
+    if (c.tavern !== null && !(isObj(c.tavern) && isInt(c.tavern.until) && isInt(c.tavern.paid) && Array.isArray(c.tavern.offers) && c.tavern.offers.every(isOffer))) errors.push(`도시 "${c.id}"의 선술집이 잘못됐습니다`);
     if (!Array.isArray(c.captives) || !c.captives.every(isOffer)) errors.push(`도시 "${c.id}"의 포로가 잘못됐습니다`);
     if (Object.values<any>(s.heroes).filter(h => h?.cityId === c.id).length > content.rules.heroesPerCity) errors.push(`도시 "${c.id}"의 영웅이 너무 많습니다`);
   }

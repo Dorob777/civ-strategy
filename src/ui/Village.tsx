@@ -7,6 +7,7 @@ import type { BuildingDef } from '../core/content.ts';
 import { buildBlock, cityAge, cityTasks, levelOf, meets, openPlots, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
 import { Tavern } from './Heroes.tsx';
 import { Shop, Smithy } from './Items.tsx';
+import { Market } from './Market.tsx';
 import { Air, ROUGH, Scenery } from './Scenery.tsx';
 import { Hospital, Train } from './Train.tsx';
 import { art, building, duration, Needs, Sheet, statName, statValue } from './parts.tsx';
@@ -112,6 +113,7 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
         return (
           <Sheet title={def.name} onClose={() => setOpen(null)}>
             {def.id === 'tavern' && b.level > 0 && <><Tavern state={state} city={city} game={game} /><h3>선술집 키우기</h3></>}
+            {def.id === 'market' && b.level > 0 && <><Market state={state} city={city} game={game} /><h3>시장 키우기</h3></>}
             {b.level > 0 && CONTENT.units.some(u => u.buildingId === def.id) && <><Train state={state} city={city} game={game} buildingId={def.id} /><h3>{def.name} 키우기</h3></>}
             {def.id === 'shop' && b.level > 0 && <><Shop state={state} city={city} game={game} /><h3>상점 키우기</h3></>}
             {def.id === 'hospital' && b.level > 0 && <><Hospital state={state} city={city} game={game} /><h3>병원 키우기</h3></>}

@@ -47,6 +47,11 @@ export interface Rules {
   heroesPerCity: number; // 성마다 둘 수 있는 영웅. 그 성에서 나간 영웅과 오고 있는 영웅도 센다
   tavernOffers: number; // 선술집에 한 번에 오는 영웅의 수
   tavernSeconds: number; // 새 영웅들로 바뀌는 간격
+  rerollFree: number; // 선술집의 영웅을 무료로 다시 뽑을 수 있는 횟수
+  rerollGold: number; // 그 뒤로 처음 다시 뽑는 값. 뽑을 때마다 두 배가 된다
+  marketSeconds: number; // 시장의 교환 비율이 바뀌는 간격
+  marketSwing: number; // 자원의 값이 오르내리는 폭(±%)
+  marketFee: number; // 시장의 수수료(%)
   foreignSpeed: number; // 다른 종족의 연구를 할 수 있는 성의 연구 속도(+%)
   tradeFavor: number; // 무역 한 번에 오르는 친밀도
   tradeSeconds: number; // 같은 성과 다시 무역할 수 있는 간격
@@ -282,7 +287,7 @@ export function checkContent(c: Content): string[] {
     if (x.raceId && !c.races.some(r => r.id === x.raceId)) errors.push(`${x.id}: 없는 종족 "${x.raceId}"`);
   }
   const rules = c.rules;
-  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['village', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['vassalShare', 0], ['vassalAidMax', 0], ['vassalFavor', 0], ['siteBack', 1], ['siteCells', 1], ['upkeepCity', 0], ['upkeepFar', 1], ['upkeepMax', 0], ['eventChance', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
+  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['village', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['rerollFree', 0], ['rerollGold', 1], ['marketSeconds', 1], ['marketSwing', 0], ['marketFee', 0], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['vassalShare', 0], ['vassalAidMax', 0], ['vassalFavor', 0], ['siteBack', 1], ['siteCells', 1], ['upkeepCity', 0], ['upkeepFar', 1], ['upkeepMax', 0], ['eventChance', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
     if (!integer(rules[key], min)) errors.push(`규칙: 잘못된 ${key}`);
   for (const [name, prices] of [['건설 칸', rules.slotPrices.build], ['연구 칸', rules.slotPrices.research]] as const)
     for (const [i, price] of prices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 ${name} 값 ${i + 1}`);

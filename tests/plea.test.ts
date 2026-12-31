@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { CONTENT as REAL } from '../src/content/index.ts';
 import type { Content } from '../src/core/content.ts';
 import { checkState, decode } from '../src/core/save.ts';
-import { execute, newGame, resting, runClosed, scenario, tick, tradeGoods, realm, type Command, type GameState, type Plea } from '../src/core/sim.ts';
+import { execute, resting, runClosed, scenario, tick, tradeGoods, realm, type Command, type GameState, type Plea } from '../src/core/sim.ts';
+import { newGame } from './help.ts';
 
 const quiet = { foeChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, offerChance: 0 };
 const C: Content = { ...REAL, rules: { ...REAL.rules, ...quiet, pleaChance: 0, eventChance: 0 } }, ASK: Content = { ...C, rules: { ...C.rules, pleaChance: 100 } }, R = C.rules;

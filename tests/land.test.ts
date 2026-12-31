@@ -4,9 +4,9 @@ import { createGame } from '../src/app/game.ts';
 import { nextRandom, resolveBattle } from '../src/core/battle.ts';
 import { checkContent, type Content } from '../src/core/content.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { buildBlock, cityStats, cityTasks, execute, headcount, marchTime, newGame, preyAt, runClosed, siteGone, siteKind, siteLeft, siteSeconds, tick, troopCap, upgradeBlock, winChance, type Command, type GameState } from '../src/core/sim.ts';
+import { buildBlock, cityStats, cityTasks, execute, headcount, marchTime, preyAt, runClosed, siteGone, siteKind, siteLeft, siteSeconds, tick, troopCap, upgradeBlock, winChance, type Command, type GameState } from '../src/core/sim.ts';
 import { CONTENT as REAL } from '../src/content/index.ts';
-import { CONTENT, put, toV3 } from './help.ts';
+import { CONTENT, put, toV3, newGame } from './help.ts';
 
 // 실제 균형이 바뀌어도 깨지지 않게 종족의 효과를 없앤 자료를 쓴다
 const C: Content = structuredClone(CONTENT);
@@ -104,7 +104,7 @@ test('타일이 있던 버전 11의 저장은 건물이 저마다의 자리로 �
 
 test('제재소는 도시에 다섯 채까지 레벨 20까지 짓고, 같은 레벨의 숲이 더 많이 낸다', () => {
   const s = fresh(REAL), c = s.cities.home!, def = REAL.buildings.find(b => b.id === 'lumber')!;
-  assert.deepEqual(Object.values(c.buildings).map(b => [b.defId, b.level]), [['town', 1], ['house', 1], ['farm', 1], ['lumber', 1]], '처음에는 성과 민가, 농장, 제재소 한 채씩이다');
+  assert.deepEqual(Object.values(c.buildings).map(b => [b.defId, b.level]), [['town', 1], ['house', 1], ['farm', 1], ['lumber', 1], ['tavern', 1]], '처음에는 성과 민가, 농장, 제재소, 선술집 한 채씩이다');
   assert.deepEqual([def.plots.length, def.levels.length], [5, 20]);
   c.buildings.town!.level = 12;
   for (let plot = 1; plot < 5; plot++) { assert(build(s, 'lumber', plot).ok); run(s, 200); }

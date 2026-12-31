@@ -1,7 +1,7 @@
 /* 전투 균형 측정: node tools/war.ts. 다른 세력의 도시가 있던 작은 월드맵으로 잰다
    1) 승률 80%에 필요한 병력(구성마다)  2) 이길 만하면(승률 80%) 치고, 아니면 훈련하는 플레이어가 성을 모두 차지하기까지의 시간 */
-import { CONTENT } from '../tests/help.ts';
-import { cityStats, execute, headcount, marchTime, newGame, tick, trainBlock, troopCap, winChance, type GameState, type March } from '../src/core/sim.ts';
+import { CONTENT, newGame } from '../tests/help.ts';
+import { cityStats, execute, headcount, marchTime, tick, trainBlock, troopCap, winChance, type GameState, type March } from '../src/core/sim.ts';
 
 const units = CONTENT.units.map(u => u.id) as [string, string];
 const mix = (total: number, front: number) => { const n = Math.round(total * front); return { [units[0]]: n, [units[1]]: total - n }; };

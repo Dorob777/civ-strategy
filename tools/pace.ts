@@ -19,6 +19,7 @@ const go = (cmd: Command) => execute(s, CONTENT, me.id, cmd).ok;
 
 function act() {
   for (const kind of ['nation', 'age'] as const) if (!advanceBlock(s, CONTENT, city, kind)) go({ type: 'advance', cityId: city.id, kind });
+  if (s.freeHire) { const offers = city.tavern?.offers ?? [], best = offers.toSorted((a, b) => Number(b.roleId === 'attack') - Number(a.roleId === 'attack') || b.grade - a.grade)[0]; if (!best || !go({ type: 'hire', cityId: city.id, heroId: best.id })) return; }
   const hero = Object.values(s.heroes).filter(h => h.ownerId === me.id).sort((a, b) => troopCap(s, CONTENT, b) - troopCap(s, CONTENT, a))[0]!, cap = troopCap(s, CONTENT, hero);
   if (hero.cityId === city.id) {
     const mine = Object.values(s.sites).filter(x => x.cityId === city.id), have = (kind: string) => mine.filter(x => siteKind(s, CONTENT, x.id).id === kind).length;

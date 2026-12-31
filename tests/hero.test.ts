@@ -4,8 +4,8 @@ import { armyPower, nextRandom } from '../src/core/battle.ts';
 import { checkContent, STATS, type Content } from '../src/core/content.ts';
 import { gradeOdds, heroPower, heroStats, recruit, startHeroes, type Recruit } from '../src/core/hero.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { cityHeroes, cityStats, execute, housed, marchTime, newGame, powers, runClosed, tick, winChance, type Command, type GameState } from '../src/core/sim.ts';
-import { CONTENT as C, put } from './help.ts';
+import { cityHeroes, cityStats, execute, housed, marchTime, powers, runClosed, tick, winChance, type Command, type GameState } from '../src/core/sim.ts';
+import { CONTENT as C, put, newGame } from './help.ts';
 
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);
 const reload = (s: GameState) => decode(encode({ seq: 1, savedAt: 1, state: s }), C);
