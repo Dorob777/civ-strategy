@@ -309,7 +309,7 @@ export function checkState(s: any, content: Content): string[] {
     const hero: any = isObj(a) && typeof a.heroId === 'string' && Object.hasOwn(s.heroes, a.heroId) ? s.heroes[a.heroId] : null;
     if (!hero || a.id !== id || !numbered('a', id) || hero.ownerId !== a.ownerId || hero.cityId !== null || !amounts(a.troops, isUnit)
       || ![a.fromId, a.toId].every(isPlace) || a.fromId === a.toId || ![a.fromId, a.toId].some(c => Object.hasOwn(cities, c))
-      || !isInt(a.departAt) || !isInt(a.arriveAt) || a.arriveAt < a.departAt || !(a.rallyId === null || (typeof a.rallyId === 'string' && numbered('g', a.rallyId)))) errors.push(`부대 "${id}"의 내용이 잘못됐습니다`);
+      || !Number.isSafeInteger(a.departAt) || !isInt(a.arriveAt) || a.arriveAt < a.departAt || !(a.rallyId === null || (typeof a.rallyId === 'string' && numbered('g', a.rallyId)))) errors.push(`부대 "${id}"의 내용이 잘못됐습니다`);
   }
   for (const r of s.reports)
     if (!isObj(r) || typeof r.id !== 'string' || !isInt(r.tick) || !isInt(r.xp) || !isInt(r.levels) || typeof r.won !== 'boolean' || typeof r.heroId !== 'string' || typeof r.heroName !== 'string' || typeof r.defend !== 'boolean' || typeof r.title !== 'string' || !Array.isArray(r.heroes) || ![...r.heroes, ...(r.rival === null ? [] : [r.rival])].every((x: any) => isLook(x) && content.races.some(d => d.id === x.raceId)) || !isPlace(r.placeId)

@@ -105,6 +105,7 @@ export type Command =
   | { type: 'breakPact'; realmId: string }
   | { type: 'league'; cityId: string; name: string } // 연합을 창설한다. 이미 있으면 이름과 연합장인 성을 바꾼다
   | { type: 'rally'; marches: March[] } // 여러 영웅이 연합해 보스를 사냥한다
+  | { type: 'recall'; heroId: string } // 밖에 나간 부대를 떠나온 성으로 돌린다
   | March;
 export interface March { type: 'march'; fromCityId: string; toId: string; heroId: string; troops: Amounts }
 export type Result = { ok: true } | { ok: false; reason: string };
@@ -625,6 +626,13 @@ function finishTasks(state: GameState, content: Content) {
   }
 }
 
+/** 이 부대가 속한 내 성. 떠나온 성이고, 돌아오는 길이면 도착할 성이다 */
+export const baseOf = (state: GameState, a: ArmyState): string => ownerOf(state, a.fromId) === a.ownerId && own(state.cities, a.fromId) ? a.fromId : a.toId;
+/** 지금 회군할 수 없는 이유. 할 수 있으면 null */
+export const recallBlock = (state: GameState, heroId: string): string | null => {
+  const a = Object.values(state.armies).find(a => a.heroId === heroId);
+  return !a ? '성에 있는 영웅입니다' : baseOf(state, a) === a.toId ? '이미 성으로 돌아오고 있습니다' : null;
+};
 /** 온 길을 온 만큼의 시간으로 되돌아간다 */
 const goBack = (state: GameState, army: ArmyState, troops: Amounts) => { state.armies[army.id] = { ...army, fromId: army.toId, toId: army.fromId, troops, departAt: state.tick, arriveAt: state.tick * 2 - army.departAt, rallyId: null }; };
 
@@ -950,6 +958,15 @@ export function runClosed(state: GameState, content: Content, seconds: number): 
 
 /** 명령 하나를 실행한다. 실패하면 상태를 전혀 바꾸지 않고 이유를 돌려준다. 플레이어와 AI가 함께 쓴다 */
 export function execute(state: GameState, content: Content, actorId: string, cmd: Command): Result {
+  if (cmd.type === 'recall') {
+    const a = Object.values(state.armies).find(a => a.heroId === cmd.heroId), block = recallBlock(state, cmd.heroId);
+    if (!a || a.ownerId !== actorId) return fail('밖에 나간 내 부대가 아닙니다');
+    if (block) return fail(block);
+    // 지금 자리에서 돌아선다. 아직 떠나지 않았으면 바로 성으로 들어간다
+    const gone = Math.max(0, state.tick - a.departAt), whole = a.arriveAt - a.departAt;
+    state.armies[a.id] = { ...a, fromId: a.toId, toId: a.fromId, departAt: state.tick - (whole - gone), arriveAt: state.tick + gone, rallyId: null };
+    return { ok: true };
+  }
   const task = cmd.type === 'cancelTask' ? own(state.tasks, cmd.taskId) : undefined;
   if (cmd.type === 'cancelTask' && !task) return fail('이미 끝났거나 없는 작업입니다');
   const city = own(state.cities, cmd.type === 'cancelTask' ? task!.cityId : cmd.type === 'march' ? cmd.fromCityId : cmd.type === 'rally' ? cmd.marches[0]?.fromCityId ?? '' : 'realmId' in cmd && !('cityId' in cmd) ? Object.values(state.cities).find(c => c.ownerId === actorId)?.id ?? '' : cmd.cityId);

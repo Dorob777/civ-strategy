@@ -3,24 +3,31 @@ import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { BuildingDef } from '../core/content.ts';
-import { buildBlock, cityTasks, fits, landPrice, onSite, stock, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
+import { cityTasks, fits, landPrice, stock, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
 import { Tavern } from './Heroes.tsx';
 import { Shop, Smithy } from './Items.tsx';
 import { Train } from './Train.tsx';
-import { art, building, duration, effectText, Needs, num, Pic, Sheet, Slots, statName, statValue, Tasks } from './parts.tsx';
+import { art, building, duration, Needs, num, Sheet, statName, statValue } from './parts.tsx';
 
 const W = 96, H = 48, SKY = 138; // 마름모 타일 하나의 크기와, 맨 뒤 건물이 솟을 위쪽 여백
-type Open = { pick: string } | { at: string } | 'list' | 'land' | null;
+type Open = { at: string } | 'land' | null;
 /** 놓을 자리를 고르는 중인 건물. at: 옮기는 중인 건물의 이름 */
-interface Ghost { defId: string; at?: string; x: number; y: number }
+export interface Ghost { defId: string; at?: string; x: number; y: number }
 
-export function Village({ state, city, game }: { state: GameState; city: CityState; game: Game }) {
+/** 건물을 처음 놓아 볼 자리: 마을 가운데에서 가장 가까운 빈자리. 빈자리가 없으면 가운데에 빨갛게 놓인다 */
+export function startGhost(city: CityState, defId: string): Ghost {
+  const n = building(defId).size, mid = (city.land - n) / 2, far = (p: { x: number; y: number }) => Math.hypot(p.x - mid, p.y - mid);
+  const all = Array.from({ length: city.land ** 2 }, (_, i) => ({ x: i % city.land, y: Math.floor(i / city.land) }));
+  return { defId, ...(all.filter(p => fits(CONTENT, city, n, p.x, p.y)).sort((a, b) => far(a) - far(b))[0] ?? { x: Math.floor(mid), y: Math.floor(mid) }) };
+}
+
+export function Village({ state, city, game, ghost, setGhost }: { state: GameState; city: CityState; game: Game; ghost: Ghost | null; setGhost: React.Dispatch<React.SetStateAction<Ghost | null>> }) {
   const [open, setOpen] = useState<Open>(null);
-  const [ghost, setGhost] = useState<Ghost | null>(null);
+  const [ready, setReady] = useState(false); // 놓을 자리를 정하고 한 번 더 눌렀다
   const [error, setError] = useState('');
-  const grab = useRef<{ x: number; y: number } | null>(null); // 끄는 동안 손가락과 건물의 거리(타일)
+  const grab = useRef<{ x: number; y: number; moved: boolean } | null>(null); // 끄는 동안 손가락과 건물의 거리(타일)
   const race = state.factions[city.ownerId!]!.raceId;
-  const [zoom, setZoom] = useState(0.7);
+  const [zoom, setZoom] = useState(0.8);
   const box = useRef<HTMLDivElement>(null);
   const tasks = cityTasks(state, city.id, 'build');
   const price = landPrice(CONTENT, city), side = city.land + (price ? 1 : 0); // 다음에 넓힐 땅까지 보여 준다
@@ -49,17 +56,10 @@ export function Village({ state, city, game }: { state: GameState; city: CitySta
     const across = ((e.clientX - r.left) / zoom - width / 2) / (W / 2), down = ((e.clientY - r.top) / zoom - SKY) / (H / 2);
     return { x: (across + down) / 2, y: (down - across) / 2 };
   };
-  const place = (x: number, y: number) => { const keep = (n: number) => Math.min(side - size, Math.max(0, n)); setError(''); setGhost(g => g && { ...g, x: keep(x), y: keep(y) }); };
-  /** 마을 가운데에서 가장 가까운 빈자리에서 시작한다. 빈자리가 없으면 가운데에 빨갛게 놓인다 */
-  const begin = (defId: string) => {
-    const n = building(defId).size, mid = (city.land - n) / 2, far = (p: { x: number; y: number }) => Math.hypot(p.x - mid, p.y - mid);
-    const spot = tiles.filter(p => fits(CONTENT, city, n, p.x, p.y)).sort((a, b) => far(a) - far(b))[0] ?? { x: Math.floor(mid), y: Math.floor(mid) };
-    setGhost({ defId, ...spot });
-    setError('');
-    setOpen(null);
-  };
+  const place = (x: number, y: number) => { setReady(false); const keep = (n: number) => Math.min(side - size, Math.max(0, n)); setError(''); setGhost(g => g && { ...g, x: keep(x), y: keep(y) }); };
   const drop = () => {
     const { defId, at, x, y } = ghost!, r = game.command(at ? { type: 'moveBuilding', cityId: city.id, at, x, y } : { type: 'build', cityId: city.id, buildingId: defId, x, y });
+    setReady(false);
     if (r.ok) setGhost(null); else setError(r.reason);
   };
   const tiles = Array.from({ length: side * side }, (_, i) => ({ x: i % side, y: Math.floor(i / side) }));
@@ -106,37 +106,35 @@ export function Village({ state, city, game }: { state: GameState; city: CitySta
             })}
             {ghost && (
               <g className={`ghost ${good ? 'good' : 'bad'}`}
-                onPointerDown={e => { if (!e.isPrimary) return; const p = tileAt(e); grab.current = { x: p.x - ghost.x, y: p.y - ghost.y }; e.currentTarget.setPointerCapture(e.pointerId); }}
-                onPointerMove={e => { if (!grab.current || !e.isPrimary) return; const p = tileAt(e); place(Math.round(p.x - grab.current.x), Math.round(p.y - grab.current.y)); }}
-                onPointerUp={e => { if (e.isPrimary) grab.current = null; }} onPointerCancel={() => { grab.current = null; }}>
+                onPointerDown={e => { if (!e.isPrimary) return; const p = tileAt(e); grab.current = { x: p.x - ghost.x, y: p.y - ghost.y, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }}
+                onPointerMove={e => { if (!grab.current || !e.isPrimary) return; const p = tileAt(e), x = Math.round(p.x - grab.current.x), y = Math.round(p.y - grab.current.y); if (x !== ghost.x || y !== ghost.y) { grab.current.moved = true; place(x, y); } }}
+                onPointerUp={e => { if (!e.isPrimary) return; if (grab.current && !grab.current.moved) setReady(true); grab.current = null; }} onPointerCancel={() => { grab.current = null; }}>
                 <polygon points={floor(ghost.x, ghost.y, size)} />
                 {picture(ghost.defId, size, ghost.x, ghost.y, { opacity: 0.65 })}
-                <polygon className="grip" points={floor(ghost.x, ghost.y, size, 40 * size)} />
+                <polygon className="grip" points={floor(ghost.x, ghost.y, size, 40 * size)} {...press(`${building(ghost.defId).name} 놓을 자리 정하기`, () => setReady(true))} />
               </g>
+            )}
+            {ghost && ready && (
+              <foreignObject x={left(ghost.x, ghost.y) - 70} y={top(ghost.x, ghost.y) - 34 * size - 62} width={140} height={60} style={{ overflow: 'visible' }}>
+                <button className="primary hammer" disabled={!good} onClick={drop}>{good ? ghost.at ? '🔨 옮기기' : '🔨 짓기' : '놓을 수 없음'}</button>
+              </foreignObject>
             )}
           </svg>
         </div>
-        <div className="zoom">
+        {!ghost && <div className="tools">
           <button aria-label="작게 보기" disabled={zoom <= 0.5} onClick={() => setZoom(z => Math.round((z - 0.2) * 10) / 10)}>−</button>
           <button aria-label="크게 보기" disabled={zoom >= 1.5} onClick={() => setZoom(z => Math.round((z + 0.2) * 10) / 10)}>+</button>
-        </div>
+        </div>}
       </div>
-      {ghost
-        ? (
-          <div className="ask">
-            <p role="status">건물을 끌어서 놓을 자리로 옮기세요. {good ? <b className="can">놓을 수 있는 자리입니다.</b> : <b className="short">여기에는 놓을 수 없습니다.</b>}{error && <> <b className="short">{error}</b></>}</p>
-            <button className="primary" disabled={!good} onClick={drop}>{ghost.at ? '여기로 옮기기' : '여기에 짓기'}</button><button onClick={() => setGhost(null)}>그만두기</button>
-          </div>
-        )
-        : <><div className="row2"><button className="primary" onClick={() => setOpen('list')}>건물 짓기</button>{price && <button onClick={() => setOpen('land')}>영지 넓히기</button>}</div>
-          <p><small>건물을 누르면 올리거나 옮길 수 있습니다. ▲는 지금 올릴 수 있는 건물입니다.</small></p></>}
-      <section className="queue">
-        <Slots state={state} city={city} game={game} kind="build" used={tasks.length} />
-        <Tasks state={state} tasks={tasks} game={game} />
-      </section>
+      {ghost && (
+        <div className="hint">
+          <p role="status">{error ? <b className="short">{error}</b> : <>끌어서 자리를 옮기고, 건물을 한 번 더 누르세요. {good ? <b className="can">놓을 수 있는 자리</b> : <b className="short">놓을 수 없는 자리</b>}</>}</p>
+          <button onClick={() => { setReady(false); setGhost(null); }}>그만두기</button>
+        </div>
+      )}
 
       {open === 'land' && <Sheet title="영지 넓히기" onClose={() => setOpen(null)}><Land state={state} city={city} game={game} onDone={() => setOpen(null)} /></Sheet>}
-      {open && typeof open === 'object' && 'at' in open && city.buildings[open.at] && (() => {
+      {open && typeof open === 'object' && city.buildings[open.at] && (() => {
         const b = city.buildings[open.at]!, def = building(b.defId);
         return (
           <Sheet title={def.name} onClose={() => setOpen(null)}>
@@ -145,32 +143,15 @@ export function Village({ state, city, game }: { state: GameState; city: CitySta
             {def.id === 'shop' && b.level > 0 && <><Shop state={state} city={city} game={game} /><h3>상점 키우기</h3></>}
             {def.id === 'smithy' && b.level > 0 && <><Smithy state={state} city={city} game={game} /><h3>대장간 키우기</h3></>}
             <Building def={def} level={b.level} block={upgradeBlock(state, CONTENT, city, open.at)} state={state} city={city} game={game} cmd={{ type: 'upgrade', cityId: city.id, at: open.at }} onDone={() => setOpen(null)} />
-            <button onClick={() => { setGhost({ defId: b.defId, at: open.at, x: b.x, y: b.y }); setOpen(null); }}>다른 자리로 옮기기</button>
+            <button onClick={() => { setReady(false); setError(''); setGhost({ defId: b.defId, at: open.at, x: b.x, y: b.y }); setOpen(null); }}>다른 자리로 옮기기</button>
           </Sheet>
         );
       })()}
-      {open && typeof open === 'object' && 'pick' in open && (
-        <Sheet key="new" title={building(open.pick).name} onClose={() => setOpen(null)}>
-          <Building def={building(open.pick)} level={0} block={buildBlock(state, CONTENT, city, open.pick)} state={state} city={city} game={game} cmd={() => begin(open.pick)} />
-          <button onClick={() => setOpen('list')}>다른 건물 보기</button>
-        </Sheet>
-      )}
-      {open === 'list' && (
-        <Sheet key="list" title="무엇을 지을까요?" onClose={() => setOpen(null)}>
-          <ul className="choices">
-            {CONTENT.buildings.filter(d => !onSite(CONTENT, d.id) && (d.many || !Object.values(city.buildings).some(b => b.defId === d.id))).map(d => {
-              const block = buildBlock(state, CONTENT, city, d.id);
-              return <li key={d.id}><button onClick={() => setOpen({ pick: d.id })}><Pic src={art(d.id, race)} /><span><b>{d.name}</b><small>{effectText(d.levels[0]!.effects) || `${CONTENT.units.filter(u => u.buildingId === d.id).map(u => u.name).join(', ')} 훈련`}</small><small className={block ? 'short' : 'ready'}>{block ?? '지을 수 있음'}</small></span></button></li>;
-            })}
-          </ul>
-          <p><small>제재소는 월드맵의 숲에 짓고, 석재는 월드맵의 채석장에서 캡니다.</small></p>
-        </Sheet>
-      )}
     </>
   );
 }
 
-function Land({ state, city, game, onDone }: { state: GameState; city: CityState; game: Game; onDone: () => void }) {
+export function Land({ state, city, game, onDone }: { state: GameState; city: CityState; game: Game; onDone: () => void }) {
   const price = landPrice(CONTENT, city);
   if (!price) return <p>영지를 끝까지 넓혔습니다.</p>;
   const held = stock(state, city), short = CONTENT.resources.filter(r => (held[r.id] ?? 0) < (price[r.id] ?? 0));

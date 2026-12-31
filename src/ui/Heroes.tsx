@@ -4,8 +4,10 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { STATS } from '../core/content.ts';
 import { classOf, gradeOdds, gradeOf, heroPower, heroStats, roleOf, roleStat, type HeroState, type Recruit } from '../core/hero.ts';
-import { cityHeroes, cityStats, gear, housed, stock, troopCap, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
-import { Confirm, duration, effectText, num } from './parts.tsx';
+import { baseOf, cityHeroes, cityStats, gear, housed, stock, troopCap, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
+import { Gear } from './Items.tsx';
+import { Confirm, duration, effectText, num, Sheet, Troops } from './parts.tsx';
+import { heroDoing } from './World.tsx';
 
 const STAT = { str: '힘', dex: '민첩', vit: '체력', ene: '마력' };
 const WORK = { attack: '영웅 공격', defense: '영웅 방어', produce: '머무는 성의 생산', research: '머무는 성의 연구 속도', march: '행군 속도' };
@@ -28,6 +30,45 @@ export function Hero({ state, hero, children }: { state: GameState; hero: HeroSt
         {'ownerId' in hero && <><br />{hero.level >= CONTENT.rules.heroMaxLevel ? '최고 레벨' : `경험치 ${num(hero.xp)}/${num(xpNeeded(CONTENT, hero.level))}`} · 레벨마다 능력치 합 +{gradeOf(CONTENT, hero).perLevel}</>}</small>
       {children}
     </li>
+  );
+}
+
+/** 영웅 한 명의 상태. 성 밖에 있으면 함께 다니는 병력도 보인다. 영웅 탭과 월드맵에서 함께 쓴다 */
+export function HeroDetail({ state, hero, game }: { state: GameState; hero: HeroState; game: Game }) {
+  const army = Object.values(state.armies).find(a => a.heroId === hero.id);
+  return (
+    <>
+      <p className="doing"><Vital state={state} hero={hero} /><br /><small>{heroDoing(state, hero)}</small></p>
+      <ul className="heroes"><Hero state={state} hero={hero} /></ul>
+      <Gear state={state} hero={hero} game={game} />
+      {army && <><h3>함께 다니는 병력</h3><Troops troops={army.troops} /></>}
+    </>
+  );
+}
+/** HP는 전투에서 영웅이 버티는 힘(방어)이다. 전투력은 영웅 혼자의 공격과 방어의 합 */
+function Vital({ state, hero }: { state: GameState; hero: HeroState }) {
+  const p = heroPower(CONTENT, hero, gear(state, CONTENT, hero.id));
+  return <span className="vital">HP <b>{num(p.defense)}</b> · 전투력 <b>{num(p.attack + p.defense)}</b></span>;
+}
+
+/** 이 성에 속한 영웅들. 밖에 나가 있어도 떠나온 성에 속한다 */
+export function Roster({ state, city, game }: { state: GameState; city: CityState; game: Game }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const heroes = Object.values(state.heroes).filter(h => h.ownerId === city.ownerId && (h.cityId ?? baseOf(state, Object.values(state.armies).find(a => a.heroId === h.id)!)) === city.id);
+  const hero = heroes.find(h => h.id === open);
+  return (
+    <>
+      <p><small>{heroes.length}/{CONTENT.rules.heroesPerCity}명 · 새 영웅은 마을의 선술집에서 고용합니다. 성은 방어가 가장 높은 영웅이 지킵니다.</small></p>
+      <ul className="roster">
+        {heroes.map(h => (
+          <li key={h.id}><button className={`g${h.grade}`} onClick={() => setOpen(h.id)}>
+            <img src={face(h)} alt={gradeOf(CONTENT, h).name} />
+            <span><span><b>{h.name}</b> Lv.{h.level}</span><Vital state={state} hero={h} /><small className={h.cityId === null ? 'away' : 'ready'}>{heroDoing(state, h)}</small></span>
+          </button></li>
+        ))}
+      </ul>
+      {hero && <Sheet title={hero.name} onClose={() => setOpen(null)}><HeroDetail key={hero.id} state={state} hero={hero} game={game} /></Sheet>}
+    </>
   );
 }
 

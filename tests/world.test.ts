@@ -566,7 +566,7 @@ test('아무 명령이나 섞어 보내도 상태가 망가지지 않고, 실패
       const cmd = pick<Command>([
         { type: 'browse', cityId: city }, { type: 'buy', cityId: city, itemId: item, heroId: pick([hero, null]) }, { type: 'sell', cityId: city, itemId: item }, { type: 'equip', cityId: city, itemId: item, heroId: pick([hero, null]) },
         { type: 'enhance', cityId: city, itemId: item }, { type: 'gift', cityId: city, realmId }, { type: 'propose', realmId }, { type: 'answer', realmId, accept: random(3) > 0 }, { type: 'breakPact', realmId }, { type: 'league', cityId: city, name: '가' }, { type: 'slot', cityId: city, kind: pick(['build', 'research'] as const) }, { type: 'nameRealm', realmId, name: pick(['가', '']) },
-        march(), march(), march(), { type: 'rally', marches: [march(), march()].map(x => ({ ...x, toId: boss1.id })) }, { type: 'dismiss', cityId: city, heroId: hero }, { type: 'hire', cityId: city, heroId: s.cities[city]!.tavern?.offers[0]?.id ?? 'x' },
+        march(), march(), march(), { type: 'rally', marches: [march(), march()].map(x => ({ ...x, toId: boss1.id })) }, { type: 'recall', heroId: hero }, { type: 'dismiss', cityId: city, heroId: hero }, { type: 'hire', cityId: city, heroId: s.cities[city]!.tavern?.offers[0]?.id ?? 'x' },
       ]);
       const before = structuredClone(s);
       if (!go(s, cmd).ok) assert.deepEqual(s, before, cmd.type);
@@ -652,6 +652,29 @@ test('막지 못한 부대는 내 성을 공격한다. 져도 성은 잃지 않�
   run(s, 1);
   assert.equal(s.reports.length, 2);
   assert.deepEqual(s.foes, {});
+});
+
+test('밖에 나간 영웅은 회군시키면 온 만큼의 시간으로 돌아오고, 병력은 성의 병력이 된다', () => {
+  const s = fresh(), home = s.cities.home!;
+  home.troops = { clubman: 50, slinger: 50 };
+  assert(!go(s, { type: 'recall', heroId: A }).ok, '성에 있다');
+  assert(go(s, m(A, 'far', 10)).ok);
+  run(s, 20);
+  const before = position(s, C, 'home'), a = () => Object.values(s.armies)[0]!, part = () => (s.tick - a().departAt) / (a().arriveAt - a().departAt), gone = part();
+  assert(go(s, { type: 'recall', heroId: A }).ok);
+  assert(Math.abs(part() - (1 - gone)) < 1e-9 && a().toId === 'home' && before, '제자리에서 돌아선다');
+  valid(s);
+  assert(!go(s, { type: 'recall', heroId: A }).ok, '이미 돌아오고 있다');
+  run(s, 19);
+  assert.equal(s.heroes[A]!.cityId, null);
+  run(s, 1);
+  assert.deepEqual([s.heroes[A]!.cityId, home.troops, s.armies, s.reports.length], ['home', { clubman: 50, slinger: 50 }, {}, 0]);
+  // 연합에서 한 명만 빠져도 나머지는 그대로 간다
+  assert(go(s, { type: 'rally', marches: [m(A, boss1.id, 20), m(F, boss1.id, 10)] }).ok);
+  assert(go(s, { type: 'recall', heroId: F }).ok);
+  run(s, 1);
+  assert(s.heroes[F]!.cityId === 'home' && s.heroes[A]!.cityId === null);
+  valid(s);
 });
 
 test('버전 6 저장에 들판의 부대와 전투 장면의 내용이 더해진다', () => {

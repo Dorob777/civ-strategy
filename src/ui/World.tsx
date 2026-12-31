@@ -1,9 +1,9 @@
 /* 넓은 월드맵: 끌어서 둘러보고, 영웅창에서 영웅을 누르면 그곳으로 간다. 화면에 보이는 것만 그린다 */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CONTENT } from '../content/index.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmAge, realmLevel, realmState } from '../core/realm.ts';
-import { foeHome, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, siteKind, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
+import { baseOf, foeHome, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, siteKind, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
 import { ageName, art, duration, num, Pic } from './parts.tsx';
 
@@ -25,16 +25,16 @@ export function heroSpot(state: GameState, h: HeroState): Point {
   return { x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p };
 }
 export function heroDoing(state: GameState, h: HeroState): string {
-  if (h.cityId !== null) return state.cities[h.cityId]!.name;
+  if (h.cityId !== null) return '성 주둔 중';
   const a = Object.values(state.armies).find(a => a.heroId === h.id)!, to = placeName(state, CONTENT, a.toId);
-  return a.departAt > state.tick ? `${duration(a.departAt - state.tick)} 뒤 출발` : `${to}(으)로 ${duration(a.arriveAt - state.tick)}`;
+  return a.departAt > state.tick ? `${duration(a.departAt - state.tick)} 뒤 출발` : `${baseOf(state, a) === a.toId ? '돌아오는 중' : '파견 중'} · ${to}까지 ${duration(a.arriveAt - state.tick)}`;
 }
 
 /** 마지막으로 보여 준 영웅의 레벨. 다른 화면에 있는 동안 오른 레벨도 월드맵에 오면 알려 준다 */
 const shown = new Map<string, number>();
 export const noteLevels = (state: GameState) => { for (const h of Object.values(state.heroes)) shown.set(h.id, h.level); };
 
-export function World({ state, busy, focus, heroId, onHero, onOpen }: { state: GameState; busy: boolean; focus: Point & { n: number }; heroId: string | null; onHero: (h: HeroState) => void; onOpen: (id: string) => void }) {
+export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onClear }: { state: GameState; busy: boolean; focus: Point & { n: number }; heroId: string | null; bubble: { at: Point; content: ReactNode } | null; tools: ReactNode; onHero: (h: HeroState, near: boolean) => void; onOpen: (id: string) => void; onClear: () => void }) {
   const box = useRef<HTMLDivElement>(null), drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   const [zoom, setZoom] = useState(1);
   const [view, setView] = useState({ left: 0, top: 0, width: 0, height: 0 });
@@ -65,7 +65,7 @@ export function World({ state, busy, focus, heroId, onHero, onOpen }: { state: G
   const spot = (p: Point) => ({ left: left(p.x), top: top(p.y), zIndex: Math.round(p.y) + 1 });
   const button = (id: string, className: string, src: string, name: string, about: string, width = 62) => {
     const p = at(id);
-    return seen(p) && <button key={id} className={className} style={{ ...spot(p), '--w': `${width}px` } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}><Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
+    return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px` } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}><Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
   };
   const tile = (key: string, src: string, x: number, y: number, soft: boolean) => {
     const o = soft ? FADE : 0;
@@ -79,6 +79,7 @@ export function World({ state, busy, focus, heroId, onHero, onOpen }: { state: G
       <div className={`world${zoom < 1 ? ' small' : ''}`} ref={box}
         onScroll={() => { look(); const b = box.current!; middle.current = { x: (b.scrollLeft + b.clientWidth / 2 - EDGE) / ax, y: (b.scrollTop + b.clientHeight / 2 - EDGE) / ay }; }}
         onPointerDown={e => { drag.current = null; if (e.pointerType === 'mouse') { const b = box.current!; drag.current = { x: e.clientX, y: e.clientY, left: b.scrollLeft, top: b.scrollTop, moved: false }; } }}
+        onClick={e => { if (!drag.current?.moved && !(e.target as Element).closest('button')) onClear(); }}
         onPointerMove={e => { const d = drag.current; if (!d || !e.buttons) return; if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true; if (d.moved) box.current!.scrollTo({ left: d.left + d.x - e.clientX, top: d.top + d.y - e.clientY, behavior: 'instant' }); }}>
         <div className="ground2" style={{ width: size.width * ax + EDGE * 2, height: size.height * ay + EDGE * 2 }}>
           {tiles.map(t => tile(t.key, t.src, t.x, t.y, false))}
@@ -106,17 +107,18 @@ export function World({ state, busy, focus, heroId, onHero, onOpen }: { state: G
           {heroes.map(h => {
             const p = heroSpot(state, h), up = flash[h.id];
             if (!seen(p) || (h.cityId !== null && !up && h.id !== heroId)) return null;
-            return <div key={h.id} className={`marker${h.id === heroId ? ' chosen' : ''}${h.cityId !== null ? ' home' : ''}`} style={{ left: left(p.x), top: top(p.y) }}>{up && <i className="burst" />}{h.cityId === null && <img src={face(h)} alt="" />}{up && <b>LEVEL UP</b>}</div>;
+            return <button key={h.id} disabled={h.cityId !== null} aria-label={`${h.name}, ${heroDoing(state, h)}`} onClick={() => { if (!drag.current?.moved) onHero(h, true); }} className={`marker${h.id === heroId ? ' chosen' : ''}`} style={{ left: left(p.x), top: top(p.y) }}>{up && <i className="burst" />}{h.cityId === null && <img src={face(h)} alt="" />}{up && <b>LEVEL UP</b>}</button>;
           })}
+          {bubble && <div className="bubble" style={{ left: left(bubble.at.x), top: top(bubble.at.y) }}>{bubble.content}</div>}
         </div>
       </div>
       <ul className="party" aria-label="영웅창">
         {heroes.map(h => (
           <li key={h.id} className={flash[h.id] ? 'up' : ''}>
-            <button className={`g${h.grade}`} aria-pressed={h.id === heroId} aria-label={`${h.name} 레벨 ${h.level}, ${heroDoing(state, h)}`} onClick={() => onHero(h)}>
+            <button className={`g${h.grade}`} aria-pressed={h.id === heroId} aria-label={`${h.name} 레벨 ${h.level}, ${heroDoing(state, h)}`} onClick={() => onHero(h, false)}>
               {flash[h.id] && <i className="burst" />}<img src={face(h)} alt="" /><b>{h.level}</b>
               <progress max={xpNeeded(CONTENT, h.level)} value={h.level >= CONTENT.rules.heroMaxLevel ? xpNeeded(CONTENT, h.level) : h.xp} aria-hidden="true" />
-              <small>{h.cityId !== null ? h.name : '행군'}</small>
+              <small>{h.cityId !== null ? h.name : '파견'}</small>
             </button>
           </li>
         ))}
@@ -126,7 +128,8 @@ export function World({ state, busy, focus, heroId, onHero, onOpen }: { state: G
         <small>{LANDS[landOf(state, { x: (view.left + view.width / 2 - EDGE) / ax, y: (view.top + view.height / 2 - EDGE) / ay })]}</small>
         {resting(state, CONTENT) && <small>다른 성들이 쉬는 시간</small>}
       </div>
-      <div className="zoom">
+      <div className="tools">
+        {tools}
         <button aria-label="작게 보기" disabled={zoom <= 0.5} onClick={() => setZoom(z => z - 0.25)}>−</button>
         <button aria-label="크게 보기" disabled={zoom >= 1.25} onClick={() => setZoom(z => z + 0.25)}>+</button>
       </div>

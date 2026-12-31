@@ -6,6 +6,11 @@ import type { Amounts, Effect, Requirement, Step } from '../core/content.ts';
 import { cityStats, meets, slotPrice, stock, taskName, taskTime, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
 
 export const num = (n: number) => n.toLocaleString('ko');
+/** 1000이 넘으면 1.2K, 3.4M처럼 줄인다. 가진 것보다 많아 보이지 않게 버림한다 */
+export function short(n: number): string {
+  const [size, unit] = n >= 1e9 ? [1e9, 'B'] : n >= 1e6 ? [1e6, 'M'] : n >= 1e3 ? [1e3, 'K'] : [1, ''], v = n / size;
+  return `${v < 100 ? Math.floor(v * 10 + 1e-6) / 10 : Math.floor(v)}${unit}`;
+}
 export function duration(s: number) {
   const parts = [[Math.floor(s / 86400), '일'], [Math.floor(s / 3600) % 24, '시간'], [Math.floor(s / 60) % 60, '분'], [s % 60, '초']] as const;
   const first = parts.findIndex(([n]) => n > 0);
@@ -51,6 +56,11 @@ export const amountText = (t: Amounts) => CONTENT.resources.filter(r => t[r.id])
 export const statName = (stat: string) => STATS[stat]?.[0] ?? stat;
 export const statValue = (stat: string, n: number) => `${num(n)}${STATS[stat]?.[1] ?? ''}`;
 export const effectText = (effects: Effect[]) => effects.map(e => `${statName(e.stat)} ${e.value > 0 ? '+' : ''}${statValue(e.stat, e.value)}`).join(' · ');
+/** 병종의 그림 위에 수를 적은 줄 */
+export const Troops = ({ troops }: { troops: Amounts }) => {
+  const list = CONTENT.units.filter(u => troops[u.id]);
+  return list.length ? <ul className="troops">{list.map(u => <li key={u.id}><b>{num(troops[u.id]!)}</b><span aria-hidden="true">{u.icon}</span><small>{u.name}</small></li>)}</ul> : <p>병력이 없습니다.</p>;
+};
 /** 건물의 그림. 중앙성은 종족마다 모양이 다르다. 파일은 public에 있다 */
 export const art = (id: string, raceId: string) => id === 'town' ? `c-${raceId}.webp` : `b-${id}.webp`;
 export const Pic = ({ src }: { src: string }) => <img className="pic" src={src} alt="" />;
