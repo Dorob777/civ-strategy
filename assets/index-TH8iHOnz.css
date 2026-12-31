@@ -51,35 +51,29 @@ header :is(button, select) { background: #14201bb3; border-color: #ffffff3d; }
 progress { flex-basis: 100%; width: 100%; height: 6px; margin-right: 8px; accent-color: var(--accent); }
 
 .village { position: absolute; inset: 0; }
-.ground { height: 100%; padding: calc(var(--head) + 6px) 30px calc(env(safe-area-inset-bottom) + 110px); overflow: auto; overscroll-behavior: contain; background: radial-gradient(circle at 50% 45%, #86a856, #5b8044 70%, #3f6238); display: grid; scrollbar-width: none; }
-.ground svg { display: block; margin: auto; }
-.ground .tile { fill: #93b45f; stroke: #6f9148; stroke-width: 1; }
-.ground .odd { fill: #8bad59; }
-.ground .cliff { fill: #5d4a30; }
-.ground .cliff.lit { fill: #7a6340; }
+.ground { height: 100%; overflow: auto; overscroll-behavior: contain; background: #3f4a3a; display: grid; scrollbar-width: none; }
+.around { position: relative; margin: auto; }
+.around :is(canvas, svg) { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ground .shadow { fill: #1d2b14; opacity: .3; pointer-events: none; }
-.ground .ghost { cursor: grab; touch-action: none; }
-.ground .ghost polygon { fill-opacity: .72; stroke-width: 3; }
-.ground .good polygon { fill: #3d8bff; stroke: #cfe3ff; }
-.ground .bad polygon { fill: #f0392b; stroke: #ffd0ca; }
-.ground .ghost .grip { fill-opacity: 0; stroke: none; }
 .can { color: #9cc7ff; }
-.ground .locked { fill: #4d7040; stroke: #42633a; stroke-dasharray: 4 4; }
+.ground .plot { fill: #1a1408; fill-opacity: .3; stroke: #fff; stroke-opacity: .45; stroke-width: 2; stroke-dasharray: 7 6; }
+.ground .plot.can { stroke: #ffe08a; stroke-opacity: 1; }
+.ground .unbuilt { opacity: .3; filter: grayscale(1); }
+.ground .sign { pointer-events: none; }
+.ground .sign circle { fill: #14201b; fill-opacity: .75; stroke: #ffffff66; stroke-width: 1.5; }
+.ground .can circle { fill: #d9a93c; fill-opacity: 1; stroke: #fff3c9; }
+.ground .sign.shut { opacity: .75; }
+.ground .label.name { font-size: 14px; }
 .ground .hit { fill: transparent; }
 .ground [role='button'] { cursor: pointer; outline: none; }
 .ground [role='button']:focus-visible { stroke: var(--accent); stroke-width: 4; }
 .ground .art { pointer-events: none; }
 .ground .label { text-anchor: middle; font-size: 16px; font-weight: 700; fill: #fff; stroke: #22301c; stroke-width: 4; paint-order: stroke; pointer-events: none; font-variant-numeric: tabular-nums; }
-.ground .still { opacity: .8; pointer-events: none; }
 /* 오른쪽에 세로로 떠 있는 둥근 단추 */
 .tools { position: absolute; z-index: 950; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 14px); display: grid; gap: 8px; }
 .village .tools { z-index: 900; bottom: calc(env(safe-area-inset-bottom) + 92px); }
 .tools button { position: relative; width: 46px; height: 46px; padding: 0; border-radius: 50%; border-color: #ffffff3d; background: #14201bb3; font-size: 20px; }
 .tools .fresh::after, nav i { content: ''; position: absolute; right: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: #ff6a4d; box-shadow: 0 0 0 2px #14201b; }
-.hammer { width: 100%; box-shadow: 0 3px 10px #0008; }
-.hint { position: absolute; z-index: 960; inset: auto 10px calc(env(safe-area-inset-bottom) + 12px); display: flex; align-items: center; gap: 10px; max-width: 540px; margin: 0 auto; padding: 10px 12px; border-radius: 14px; background: #14201bd9; }
-.hint p { flex: 1; }
-.hint button { flex: none; }
 /* 탭의 내용. low는 아래쪽만 덮어 마을이 보인다 */
 .page { position: absolute; z-index: 940; inset: var(--head) 6px calc(env(safe-area-inset-bottom) + 78px); max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 18px; background: #16211df5; overflow-y: auto; overscroll-behavior: contain; animation: panel .2s ease-out; }
 .page.low { top: auto; max-height: 58%; }
@@ -216,6 +210,9 @@ summary { padding: 6px 0; font-weight: 700; cursor: pointer; }
 .world .spot span { position: relative; display: grid; justify-items: center; margin-top: -4px; padding: 2px 8px; border-radius: 9px; border: 2px solid #ffffff44; background: var(--back, #22301cd9); color: var(--ink, inherit); }
 .world .spot b { font-size: 13px; }
 .world .spot small { font-size: 12px; color: var(--ink, var(--text)); }
+.world[data-pinch] { overflow: hidden; }
+.world[data-pinch] .marker { transition: none; }
+.world .site span { border-color: #c9b27a; }
 .world .mine span { border-color: var(--ready); }
 .world .ally span { border-color: #7db9ff; }
 .world .beast span { border-color: #d98a5c; background: #3b2016d9; }
