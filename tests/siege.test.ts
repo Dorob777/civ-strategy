@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CONTENT as REAL } from '../src/content/index.ts';
+import { raise } from './help.ts';
 import { josa, oath } from '../src/content/lines.ts';
 import type { Content } from '../src/core/content.ts';
 import { realmTroops } from '../src/core/realm.ts';
@@ -225,6 +226,27 @@ test('처음 시작한 성이 함락되면 적이 지키는 성이 되고, 되�
   assert(go(s, m(A, 'home', 150, 'far')).ok);
   run(s, 400);
   assert.equal(s.cities.home!.ownerId, 'player');
+  valid(s);
+});
+
+test('성이 함락돼도 짓던 건물이 남지 않고, 이미 다른 성으로 가던 영웅은 제 자리에 들어간다', () => {
+  const s = strong(), far = conquer(s), home = s.cities.home!, hero = s.heroes[A]!;
+  far.captives = [];
+  s.heroes[F]!.cityId = 'far';
+  for (let i = 1; i < R.heroesPerCity - 1; i++) s.heroes[`h${900 + i}`] = { ...structuredClone(hero), id: `h${900 + i}`, name: `영웅${i}`, cityId: 'far' };
+  s.nextId = 1000;
+  Object.assign(home.resources, { food: 900, wood: 900, stone: 900 });
+  assert(raise(s, C, 'home', 'warehouse').ok);
+  assert(go(s, m(A, 'far')).ok);
+  home.troops = {};
+  s.sieges.home = { lost: 100000, at: s.tick, shield: 0 };
+  foe(s);
+  run(s, 1);
+  assert.equal(home.ownerId, null);
+  assert(Object.values(home.buildings).every(b => b.level > 0));
+  valid(s);
+  run(s, 1000);
+  assert.equal(s.heroes[A]?.cityId, 'far');
   valid(s);
 });
 

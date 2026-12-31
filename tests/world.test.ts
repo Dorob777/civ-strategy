@@ -156,6 +156,13 @@ test('최종 보스는 최고 등급, 최고 레벨의 영웅 열 명이 병력�
   assert.match(rallyBlock(s, C, 'player', nine)!, /10명/);
   assert.match((go(s, nine[0]!) as any).reason, /10명/);
   assert.equal(last.relic, 100);
+  // 떠난 뒤 한 명을 불러들이면 남은 아홉은 싸우지 않고 돌아온다
+  const [t, ten] = party(30, 5, 1);
+  assert(go(t, { type: 'rally', marches: ten }).ok);
+  assert(go(t, { type: 'recall', heroId: ten[0]!.heroId }).ok);
+  runClosed(t, C, Math.max(...Object.values(t.armies).map(a => a.fightAt)) - t.tick);
+  assert.equal(t.reports.length, 0);
+  assert(Object.values(t.armies).every(a => a.toId === 'home'));
 });
 
 test('장비의 옵션은 정한 최고값을 넘지 않고, 같은 종류와 등급이어도 옵션이 다르다', () => {

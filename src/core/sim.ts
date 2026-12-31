@@ -811,7 +811,8 @@ function arrive(state: GameState, content: Content, army: ArmyState) {
   const group = Object.values(state.armies).filter(a => a === army || (a.rallyId !== null && a.rallyId === army.rallyId));
   const prey = monster(state, content, army.toId), foe = own(state.foes, army.toId), back = () => group.forEach(a => goBack(state, content, a));
   if (foe) return foe.goneAt !== null || realmState(state, foe.realmId).ally ? group.forEach(a => camp(state, content, a)) : hunt(state, content, group, bounty(state, content, foe), foe);
-  if (prey) return hunt(state, content, group, prey);
+  // 가는 동안 영웅을 불러들여 모자라면 싸우지 않고 돌아간다
+  if (prey) return group.length < prey.minHeroes ? back() : hunt(state, content, group, prey);
   const other = realm(state, content, army.toId), city = own(state.cities, army.toId), site = own(state.sites, army.toId), hero = state.heroes[army.heroId]!;
   if (ownerOf(state, army.toId) === army.ownerId) {
     // 가는 동안 내 것이 됐다. 연합은 모두 제 성으로 돌아간다
@@ -953,13 +954,17 @@ function raid(state: GameState, content: Content, foe: FoeState) {
 function lose(state: GameState, content: Content, city: CityState, foe: FoeState, troops: Amounts) {
   const at = position(state, content, city.id), far = (c: CityState) => { const p = position(state, content, c.id); return Math.hypot(p.x - at.x, p.y - at.y); };
   const rest = Object.values(state.cities).filter(c => c !== city && c.ownerId === city.ownerId).sort((a, b) => far(a) - far(b));
-  for (const t of Object.values(state.tasks)) if (t.cityId === city.id) delete state.tasks[t.id];
+  for (const t of Object.values(state.tasks)) if (t.cityId === city.id) {
+    delete state.tasks[t.id];
+    if (t.kind === 'build') clear(city, t);
+  }
   for (const site of citySites(state, city.id)) { release(state, site); site.troops = {}; }
   // 이 성을 도우러 오던 부대는 제 성으로 돌아간다
   for (const a of Object.values(state.armies)) if (a.toId === city.id && a.homeId !== city.id) goBack(state, content, a);
   const homeless = [...cityHeroes(state, city.id), ...Object.values(state.armies).filter(a => a.homeId === city.id).map(a => state.heroes[a.heroId]!)];
   for (const h of homeless) {
-    const to = rest.find(c => housed(state, c.id) < content.rules.heroesPerCity), a = Object.values(state.armies).find(a => a.heroId === h.id);
+    // 가고 있던 성에는 이미 제 자리를 맡아 두었다
+    const a = Object.values(state.armies).find(a => a.heroId === h.id), to = rest.find(c => housed(state, c.id) - Number(a?.toId === c.id) < content.rules.heroesPerCity);
     if (to && a) Object.assign(a, { homeId: to.id, ...(a.toId === city.id && { toId: to.id, from: armyAt(state, content, a), departAt: state.tick, arriveAt: a.camped ? state.tick : Math.max(state.tick + 1, a.arriveAt), fightAt: a.camped ? state.tick : Math.max(state.tick + 1, a.arriveAt) }) });
     else if (to) h.cityId = to.id;
     else {
@@ -1098,7 +1103,7 @@ function found(state: GameState, content: Content, army: ArmyState, def: RealmDe
   add(state.cities[def.id]!.resources, { gold: 100 * level });
   // 가까운 같은 종족의 성이 붙잡힌 영웅을 돌려 달라고 한다
   const kin = near(state, content, def.id, neutral(state, content).filter(r => r !== def && r.raceId === def.raceId))[0];
-  if (captives[0] && kin && content.rules.pleaMax && !resting(state, content)) ask(state, content, { kind: 'ransom', realmId: kin.id, targetId: captives[0].id, take: '' });
+  if (captives[0] && kin && !resting(state, content)) ask(state, content, { kind: 'ransom', realmId: kin.id, targetId: captives[0].id, take: '' });
   delete state.realms[def.id];
   delete state.scouts[def.id];
   // 이 성이 차지했던 곳들은 풀려나고, 다른 성과의 동맹도 끝난다
@@ -1180,13 +1185,14 @@ function near<T extends { id: string }>(state: GameState, content: Content, id: 
   return list.map(x => [far(x), x] as const).sort((a, b) => a[0] - b[0]).map(x => x[1]);
 }
 function ask(state: GameState, content: Content, p: Pick<Plea, 'kind' | 'realmId' | 'targetId' | 'take'>) {
+  if (Object.keys(state.pleas).length >= content.rules.pleaMax) return;
   const id = `p${state.nextId++}`;
   state.pleas[id] = { id, ...p, state: 'asked', until: state.tick + content.rules.pleaWait };
 }
 /** 한 시간마다: 가까운 성 하나가 요청을 보낸다. 요즘 나와 싸운 성은 부탁하지 않고, 들어줄 수 없는 것도 부탁하지 않는다 */
 function plead(state: GameState, content: Content) {
   const { rules } = content, open = Object.values(state.pleas), random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]): T | undefined => list[Math.floor(random() * list.length)];
-  if (resting(state, content) || open.length >= rules.pleaMax || random() * 100 >= rules.pleaChance) return;
+  if (resting(state, content) || random() * 100 >= rules.pleaChance) return;
   const home = Object.values(state.cities).find(c => c.ownerId === state.playerFactionId)!, best = Math.max(...Object.values(state.heroes).filter(h => h.ownerId === state.playerFactionId).map(h => h.level));
   const def = pick(near(state, content, home.id, neutral(state, content)).slice(0, 12).filter(r => !own(state.world.lords, r.id) && !realmState(state, r.id).word && !open.some(p => p.realmId === r.id || p.targetId === r.id) && !state.reports.some(x => x.placeId === r.id)));
   if (!def) return;

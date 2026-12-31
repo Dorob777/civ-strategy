@@ -102,6 +102,22 @@ test('포로를 돌려보내면 크게 친해지고, 처형하면 크게 나빠�
   }
 });
 
+test('요청이 가득 차 있으면 포로를 돌려 달라는 요청도 오지 않는다', () => {
+  for (const full of [false, true]) {
+    const s = fresh(), hero = Object.values(s.heroes)[0]!, rules = { ...C, rules: { ...C.rules, wallHit: 1000, captiveChance: 100 } };
+    s.epoch = 3 * 3600;
+    hero.level = 30;
+    s.cities.home!.troops = { clubman: 500 };
+    const others = REAL.scenarios[0]!.realms.filter(r => r.id !== 'middle').slice(-R.pleaMax);
+    if (full) others.forEach((r, i) => { s.pleas[`p${i + 1}`] = { id: `p${i + 1}`, kind: 'trade', realmId: r.id, targetId: 'food', take: 'gold', state: 'asked', until: s.tick + 9999 }; });
+    assert(execute(s, rules, 'player', { type: 'march', fromCityId: 'home', toId: 'middle', heroId: hero.id, troops: { clubman: 100 } }).ok);
+    runClosed(s, rules, 3600);
+    assert(s.cities.middle!.captives.length);
+    assert.equal(Object.keys(s.pleas).length, full ? R.pleaMax : 1);
+    valid(s);
+  }
+});
+
 test('답하지 않은 요청은 때가 지나면 사라지고, 부탁한 성을 빼앗아도 사라진다. 버전 8 저장도 열린다', () => {
   const s = fresh();
   plea(s, {});
