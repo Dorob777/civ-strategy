@@ -5,11 +5,11 @@ import type { HeroState } from '../core/hero.ts';
 import { realmAge, realmLevel, realmState } from '../core/realm.ts';
 import { armyAt, foeHome, friendly, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
-import { Land } from './Land.tsx';
+import { homeMap, Land, TILE, X, Y } from './Land.tsx';
 import { ageName, art, castleArt, duration, num, Pic, short } from './parts.tsx';
 
 export type Point = { x: number; y: number };
-const X = 8, Y = 12, TILE = 100, FADE = 15, EDGE = 60; // 거리 1의 화면 크기(px. 행군 시간과는 상관없다), 땅 그림 한 장의 거리, 이웃과 섞이는 폭, 세계 둘레의 여백(px)
+const FADE = 15, EDGE = 60; // 이웃한 땅과 섞이는 거리, 세계 둘레의 여백(px)
 /** 땅의 모양. 한 글자가 땅 그림 한 장이다. 월드맵을 넓히면 줄과 칸을 더한다 */
 const LAND = ['iiissffff', 'iissmmfww', 'ssmmmffww', 'smmmmmcdd', 'fffmmccdd', 'fwwmmcdll', 'wwwfmclll'];
 const GROUND: Record<string, string> = { s: 'snow', i: 'ice', f: 'forest', m: 'meadow', c: 'canyon', d: 'desert', w: 'swamp', l: 'lava' };
@@ -89,10 +89,11 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
     const p = at(id);
     return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px`, '--ink': ink } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}><Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
   };
+  const paper = (src: string) => `${night ? 'linear-gradient(#080e3480, #080e3480), ' : ''}url(${src})`;
   const tile = (key: string, src: string, x: number, y: number, soft: boolean) => {
     const o = soft ? FADE : 0;
-    return <div key={key} className={soft ? 'land soft' : 'land'} style={{ left: left(x - o), top: top(y - o), width: (TILE + 2 * o) * ax + 1, height: (TILE + 2 * o) * ay + 1, backgroundImage: `url(${src})` }} />;
-  };
+    return <div key={key} className={soft ? 'land soft' : 'land'} style={{ left: left(x - o), top: top(y - o), width: (TILE + 2 * o) * ax + 1, height: (TILE + 2 * o) * ay + 1, backgroundImage: paper(src) }} />;
+  }, start = homeMap(state.origin);
   const tiles = LAND.flatMap((row, r) => [...row].map((c, i) => ({ key: `${r},${i}`, src: `t-${GROUND[c]!}.jpg`, x: i * TILE, y: r * TILE })))
     .filter(t => left(t.x + TILE + FADE) > view.left - 40 && left(t.x - FADE) < view.left + view.width + 40 && top(t.y + TILE + FADE) > view.top - 40 && top(t.y - FADE) < view.top + view.height + 40);
 
@@ -106,8 +107,7 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
         <div className="ground2" style={{ width: size.width * ax + EDGE * 2, height: size.height * ay + EDGE * 2 }}>
           {tiles.map(t => tile(t.key, t.src, t.x, t.y, false))}
           {tiles.map(t => tile(`${t.key}s`, t.src, t.x, t.y, true))}
-          {tile('home', 'map.jpg', state.origin.x, state.origin.y, true)}
-          {night && <div className="dark" />}
+          <div className="land soft" style={{ left: EDGE + start.x * zoom, top: EDGE + start.y * zoom, width: start.w * zoom, height: start.h * zoom, backgroundImage: paper('map.jpg') }} />
           <Land landAt={landXY} home={state.origin} fixed={fixed} spots={spots} width={size.width} height={size.height} zoom={zoom} edge={EDGE} view={view} />
           {realms.filter(r => !state.cities[r.id] && seen(at(r.id))).map(r => {
             const { ally, favor, vassal } = realmState(state, r.id);

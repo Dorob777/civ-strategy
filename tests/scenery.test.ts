@@ -161,9 +161,9 @@ test('불과 마법만 스스로 빛나고, 짚과 돌과 그늘은 빛나지 �
 });
 
 test('월드맵의 강은 성을 비켜 세계를 가로지르고, 숲은 어떻게 나눠 그려도 같은 자리에 선다', () => {
-  const spots = CONTENT.scenarios.find(s => s.world)!, all = [...spots.cities, ...spots.realms].map((p): [number, number] => [p.x * 8, p.y * 12]), line = riverLine(all, 7200, 8400);
-  assert.deepEqual(line, riverLine(all, 7200, 8400));
-  assert(line[0]![0] < 0 && line.at(-1)![0] > 7200 && line.every(([x, y], i) => y > 0 && y < 8400 && (!i || x > line[i - 1]![0])));
+  const spots = CONTENT.scenarios.find(s => s.world)!, all = [...spots.cities, ...spots.realms].map((p): [number, number] => [p.x * 18, p.y * 27]), line = riverLine(all, 16200, 18900);
+  assert.deepEqual(line, riverLine(all, 16200, 18900));
+  assert(line[0]![0] < 0 && line.at(-1)![0] > 16200 && line.every(([x, y], i) => y > 0 && y < 18900 && (!i || x > line[i - 1]![0])));
   const wet = all.filter(([x, y]) => distance(x, y, line)[0] < 30).length;
   assert(wet <= 3, `강에 잠긴 성 ${wet}곳`);
   const go = (x0: number, x1: number) => groves(x0, 1000, x1, 2400, x => x < 3400 ? 'forest' : 'lava', all, line), whole = go(3000, 4000);

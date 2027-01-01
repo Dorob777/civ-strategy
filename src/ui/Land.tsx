@@ -8,7 +8,10 @@ import { HAZE, River } from './Scenery.tsx';
 type Dot = [number, number];
 /** lands: 이 자리(거리)의 땅, home: 시작하는 땅의 왼쪽 위(거리). spots: 성, 몬스터, 자원 자리(px) */
 export interface Ground { landAt: (x: number, y: number) => string; home: { x: number; y: number }; spots: Dot[]; river: Dot[] }
-const X = 8, Y = 12, TILE = 100, FADE = 15; // World.tsx와 같다
+export const X = 18, Y = 27, TILE = 100; // 거리 1의 화면 크기(px. 행군 시간과는 상관없다), 시작하는 땅과 땅 한 칸의 거리
+/** 땅 그림 한 장의 크기(px). 월드맵을 넓혀도 그림은 늘리지 않고 더 깐다. 시작하는 땅의 그림(map.jpg)은 그 한가운데에 둘레 120, 180px이 섞이게 놓는다 */
+const TW = 800, TH = 1200;
+export const homeMap = (home: { x: number; y: number }) => { const w = TW * 1.3, h = TH * 1.3; return { x: (home.x + TILE / 2) * X - w / 2, y: (home.y + TILE / 2) * Y - h / 2, w, h }; };
 const W = 400, H = 600, PAD = 80, CELL = 8, RISE = 54, GW = (W + PAD * 2) / CELL, GH = (H + PAD * 2) / CELL; // 조각의 크기, 이웃과 이어지게 더 그리는 둘레, 땅을 재는 칸, 가장 높은 언덕(px). W, H, PAD는 그림자와 빛 번짐의 눈금(4, 8, 10, 20, 40)으로 나누어떨어져야 조각이 이어진다
 const RIVER_HALF = 21;
 
@@ -31,9 +34,9 @@ const alpha = (f: (i: number) => number) => { const [c, q] = sheet(GW, GH), px =
 async function paint(at: Ground, cx: number, cy: number, k: number, turn: () => Promise<boolean>): Promise<HTMLCanvasElement[] | null> {
   const l = cx * W - PAD, t = cy * H - PAD, w = W + PAD * 2, h = H + PAD * 2, ox = l / CELL, oy = t / CELL;
   // 땅의 경계는 노이즈로 구불구불하게 밀고, 몇 칸에 걸쳐 섞는다
-  const wx = noise('borderx', GW, GH, 34, 3, ox, oy), wy = noise('bordery', GW, GH, 34, 3, ox, oy), names: string[] = [], what = new Uint8Array(GW * GH);
+  const wx = noise('borderx', GW, GH, 34, 3, ox, oy), wy = noise('bordery', GW, GH, 34, 3, ox, oy), start = homeMap(at.home), names: string[] = [], what = new Uint8Array(GW * GH);
   for (let i = 0; i < what.length; i++) {
-    const x = (l + (i % GW + 0.5) * CELL) / X + (wx[i]! - 0.94) * 26, y = (t + (Math.floor(i / GW) + 0.5) * CELL) / Y + (wy[i]! - 0.94) * 26, name = x >= at.home.x && x < at.home.x + TILE && y >= at.home.y && y < at.home.y + TILE ? 'home' : at.landAt(x, y);
+    const x = l + (i % GW + 0.5) * CELL + (wx[i]! - 0.94) * 210, y = t + (Math.floor(i / GW) + 0.5) * CELL + (wy[i]! - 0.94) * 310, name = Math.abs(x - start.x - start.w / 2) < TW / 2 && Math.abs(y - start.y - start.h / 2) < TH / 2 ? 'home' : at.landAt(x / X, y / Y);
     let n = names.indexOf(name); if (n < 0) n = names.push(name) - 1; what[i] = n;
   }
   const blur = (n: number) => { let a = Float32Array.from(what, v => v === n ? 1 : 0); for (const [dx, dy] of [[1, 0], [0, 1]] as const) { const b = new Float32Array(a.length); for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) { let s = 0; for (let o = -3; o <= 3; o++) s += a[Math.max(0, Math.min(GH - 1, y + dy * o)) * GW + Math.max(0, Math.min(GW - 1, x + dx * o))]!; b[y * GW + x] = s / 7; } a = b; } return a; };
@@ -48,12 +51,12 @@ async function paint(at: Ground, cx: number, cy: number, k: number, turn: () => 
     const i = got.get(name === 'home' ? 'map.jpg' : `t-${name}.jpg`); if (!i) return;
     const s = skin(i), [layer, q] = n ? sheet(w * k, h * k) : [c, g]; q.setTransform(k, 0, 0, k, -l * k, -t * k);
     // 같은 땅이 이어지는 곳은 뒤집어 붙여 이음매를 없앤다
-    if (name === 'home') q.drawImage(s, (at.home.x - FADE) * X, (at.home.y - FADE) * Y, (TILE + FADE * 2) * X, (TILE + FADE * 2) * Y);
+    if (name === 'home') q.drawImage(s, start.x, start.y, start.w, start.h);
     else {
-      const tiles = (q: CanvasRenderingContext2D, off: number) => { for (let r = Math.floor(t / (TILE * Y) - off); (r + off) * TILE * Y < t + h; r++) for (let o = Math.floor(l / (TILE * X) - off); (o + off) * TILE * X < l + w; o++) { q.save(); q.translate((o + off + 0.5) * TILE * X, (r + off + 0.5) * TILE * Y); q.scale(o % 2 ? -1 : 1, r % 2 ? -1 : 1); q.drawImage(s, -TILE * X / 2 - 0.5, -TILE * Y / 2 - 0.5, TILE * X + 1, TILE * Y + 1); q.restore(); } };
+      const tiles = (q: CanvasRenderingContext2D, off: number) => { for (let r = Math.floor(t / TH - off); (r + off) * TH < t + h; r++) for (let o = Math.floor(l / TW - off); (o + off) * TW < l + w; o++) { q.save(); q.translate((o + off + 0.5) * TW, (r + off + 0.5) * TH); q.scale(o % 2 ? -1 : 1, r % 2 ? -1 : 1); q.drawImage(s, -TW / 2 - 0.5, -TH / 2 - 0.5, TW + 1, TH + 1); q.restore(); } };
       tiles(q, 0);
       // 뒤집은 자리는 좌우가 똑같아 보이므로 반 칸 민 그림으로 덮는다
-      const [over, oq] = sheet(w * k, h * k); oq.setTransform(k, 0, 0, k, -l * k, -t * k); tiles(oq, 0.5); oq.globalCompositeOperation = 'destination-in'; oq.imageSmoothingQuality = 'high'; oq.drawImage(alpha(i => { const x = ((l + (i % GW + 0.5) * CELL) / X + (wx[i]! - 0.94) * 30) / TILE, y = ((t + (Math.floor(i / GW) + 0.5) * CELL) / Y + (wy[i]! - 0.94) * 30) / TILE; return 1.9 - Math.min(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y))) * 11; }), l, t, w, h);
+      const [over, oq] = sheet(w * k, h * k); oq.setTransform(k, 0, 0, k, -l * k, -t * k); tiles(oq, 0.5); oq.globalCompositeOperation = 'destination-in'; oq.imageSmoothingQuality = 'high'; oq.drawImage(alpha(i => { const x = ((l + (i % GW + 0.5) * CELL) + (wx[i]! - 0.94) * 240) / TW, y = ((t + (Math.floor(i / GW) + 0.5) * CELL) + (wy[i]! - 0.94) * 360) / TH; return 1.9 - Math.min(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y))) * 11; }), l, t, w, h);
       q.drawImage(over, l, t, w, h);
     }
     if (!n) return;
@@ -129,7 +132,7 @@ export function Land({ landAt, home, fixed, spots, width, height, zoom, edge, vi
   if (!view.width) return null;
   for (let cy = Math.max(0, Math.floor((view.top - edge - h * 0.3) / h)); cy * H < height * Y && cy * h + edge < view.top + view.height + h * 0.3; cy++) for (let cx = Math.max(0, Math.floor((view.left - edge - w * 0.3) / w)); cx * W < width * X && cx * w + edge < view.left + view.width + w * 0.3; cx++) out.push([cx, cy] as const);
   // 가까이 있는 성이나 자원 자리가 바뀐 조각만 다시 그린다
-  return <>{out.map(([cx, cy]) => <div key={`${cx},${cy}`} className="chunk" style={{ left: edge + cx * w, top: edge + cy * h, width: w + 0.6, height: h + 0.6 }}><Water at={at} cx={cx} cy={cy} /><Chunk at={at} mark={JSON.stringify([home.x, home.y, at.spots.filter(([x, y]) => Math.abs(x - (cx + 0.5) * W) < W / 2 + 200 && Math.abs(y - (cy + 0.5) * H) < H / 2 + 200)])} cx={cx} cy={cy} k={k} /></div>)}<div className="rim" /></>;
+  return <>{out.map(([cx, cy]) => <div key={`${cx},${cy}`} className="chunk" style={{ left: edge + cx * w, top: edge + cy * h, width: w + 0.6, height: h + 0.6 }}><Water at={at} cx={cx} cy={cy} /><Chunk at={at} mark={JSON.stringify([home.x, home.y, at.spots.filter(([x, y]) => Math.abs(x - (cx + 0.5) * W) < W / 2 + 200 && Math.abs(y - (cy + 0.5) * H) < H / 2 + 200)])} cx={cx} cy={cy} k={k} /></div>)}{['top', 'right', 'bottom', 'left'].map(s => <i key={s} className={`rim ${s}`} />)}</>;
 }
 
 /** 이 조각을 지나는 강 */

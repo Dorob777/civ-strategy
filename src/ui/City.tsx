@@ -68,32 +68,48 @@ function Town({ state, city, game }: Props) {
   );
 }
 
-/** 지을 수 있는 건물. 회색: 레벨이나 시대 같은 조건이 부족함, 붉은색: 자원만 부족함, 제 색: 지을 수 있음 */
+/** 지은 건물 모두와 새로 지을 수 있는 건물. 회색: 레벨이나 시대 같은 조건이 부족함, 붉은색: 자원만 부족함, 제 색: 바로 할 수 있음 */
 function Build({ state, city, game, onBuilt }: Props & { onBuilt: () => void }) {
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null), [at, setAt] = useState<string | null>(null);
   const race = state.factions[city.ownerId!]!.raceId, tasks = cityTasks(state, city.id, 'build'), full = tasks.length >= city.slots.build, held = stock(state, city);
   const list = CONTENT.buildings.filter(d => d.plots.length > 1 || !Object.values(city.buildings).some(b => b.defId === d.id));
-  const look = (d: BuildingDef) => !buildBlock(state, CONTENT, city, d.id) ? 'can' : full || !openPlots(CONTENT, city, d.id).length || d.levels[0]!.requires.some(r => !meets(state, CONTENT, city, r)) ? 'no' : 'poor';
+  const look = (d: BuildingDef, level: number, block: string | null) => !block ? 'can' : full || !d.levels[level] || d.levels[level].requires.some(r => !meets(state, CONTENT, city, r)) ? 'no' : 'poor';
+  const card = (key: string, d: BuildingDef, level: number, look: string, note: string, onClick: () => void) => {
+    const cost = d.levels[level]?.cost ?? {};
+    return (
+      <li key={key}><button className={look} onClick={onClick}>
+        <Pic src={art(d.id, race, cityAge(state, CONTENT, city).id)} /><b>{d.name}{level > 0 && ` Lv.${level}`}</b>
+        <small>{CONTENT.resources.filter(r => cost[r.id]).map(r => <span key={r.id} className={(held[r.id] ?? 0) < cost[r.id]! ? 'short' : ''}><Icon of={r} />{short(cost[r.id]!)}</span>)}</small>
+        <small>{note}</small>
+      </button></li>
+    );
+  };
+  // 중앙성은 맨 위에 따로 있다
+  const built = CONTENT.buildings.filter(d => d.id !== 'town').flatMap(d => Object.entries(city.buildings).filter(([, b]) => b.defId === d.id).sort((a, b) => b[1].level - a[1].level).map(([at, b]) => ({ at, d, level: b.level })));
+  const picked = built.find(b => b.at === at);
   const def = CONTENT.buildings.find(b => b.id === open);
   const cmd = (id: string) => ({ type: 'build', cityId: city.id, buildingId: id, plot: openPlots(CONTENT, city, id)[0] ?? 0 }) as const;
   return (
     <>
       <Town state={state} city={city} game={game} />
       <section className="queue"><Slots state={state} city={city} game={game} kind="build" used={tasks.length} /><Tasks state={state} tasks={tasks} game={game} /></section>
+      <h3>건물 올리기</h3>
       <ul className="shelf">
-        {list.map(d => {
-          const s = look(d), cost = d.levels[0]!.cost;
-          return (
-            <li key={d.id}><button className={s} onClick={() => s === 'can' && game.command(cmd(d.id)).ok ? onBuilt() : setOpen(d.id)}>
-              <Pic src={art(d.id, race, cityAge(state, CONTENT, city).id)} /><b>{d.name}</b>
-              <small>{CONTENT.resources.filter(r => cost[r.id]).map(r => <span key={r.id} className={(held[r.id] ?? 0) < cost[r.id]! ? 'short' : ''}><Icon of={r} />{short(cost[r.id]!)}</span>)}</small>
-              <small>{s === 'can' ? '지을 수 있음' : s === 'poor' ? '자원 부족' : full ? '건설 칸이 참' : openPlots(CONTENT, city, d.id).length ? '조건 부족' : '빈자리 없음'}</small>
-            </button></li>
-          );
+        {built.map(({ at, d, level }) => {
+          const task = tasks.find(t => t.at === at), s = look(d, level, upgradeBlock(state, CONTENT, city, at));
+          return card(at, d, level, task ? 'can' : s, task ? task.finishAt === null ? '순서 대기' : `${duration(task.finishAt - state.tick)} 남음` : !d.levels[level] ? '최고 레벨' : s === 'can' ? '올릴 수 있음' : s === 'poor' ? '자원 부족' : full ? '건설 칸이 참' : '조건 부족', () => setAt(at));
         })}
       </ul>
-      <p><small>누르면 마을의 정해진 자리에 바로 짓습니다. 마을에서 빈자리를 눌러 지어도 됩니다. 석재와 더 많은 목재는 월드맵의 광산과 숲을 차지해 얻습니다.</small></p>
+      <h3>새로 짓기</h3>
+      <ul className="shelf">
+        {list.map(d => {
+          const room = openPlots(CONTENT, city, d.id).length, s = room ? look(d, 0, buildBlock(state, CONTENT, city, d.id)) : 'no';
+          return card(d.id, d, 0, s, s === 'can' ? '지을 수 있음' : s === 'poor' ? '자원 부족' : full ? '건설 칸이 참' : room ? '조건 부족' : '빈자리 없음', () => s === 'can' && game.command(cmd(d.id)).ok ? onBuilt() : setOpen(d.id));
+        })}
+      </ul>
+      <p><small>새로 지을 건물을 누르면 마을의 정해진 자리에 바로 짓습니다. 마을에서 빈자리를 눌러 지어도 됩니다. 석재와 더 많은 목재는 월드맵의 광산과 숲을 차지해 얻습니다.</small></p>
       {def && <Sheet key={def.id} title={def.name} onClose={() => setOpen(null)}><Building def={def} level={0} block={buildBlock(state, CONTENT, city, def.id)} state={state} city={city} game={game} cmd={cmd(def.id)} onDone={onBuilt} /></Sheet>}
+      {picked && <Sheet key={picked.at} title={`${picked.d.name} Lv.${picked.level}`} onClose={() => setAt(null)}><Building def={picked.d} level={picked.level} block={upgradeBlock(state, CONTENT, city, picked.at)} state={state} city={city} game={game} cmd={{ type: 'upgrade', cityId: city.id, at: picked.at }} onDone={() => setAt(null)} /></Sheet>}
     </>
   );
 }
