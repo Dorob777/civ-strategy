@@ -11551,7 +11551,7 @@ function army(units, sides) {
 			id,
 			row,
 			party,
-			attack: attack * (100 + side.attack + (side.rows?.[row].attack ?? 0)) * (1 + heroAttack * ratio / 100) * boosted(side) * star$1(side, id),
+			attack: attack * (100 + side.attack + (side.rows?.[row].attack ?? 0)) * (1 + heroAttack * ratio * (side.hero?.rows?.[row] ?? 1) / 100) * boosted(side) * star$1(side, id),
 			count: Object.hasOwn(side.troops, id) ? side.troops[id] : 0,
 			health: hp * (100 + defense + side.defense + (side.rows?.[row].defense ?? 0)) / 100 * (1 + heroDefense * ratio / 100) * boosted(side) * star$1(side, id),
 			wounds: 0
@@ -11592,13 +11592,17 @@ function army(units, sides) {
 }
 var armyPower = (units, one) => {
 	const sides = [one].flat();
-	const { attack, defense } = army(units, sides).power;
+	const { attack, defense } = army(units, sides).power, base = army(units, sides.map(({ hero: _, ...s }) => s)).power;
 	return {
 		attack: Math.round(attack),
 		defense: Math.round(defense),
 		hero: {
 			attack: Math.round(heroes(sides, "attack")),
 			defense: Math.round(heroes(sides, "defense") * GUARD)
+		},
+		base: {
+			attack: Math.round(base.attack),
+			defense: Math.round(base.defense)
 		}
 	};
 };
@@ -11907,7 +11911,7 @@ function newGame(content, scenarioId, seed, raceId) {
 	const [right, rng] = nextRandom(seed), [down, next] = nextRandom(rng), room = (n, v) => Math.floor(v * (n - s.world.size + 1));
 	const home = s.cities.find((c) => c.ownerId === s.playerFactionId), twin = s.realms[Math.floor(nextRandom(next)[0] * (s.realms.length + 1))];
 	return {
-		schemaVersion: 15,
+		schemaVersion: 16,
 		contentVersion: content.version,
 		tick: 0,
 		epoch: 0,
@@ -11932,6 +11936,7 @@ function newGame(content, scenarioId, seed, raceId) {
 			id: c.id,
 			name: c === home && twin ? twin.name : c.name,
 			ownerId: c.ownerId,
+			raceId: c.ownerId === s.playerFactionId ? race : ((r) => r === race ? usual : r ?? "human")(s.factions.find((f) => f.id === c.ownerId)?.raceId),
 			ageId: c.ageId,
 			slots: startSlots(content),
 			buildings: settle(content, Object.fromEntries(content.buildings.map((b) => [b.id, b.startLevel]))),
@@ -12056,11 +12061,11 @@ function upkeep(state, content, city) {
 	const { upkeepCity, upkeepFar, upkeepMax } = content.rules, mine = Object.values(state.cities).filter((c) => c.ownerId === city.ownerId), a = position(state, content, mine[0].id), b = position(state, content, city.id);
 	return Math.min(upkeepMax, upkeepCity * (mine.length - 1) + Math.floor(Math.hypot(a.x - b.x, a.y - b.y) / upkeepFar));
 }
-/** 나라의 종족 특색과 배운 연구의 효과를 더한 값 */
-function nationStats(state, content, factionId) {
+/** 종족의 특색과 나라가 배운 연구의 효과를 더한 값. raceId: 그 성이나 병력, 영웅의 종족 */
+function nationStats(state, content, factionId, raceId) {
 	const sum = {};
 	if (factionId === null) return sum;
-	const { raceId, techs } = state.factions[factionId];
+	const { techs } = state.factions[factionId];
 	const include = (d) => {
 		for (const e of d.effects) sum[e.stat] = (sum[e.stat] ?? 0) + e.value;
 	};
@@ -12072,7 +12077,7 @@ function nationStats(state, content, factionId) {
 }
 /** 도시의 건물과 자원지, 나라의 연구 효과를 모두 더하고, 생산에는 연구와 머무는 영웅의 %를 곱한 값 */
 function cityStats(state, content, city) {
-	const sum = nationStats(state, content, city.ownerId);
+	const sum = nationStats(state, content, city.ownerId, city.raceId);
 	const include = (buildingId, level) => {
 		if (level) for (const e of buildingDef(content, buildingId).levels[level - 1].effects) sum[e.stat] = (sum[e.stat] ?? 0) + e.value;
 	};
@@ -12097,7 +12102,7 @@ var housed = (state, cityId) => cityHeroes(state, cityId).length + Object.values
 var heroItems = (state, heroId) => Object.values(state.items).filter((x) => x.heroId === heroId);
 /** 이 영웅이 입은 장비의 합 */
 var gear = (state, content, heroId) => gearSum(content, heroItems(state, heroId));
-var troopCap = (state, content, hero) => Math.floor(baseCap(content, hero) * (100 + (nationStats(state, content, hero.ownerId).troopCap ?? 0) + (gear(state, content, hero.id).troopCap ?? 0)) / 100);
+var troopCap = (state, content, hero) => Math.floor(baseCap(content, hero) * (100 + (nationStats(state, content, hero.ownerId, hero.raceId).troopCap ?? 0) + (gear(state, content, hero.id).troopCap ?? 0)) / 100);
 var xpNeeded = (content, level) => Math.floor(content.rules.heroXp * level ** 1.5);
 var allies = (state, city) => [city, ...Object.values(state.cities).filter((c) => c !== city && c.ownerId !== null && c.ownerId === city.ownerId)];
 /** 이 도시가 쓸 수 있는 자원. 성마다 따로 보관하지만 나라의 모든 성의 것을 함께 쓴다 */
@@ -12129,14 +12134,14 @@ function stow(state, content, city, goods) {
 }
 var headcount = (troops) => Object.values(troops).reduce((a, b) => a + b, 0);
 var cityTasks = (state, cityId, kind) => Object.values(state.tasks).filter((t) => t.cityId === cityId && t.kind === kind);
-/** 이 나라 병력의 종족 */
-var troopRace = (state, factionId) => factionId !== null && state.factions[factionId]?.raceId || "human";
+/** 이 부대의 종족. 떠나온 성의 종족이다 */
+var armyRace = (state, a) => state.cities[a.homeId].raceId;
 /** 화면과 알림에 쓰는 작업 이름 */
 function taskName(state, content, t) {
 	const age = (id) => `${content.ages.find((a) => a.id === id).name} 시대`;
 	switch (t.kind) {
 		case "build": return `${content.buildings.find((b) => b.id === t.buildingId).name} Lv.${t.level}`;
-		case "train": return `${unitName(content, troopRace(state, state.cities[t.cityId].ownerId), t.unitId)} ${t.count}명`;
+		case "train": return `${unitName(content, state.cities[t.cityId].raceId, t.unitId)} ${t.count}명`;
 		case "heal": return `부상병 ${headcount(t.troops)}명 치료`;
 		case "research": return `${content.techs.find((x) => x.id === t.techId).name} 연구`;
 		case "nation": return `나라의 ${age(t.ageId)}`;
@@ -12215,7 +12220,7 @@ function researchBlock(state, content, city, techId) {
 		type: "age",
 		id: def.ageId
 	})) return `${ageOf(content, def.ageId).name} 시대의 도시에서 배울 수 있습니다`;
-	if (def.raceId && def.raceId !== state.factions[city.ownerId]?.raceId && (cityStats(state, content, city).researchSpeed ?? 0) < content.rules.foreignSpeed) return `다른 종족의 연구는 연구 속도가 +${content.rules.foreignSpeed}% 이상인 성에서 할 수 있습니다`;
+	if (def.raceId && def.raceId !== city.raceId && (cityStats(state, content, city).researchSpeed ?? 0) < content.rules.foreignSpeed) return `다른 종족의 연구는 연구 속도가 +${content.rules.foreignSpeed}% 이상인 성에서 할 수 있습니다`;
 	if (cityTasks(state, city.id, "research").length >= city.slots.research) return "연구 칸이 모두 찼습니다";
 	return stepBlock(state, content, city, def);
 }
@@ -12452,14 +12457,14 @@ function enhanceBlock(state, content, city, item) {
 	return shortage(state, content, city, enhanceStep(content, item).cost);
 }
 /** 이 자리에서 저 자리까지 가는 시간(초). 가장 느린 병종에 맞추고 종족과 영웅의 행군 속도를 더한다 */
-function walk(state, content, a, b, troops, ownerId, hero) {
-	const speed = Math.min(...content.units.filter((u) => troops[u.id]).map((u) => u.speed)) * (100 + (nationStats(state, content, ownerId).marchSpeed ?? 0) + (hero ? roleStat(content, hero, "march") + (gear(state, content, hero.id).marchSpeed ?? 0) : 0)) / 100;
+function walk(state, content, a, b, troops, ownerId, raceId, hero) {
+	const speed = Math.min(...content.units.filter((u) => troops[u.id]).map((u) => u.speed)) * (100 + (nationStats(state, content, ownerId, raceId).marchSpeed ?? 0) + (hero ? roleStat(content, hero, "march") + (gear(state, content, hero.id).marchSpeed ?? 0) : 0)) / 100;
 	return Math.max(1, Math.ceil(Math.hypot(a.x - b.x, a.y - b.y) * 60 / speed - 1e-9));
 }
 /** 출정해서 닿을 때까지의 시간(초). 들판에 머무는 영웅은 있는 자리에서 떠난다 */
 function marchTime(state, content, m) {
 	const hero = m.heroId === void 0 ? void 0 : own(state.heroes, m.heroId), spot = (id) => position(state, content, id);
-	return walk(state, content, (hero && campOf(state, hero.id)?.from) ?? spot(m.fromCityId), spot(m.toId), m.troops, ownerOf(state, m.fromCityId), hero);
+	return walk(state, content, (hero && campOf(state, hero.id)?.from) ?? spot(m.fromCityId), spot(m.toId), m.troops, ownerOf(state, m.fromCityId), own(state.cities, m.fromCityId)?.raceId ?? "human", hero);
 }
 /** 지금 출정할 수 없는 이유. 할 수 있으면 null. used: 연합의 다른 영웅이 같은 성에서 먼저 데려가는 병력 */
 function marchBlock(state, content, actorId, m, used) {
@@ -12517,12 +12522,27 @@ function castleBonus(state, content, id) {
 	const age = city ? cityAge(state, content, city) : ageOf(content, realmAge(content, level));
 	return level * content.rules.castleLevel + content.ages.filter((a) => a.order <= age.order).length * content.rules.castleAge;
 }
+/** 영웅의 능력치가 앞줄과 뒷줄을 돕는 몫. 힘은 앞줄, 민첩은 뒷줄, 마력은 두 줄의 공격을 올린다. 몫은 0.5~1.5이고 더하면 늘 2다 */
+function rowShare(content, list) {
+	if (!list.length) return {};
+	const sum = (k) => list.reduce((n, s) => n + s[k], 0), front = .5 + (sum("str") + sum("ene") / 2) / (sum("str") + sum("dex") + sum("ene") || 1);
+	return { rows: {
+		front,
+		back: 2 - front
+	} };
+}
 /** 이 부대들이나 다른 성의 부대(raider)가 이곳을 칠 때의 양쪽 전력. at은 싸우는 때다. 성은 그 안의 모든 영웅과 병력이 성 보너스를 받아 함께 지킨다 */
 function sides(state, content, parties, placeId, raider, at = state.tick) {
 	const city = own(state.cities, placeId);
 	/** 영웅이 여럿이면 전투력을 모두 더하고, 병력을 돕는 비율은 고르게 나눠 맡은 것으로 본다. castle: 성 보너스 */
 	const side = (troops, x, hs, castle, lead = []) => {
-		const all = [...lead, ...hs.map((h) => heroPower(content, h, gear(state, content, h.id)))];
+		const all = [...lead, ...hs.map((h) => {
+			const p = heroPower(content, h, gear(state, content, h.id)), r = raceStats(content, h.raceId);
+			return {
+				attack: p.attack * (100 + (r.attack ?? 0)) / 100,
+				defense: p.defense * (100 + (r.defense ?? 0)) / 100
+			};
+		})];
 		for (const h of hs) {
 			const worn = gear(state, content, h.id);
 			for (const e of [...classOf(content, h).effects, ...["attack", "defense"].map((stat) => ({
@@ -12550,7 +12570,8 @@ function sides(state, content, parties, placeId, raider, at = state.tick) {
 			...all.length && { hero: {
 				attack: all.reduce((n, h) => n + h.attack, 0),
 				defense: all.reduce((n, h) => n + h.defense, 0),
-				ratio: content.rules.heroRatio / all.length
+				ratio: content.rules.heroRatio / all.length,
+				...rowShare(content, hs.map((h) => heroStats(content, h, gear(state, content, h.id))))
 			} }
 		};
 	};
@@ -12563,9 +12584,9 @@ function sides(state, content, parties, placeId, raider, at = state.tick) {
 			defense: (x.defense ?? 0) + more
 		};
 	};
-	const race = (raceId) => sun(raceStats(content, raceId), raceId), nation = (id) => sun(nationStats(state, content, id), id === null ? void 0 : state.factions[id].raceId);
+	const race = (raceId) => sun(raceStats(content, raceId), raceId), nation = (id, raceId) => sun(nationStats(state, content, id, raceId), id === null ? void 0 : raceId);
 	const foeSide = (foe) => side(foe.troops, race(foeHome(state, content, foe).raceId), [], null, [realmHero(foe.level)]);
-	const attackers = raider ? [foeSide(raider)] : parties.map((p) => side(p.troops, nation(p.hero.ownerId), [p.hero], null)), prey = preyAt(state, content, placeId);
+	const attackers = raider ? [foeSide(raider)] : parties.map((p) => side(p.troops, nation(p.hero.ownerId, p.raceId), [p.hero], null)), prey = preyAt(state, content, placeId);
 	const foe = own(state.foes, placeId), ours = !foe && parties[0]?.hero.ownerId === state.playerFactionId;
 	/** 이 성들 가운데 센 성들이 병력을 보탠다 */
 	const lend = (ids, ratio, max) => {
@@ -12605,7 +12626,7 @@ function sides(state, content, parties, placeId, raider, at = state.tick) {
 	return [
 		content.units,
 		attackers,
-		side(city.troops, nation(city.ownerId), keepers(state, content, placeId), castleBonus(state, content, placeId))
+		side(city.troops, nation(city.ownerId, city.raceId), keepers(state, content, placeId), castleBonus(state, content, placeId))
 	];
 }
 /** 이 성을 지키는 모든 영웅과 병력의 전투력. 성 보너스가 들어 있다 */
@@ -12618,7 +12639,8 @@ var planned = (state, content, m) => {
 	const list = [m].flat();
 	return sides(state, content, list.map((m) => ({
 		hero: state.heroes[m.heroId],
-		troops: m.troops
+		troops: m.troops,
+		raceId: own(state.cities, m.fromCityId)?.raceId ?? "human"
 	})), list[0].toId, void 0, state.tick + Math.max(...list.map((m) => headcount(m.troops) ? marchTime(state, content, m) : 0)));
 };
 /** 화면에 보여 줄 양쪽의 전투력. 여러 개를 주면 연합으로 본다 */
@@ -12748,7 +12770,7 @@ var recallBlock = (state, heroId) => {
 };
 /** 지금 있는 자리에서 제 성으로 돌아간다. 걸리는 시간은 싸우기 전의 병력으로 잰다 */
 function goBack(state, content, army, troops = army.troops) {
-	const from = armyAt(state, content, army), arriveAt = state.tick + walk(state, content, from, position(state, content, army.homeId), army.troops, army.ownerId, state.heroes[army.heroId]);
+	const from = armyAt(state, content, army), arriveAt = state.tick + walk(state, content, from, position(state, content, army.homeId), army.troops, army.ownerId, armyRace(state, army), state.heroes[army.heroId]);
 	state.armies[army.id] = {
 		...army,
 		from,
@@ -12820,18 +12842,19 @@ function arrive(state, content, army) {
 	const enemy = other ? realmTroops(state, content, other) : { ...city.troops };
 	const parties = group.map((a) => ({
 		hero: state.heroes[a.heroId],
-		troops: a.troops
+		troops: a.troops,
+		raceId: armyRace(state, a)
 	})), b = fight$1(state, content, sides(state, content, parties, army.toId));
 	const xp = headcount(enemy) - headcount(b.defender);
 	const levels = parties.reduce((n, p) => n + gainXp(state, content, p.hero, xp), 0), sent = {}, left = {};
 	let wounded = 0;
 	for (const [i, p] of parties.entries()) {
-		if (b.won) revive(state, content, army.ownerId, p.troops, b.parties[i], p.hero);
+		if (b.won) revive(state, content, army.ownerId, p.raceId, p.troops, b.parties[i], p.hero);
 		wounded += admit(state, content, state.cities[group[i].homeId], p.troops, b.parties[i]);
 		add(sent, p.troops);
 		add(left, b.parties[i]);
 	}
-	if (!b.won) revive(state, content, ownerOf(state, army.toId), enemy, b.defender, guard);
+	if (!b.won) revive(state, content, ownerOf(state, army.toId), city?.raceId ?? other.raceId, enemy, b.defender, guard);
 	if (city) city.troops = { ...b.defender };
 	else Object.assign(mood(state, other.id, "attack", 0), {
 		word: null,
@@ -12857,6 +12880,7 @@ function arrive(state, content, army) {
 	}
 	for (const [i, a] of group.entries()) goBack(state, content, a, b.parties[i]);
 	report(state, {
+		raceId: parties[0].raceId,
 		ownerId: army.ownerId,
 		heroId: hero.id,
 		heroName: crew(parties.map((p) => p.hero)),
@@ -13048,7 +13072,7 @@ function raid(state, content, foe) {
 		return;
 	}
 	const mine = city, xp = headcount(foe.troops) - headcount(b.attacker), levels = guards.reduce((n, h) => n + gainXp(state, content, h, xp), 0), title = mine.name;
-	if (!b.won) revive(state, content, mine.ownerId, sent, b.defender, guard);
+	if (!b.won) revive(state, content, mine.ownerId, mine.raceId, sent, b.defender, guard);
 	mine.troops = { ...b.defender };
 	const loot = b.won ? share$1(content, mine.resources) : {}, wall = b.won ? strike(state, content, mine.id) : null;
 	add(mine.resources, times(loot, -1));
@@ -13058,6 +13082,7 @@ function raid(state, content, foe) {
 		state.sieges[mine.id].lost = wall.max - 1;
 	}
 	report(state, {
+		raceId: mine.raceId,
 		ownerId: mine.ownerId,
 		heroId: guard?.id ?? "",
 		heroName: crew(guards),
@@ -13178,7 +13203,8 @@ function hunt(state, content, group, prey, foe) {
 	if (respawnIn(state, place)) return group.forEach((a) => goBack(state, content, a));
 	const parties = group.map((a) => ({
 		hero: state.heroes[a.heroId],
-		troops: a.troops
+		troops: a.troops,
+		raceId: armyRace(state, a)
 	}));
 	const b = fight$1(state, content, sides(state, content, parties, place));
 	const loot = {}, items = [], left = {}, enemy = foe ? foe.troops : { [prey.id]: prey.count };
@@ -13234,7 +13260,7 @@ function hunt(state, content, group, prey, foe) {
 	for (const [i, a] of group.entries()) {
 		const { hero } = parties[i], after = b.parties[i];
 		if (b.won) levels += gainXp(state, content, hero, prey.xp);
-		if (b.won) revive(state, content, a.ownerId, a.troops, after, hero);
+		if (b.won) revive(state, content, a.ownerId, armyRace(state, a), a.troops, after, hero);
 		wounded += admit(state, content, state.cities[a.homeId], a.troops, after);
 		add(left, after);
 		if (b.won && a.camped) camp(state, content, a, after);
@@ -13243,6 +13269,7 @@ function hunt(state, content, group, prey, foe) {
 	const sent = {}, first = parties[0].hero;
 	for (const a of group) add(sent, a.troops);
 	report(state, {
+		raceId: parties[0].raceId,
 		ownerId: first.ownerId,
 		heroId: first.id,
 		heroName: crew(parties.map((p) => p.hero)),
@@ -13331,8 +13358,8 @@ function exhaust(state, content) {
 	}
 }
 /** 종족과 영웅의 힘으로 전사자 일부가 돌아온다. 싸움에서 이기고 지는 것은 바뀌지 않는다 */
-function revive(state, content, factionId, before, after, hero) {
-	const percent = (nationStats(state, content, factionId).revive ?? 0) + (hero ? classOf(content, hero).effects.find((e) => e.stat === "revive")?.value ?? 0 : 0);
+function revive(state, content, factionId, raceId, before, after, hero) {
+	const percent = (nationStats(state, content, factionId, raceId).revive ?? 0) + (hero ? classOf(content, hero).effects.find((e) => e.stat === "revive")?.value ?? 0 : 0);
 	if (percent) for (const [id, n] of Object.entries(before)) add(after, { [id]: Math.floor((n - (after[id] ?? 0)) * percent / 100) });
 }
 /** 오른 레벨 수를 돌려준다 */
@@ -13383,6 +13410,7 @@ function found(state, content, army, def) {
 		id: def.id,
 		name: placeName(state, content, def.id),
 		ownerId: army.ownerId,
+		raceId: def.raceId,
 		ageId: realmAge(content, level),
 		slots: startSlots(content),
 		buildings: settle(content, has),
@@ -13455,7 +13483,7 @@ function guests(state, content, city) {
 	const luck = cityStats(state, content, city).heroLuck ?? 0, offers = [];
 	while (offers.length < content.rules.tavernOffers) {
 		const taken = [...offers, ...Object.values(state.heroes)];
-		const [hero, rng] = recruit(content, state.factions[city.ownerId].raceId, luck, `h${state.nextId++}`, taken, state.rng);
+		const [hero, rng] = recruit(content, city.raceId, luck, `h${state.nextId++}`, taken, state.rng);
 		state.rng = rng;
 		offers.push(hero);
 	}
@@ -14492,7 +14520,17 @@ var MIGRATIONS = {
 				back: x.at + time
 			}];
 		}))
-	})
+	}),
+	15: (s, content) => {
+		const { realms, cities } = content.scenarios.find((x) => x.id === s.scenarioId);
+		return {
+			...s,
+			cities: Object.fromEntries(Object.entries(s.cities).map(([id, c]) => [id, {
+				raceId: realms.find((r) => r.id === id)?.raceId ?? s.factions[cities.find((x) => x.id === id)?.ownerId ?? ""]?.raceId ?? "human",
+				...c
+			}]))
+		};
+	}
 };
 var faced = (content, h) => ({
 	face: Math.floor(luckAt(h.id + h.name, 5) * content.rules.faces),
@@ -14540,7 +14578,7 @@ function lonely(s, content) {
 	};
 }
 var encode = (file) => JSON.stringify(file);
-function decode(raw, content, migrations = MIGRATIONS, target = 15) {
+function decode(raw, content, migrations = MIGRATIONS, target = 16) {
 	let file;
 	try {
 		file = JSON.parse(raw);
@@ -14650,6 +14688,7 @@ function checkState(s, content) {
 	for (const c of Object.values(cities)) {
 		if (!amounts(c.resources, isResource)) errors.push(`도시 "${c.id}"의 자원이 잘못됐습니다`);
 		if (!amounts(c.accrued, (id) => id === "population" || isResource(id))) errors.push(`도시 "${c.id}"의 생산량이 잘못됐습니다`);
+		if (!content.races.some((r) => r.id === c.raceId)) errors.push(`도시 "${c.id}"의 종족이 잘못됐습니다`);
 		if (!isInt(c.population)) errors.push(`도시 "${c.id}"의 인구가 잘못됐습니다`);
 		if (!amounts(c.troops, isUnit) || !amounts(c.wounded, isUnit)) errors.push(`도시 "${c.id}"의 병력이 잘못됐습니다`);
 		const most = (k) => startSlots(content)[k] + content.rules.slotPrices[k].length;
@@ -14749,7 +14788,7 @@ function checkState(s, content) {
 		const hero = isObj(a) && typeof a.heroId === "string" && Object.hasOwn(s.heroes, a.heroId) ? s.heroes[a.heroId] : null;
 		if (!hero || a.id !== id || !numbered("a", id) || hero.ownerId !== a.ownerId || hero.cityId !== null || !amounts(a.troops, isUnit) || !isPlace(a.toId) || typeof a.homeId !== "string" || !Object.hasOwn(cities, a.homeId) || cities[a.homeId].ownerId !== a.ownerId || !isObj(a.from) || !Number.isFinite(a.from.x) || !Number.isFinite(a.from.y) || typeof a.camped !== "boolean" || a.camped && a.toId !== a.homeId || !Number.isSafeInteger(a.departAt) || !isInt(a.arriveAt) || a.arriveAt < a.departAt || !isInt(a.fightAt) || a.fightAt < a.arriveAt || !amounts(a.loot, isResource) || !(a.rallyId === null || typeof a.rallyId === "string" && numbered("g", a.rallyId))) errors.push(`부대 "${id}"의 내용이 잘못됐습니다`);
 	}
-	for (const r of s.reports) if (!isObj(r) || typeof r.id !== "string" || !isInt(r.tick) || !isInt(r.xp) || !isInt(r.levels) || !isInt(r.wounded) || typeof r.won !== "boolean" || typeof r.heroId !== "string" || typeof r.heroName !== "string" || typeof r.defend !== "boolean" || typeof r.title !== "string" || !Array.isArray(r.heroes) || ![...r.heroes, ...r.rival === null ? [] : [r.rival]].every((x) => isLook(x) && content.races.some((d) => d.id === x.raceId)) || !isPlace(r.placeId) || ![r.sent, r.left].every((x) => amounts(x, isUnit)) || ![r.enemy, r.enemyLeft].every((x) => amounts(x, (id) => isUnit(id) || isMonster(id))) || !(r.wall === null || isObj(r.wall) && isInt(r.wall.left) && isInt(r.wall.max)) || !isInt(r.health) || !Array.isArray(r.items) || !r.items.every((x) => isItem(x, x?.id)) || !amounts(r.loot, isResource) || !Array.isArray(r.rounds) || !r.rounds.every((x) => Array.isArray(x) && x.length === 2 && x.every(isInt))) errors.push("전투 기록이 잘못됐습니다");
+	for (const r of s.reports) if (!isObj(r) || typeof r.id !== "string" || !isInt(r.tick) || !isInt(r.xp) || !isInt(r.levels) || !isInt(r.wounded) || !(r.raceId === void 0 || content.races.some((d) => d.id === r.raceId)) || typeof r.won !== "boolean" || typeof r.heroId !== "string" || typeof r.heroName !== "string" || typeof r.defend !== "boolean" || typeof r.title !== "string" || !Array.isArray(r.heroes) || ![...r.heroes, ...r.rival === null ? [] : [r.rival]].every((x) => isLook(x) && content.races.some((d) => d.id === x.raceId)) || !isPlace(r.placeId) || ![r.sent, r.left].every((x) => amounts(x, isUnit)) || ![r.enemy, r.enemyLeft].every((x) => amounts(x, (id) => isUnit(id) || isMonster(id))) || !(r.wall === null || isObj(r.wall) && isInt(r.wall.left) && isInt(r.wall.max)) || !isInt(r.health) || !Array.isArray(r.items) || !r.items.every((x) => isItem(x, x?.id)) || !amounts(r.loot, isResource) || !Array.isArray(r.rounds) || !r.rounds.every((x) => Array.isArray(x) && x.length === 2 && x.every(isInt))) errors.push("전투 기록이 잘못됐습니다");
 	return errors;
 }
 // src/app/storage.ts
@@ -15161,22 +15200,22 @@ var round = (n) => {
 	return Math.round(n / unit) * unit;
 };
 /** 일반 몬스터의 무리 전체의 공격과 체력. 같은 레벨의 영웅이 한도까지 이끌면 병력을 조금 잃고 이긴다(tools/hunt.ts로 잰다) */
-var pack = (level) => ({
-	attack: 60 * 1.12 ** (level - 1),
-	hp: 650 * 1.125 ** (level - 1)
+var pack$1 = (level) => ({
+	attack: 72 * 1.137 ** (level - 1),
+	hp: 800 * 1.14 ** (level - 1)
 });
 /** 보스의 [공격, 체력]. 단계가 n이면 그 단계에 어울리는 영웅 n명의 연합이 아슬아슬하게 이긴다(tools/hunt.ts fit) */
 var BOSS_POWER = [
-	[93, 7600],
-	[250, 19e3],
-	[630, 54e3],
-	[1e3, 94e3],
-	[1500, 14e4],
-	[2200, 21e4],
-	[4400, 47e4],
-	[5700, 65e4],
-	[1e4, 14e5],
-	[14e3, 17e5]
+	[150, 12e3],
+	[440, 31e3],
+	[1200, 85e3],
+	[1900, 16e4],
+	[3e3, 25e4],
+	[4600, 42e4],
+	[9e3, 1e6],
+	[12e3, 15e5],
+	[19e3, 34e5],
+	[26e3, 44e5]
 ];
 var oddsAt = (f) => [
 	100,
@@ -15187,7 +15226,7 @@ var oddsAt = (f) => [
 	0
 ].map((n) => Math.round(n * 100) / 100);
 function wild(id, species, level, x, y) {
-	const [art, name] = SPECIES[species], count = species < 6 ? 6 : 3, { attack, hp } = pack(level);
+	const [art, name] = SPECIES[species], count = species < 6 ? 6 : 3, { attack, hp } = pack$1(level);
 	return {
 		id,
 		name,
@@ -15198,7 +15237,7 @@ function wild(id, species, level, x, y) {
 		attack: Math.max(1, Math.round(attack / count)),
 		hp: Math.round(hp / count),
 		xp: 8 + level * 4,
-		gold: 12 + level * 6,
+		gold: 60 + level * 30,
 		spoils: 40 + level * 30,
 		drops: 1,
 		odds: oddsAt(1 + level / 15),
@@ -15221,7 +15260,7 @@ function boss(id, tier, x, y) {
 		attack,
 		hp,
 		xp: round(60 * 1.75 ** (tier - 1)),
-		gold: round(400 * 1.9 ** (tier - 1)),
+		gold: round(2e3 * 1.9 ** (tier - 1)),
 		spoils: round(600 * 1.8 ** (tier - 1)),
 		drops: Math.ceil((tier + 1) / 2),
 		odds: oddsAt(2 + tier / 2),
@@ -15848,7 +15887,7 @@ var buildings = [
 	}, 45, (n) => ({
 		store: 2500,
 		buildSpeed: 5 * n,
-		"produce:gold": curve(60, 1.4, n)
+		"produce:gold": curve(100, 1.4, n)
 	}), (n) => n < 2 ? [] : [
 		...n > 8 ? [inAge("iron")] : n > 5 ? [inAge("bronze")] : [],
 		...need("house", n - 1),
@@ -15874,7 +15913,7 @@ var buildings = [
 	building$1("market", "시장", "💰", 0, "장사로 금화를 벌고, 자원을 다른 자원으로 바꿉니다. 바꾸는 비율은 6시간마다 달라집니다.", {
 		wood: 50,
 		stone: 40
-	}, 35, (n) => ({ "produce:gold": curve(200, 1.45, n) }), (n) => need("town", Math.max(2, n - 1))),
+	}, 35, (n) => ({ "produce:gold": curve(320, 1.45, n) }), (n) => need("town", Math.max(2, n - 1))),
 	building$1("warehouse", "창고", "📦", 0, "자원을 더 많이 보관합니다. 가득 찬 자원은 더 쌓이지 않습니다.", {
 		wood: 70,
 		stone: 40
@@ -16216,8 +16255,8 @@ var races = [
 	]),
 	race("darkelf", "다크 엘프", "🌘", "빠르게 다가가 먼저 칩니다.", {
 		marchSpeed: 20,
-		attack: 10,
-		cityDefense: -5
+		attack: 6,
+		cityDefense: -3
 	}, [
 		"blade",
 		"bow",
@@ -16228,8 +16267,8 @@ var races = [
 		"boost:stone": 30,
 		"boost:metal": 25,
 		attack: 5,
-		defense: 4,
-		cityDefense: 10,
+		defense: 5,
+		cityDefense: 9,
 		marchSpeed: -15
 	}, [
 		"mace",
@@ -16238,8 +16277,8 @@ var races = [
 		"crossbow"
 	]),
 	race("orc", "오크", "👹", "앞줄이 거세고 병사를 빨리 모읍니다.", {
-		"front:attack": 25,
-		"front:defense": 5,
+		"front:attack": 32,
+		"front:defense": 8,
 		trainSpeed: 25,
 		researchSpeed: -15
 	}, [
@@ -16251,7 +16290,7 @@ var races = [
 	race("beast", "수인족", "🐺", "누구보다 빨리 움직이고 식량을 많이 거둡니다.", {
 		marchSpeed: 40,
 		"boost:food": 20,
-		attack: 7,
+		attack: 6,
 		cityDefense: -5
 	}, [
 		"spear",
@@ -16260,7 +16299,7 @@ var races = [
 		"warlock"
 	]),
 	race("dragon", "드래곤족", "🐉", "강한 힘으로 무너뜨리지만 병사를 모으는 데 오래 걸립니다.", {
-		attack: 10,
+		attack: 8,
 		trainSpeed: -25
 	}, [
 		"blade",
@@ -16269,7 +16308,7 @@ var races = [
 		"mage"
 	]),
 	race("angel", "천족", "🕊️", "성을 지키는 데 가장 강하고 순례자가 금화를 가져옵니다.", {
-		cityDefense: 20,
+		cityDefense: 19,
 		defense: 5,
 		"boost:gold": 15
 	}, [
@@ -16280,8 +16319,8 @@ var races = [
 	]),
 	race("demon", "마족", "😈", "영웅이 더 많은 병력을 이끌지만 한 명씩은 조금 약합니다.", {
 		troopCap: 15,
-		attack: -12,
-		defense: -11,
+		attack: -6,
+		defense: -5,
 		"boost:food": -10
 	}, [
 		"axe",
@@ -16291,8 +16330,8 @@ var races = [
 	]),
 	race("undead", "언데드", "💀", "쓰러진 병사 일부가 다시 일어납니다.", {
 		revive: 25,
-		attack: 5,
-		defense: 5,
+		attack: 4,
+		defense: 4,
 		"boost:gold": -10
 	}, [
 		"sword",
@@ -16377,7 +16416,7 @@ var classes = [
 	], {
 		dex: 1.1,
 		str: .2
-	}, { "back:attack": 14 }),
+	}, { "back:attack": 7 }),
 	job("crossbow", "석궁수", "원거리", "석궁", "뒷줄을 단단하게 지키며 쏩니다.", [
 		24,
 		40,
@@ -16395,13 +16434,13 @@ var classes = [
 		16,
 		20,
 		56
-	], { ene: 1.4 }, { attack: 4 }),
+	], { ene: 1.35 }, { attack: 3 }),
 	job("warlock", "주술사", "마법", "보주", "쓰러진 병사 일부를 다시 일으킵니다.", [
 		10,
 		14,
 		28,
 		48
-	], { ene: 1.15 }, { revive: 8 })
+	], { ene: 1.25 }, { revive: 8 })
 ];
 var grades = [
 	{
@@ -16612,7 +16651,7 @@ var reserves = (base) => Array.from({ length: 20 }, (_, i) => {
 	};
 });
 var CONTENT = {
-	version: "12",
+	version: "13",
 	rules: {
 		buildQueue: 3,
 		refundStarted: .5,
@@ -16638,7 +16677,7 @@ var CONTENT = {
 		captureKeep: .5,
 		heroXp: 20,
 		heroMaxLevel: 30,
-		heroRatio: .5,
+		heroRatio: 1.5,
 		faces: 6,
 		heroesPerCity: 5,
 		tavernOffers: 5,
@@ -17530,7 +17569,7 @@ function art(id, raceId, ageId) {
 /** 내 성이나 다른 성의 지금 모습 */
 function castleArt(state, id) {
 	const city = state.cities[id], def = realm(state, CONTENT, id);
-	return city ? art("town", city.ownerId ? state.factions[city.ownerId].raceId : "human", cityAge(state, CONTENT, city).id) : art("town", def.raceId, realmAge(CONTENT, realmLevel(state, def)));
+	return city ? art("town", city.raceId, cityAge(state, CONTENT, city).id) : art("town", def.raceId, realmAge(CONTENT, realmLevel(state, def)));
 }
 /** 자원의 그림. 아이폰의 동전 이모지는 은색이라 금화만 직접 그린 그림을 쓴다. 그림을 넣을 수 없는 선택 목록에는 icon 글자가 나온다 */
 var Icon = ({ of }) => of.id === "gold" ? /* @__PURE__ */ import_jsx_runtime.jsx("img", {
@@ -19235,6 +19274,16 @@ function painter() {
 var MORE = 150, NEAR = 320, BEAT = 30;
 var tool;
 var known = /* @__PURE__ */ new Map();
+/** 이름이 같은 땅은 물길을 한 번만 잰다 */
+function fieldOf(id, make) {
+	let f = known.get(id);
+	if (!f) {
+		if (known.size > 3) known.clear();
+		f = make();
+		known.set(id, f);
+	}
+	return f;
+}
 /** box: 스크롤하는 칸. id: 땅의 이름. 같으면 물길을 다시 재지 않는다. make: 물과 높낮이를 잰다. spots: 나무가 비켜 설 자리. width, height: 땅의 크기(spots와 함께 땅의 좌표). scale: 땅의 좌표 1의 화면 크기, left, top: 땅의 왼쪽 위가 스크롤하는 그림에서 놓이는 곳(px). town: 도시다. 밤의 어둠은 도시가 따로 덮고, 강은 다리에 맞게 곧게 흐른다 */
 function Land(now) {
 	const ref = import_react.useRef(null), crowd = JSON.stringify(now.spots), latest = import_react.useRef({
@@ -19250,12 +19299,7 @@ function Land(now) {
 		const t = tool;
 		if (!t) return;
 		const first = latest.current, { width: W, height: H, town = false } = first, land = (x, y) => latest.current.landAt(x, y);
-		let field = known.get(first.id);
-		if (!field) {
-			if (known.size > 3) known.clear();
-			field = first.make();
-			known.set(first.id, field);
-		}
+		const field = fieldOf(first.id, first.make);
 		if (t.on !== field) t.world(field, (x, y) => land(x + Math.sin(y / 310) * 130 + Math.sin(x / 170 + y / 120) * 60, y + Math.sin(x / 270) * 160 + Math.sin(y / 150 - x / 190) * 70), W, H);
 		const { water } = field, { canvas } = t, still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 		ref.current.append(canvas);
@@ -19393,6 +19437,21 @@ var Ride = ({ src, row, left }) => /* @__PURE__ */ import_jsx_runtime.jsxs("span
 		/* @__PURE__ */ import_jsx_runtime.jsx("u", {}),
 		/* @__PURE__ */ import_jsx_runtime.jsx("u", {}),
 		/* @__PURE__ */ import_jsx_runtime.jsx("i", { style: { backgroundImage: `url(${src})` } })
+	]
+});
+/** 물 위를 건너는 배. 그림은 가로 8동작, 세로는 종족의 순서다. 돛과 깃발이 나부끼고, 선체가 물결에 오르내리며, 뱃머리에 물보라가 일고 뒤로 물살이 퍼진다. 배로 바뀌는 순간 물이 튄다 */
+var Boat = ({ race, left }) => /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+	className: `ride boat${left ? " left" : ""}`,
+	style: { "--row": `${CONTENT.races.findIndex((r) => r.id === race) / (CONTENT.races.length - 1) * 100}%` },
+	children: [
+		/* @__PURE__ */ import_jsx_runtime.jsx("u", {}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("u", {}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("u", {}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("s", {}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("i", {}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("b", {}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("b", {}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("em", {})
 	]
 });
 /** 영웅이 가는 길을 땅에 누운 두꺼운 화살표로 잇는다. 화살표는 목적지에서부터 재므로 영웅이 움직여도 흔들리지 않고, 보이는 것만 그린다. a: 지금 자리, b: 목적지(px) */
@@ -19583,6 +19642,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 		...sites.map(px),
 		...size.cells.map((p) => [p.x * X, p.y * Y])
 	];
+	const land = `${state.origin.x},${state.origin.y}`, make = () => survey(places(), size.width * X, size.height * Y), afloat = (p) => fieldOf(land, make).water(p.x * X, p.y * Y) < -8;
 	const spot = (p) => ({
 		left: left(p.x),
 		top: top(p.y),
@@ -19651,8 +19711,8 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 					children: [
 						/* @__PURE__ */ import_jsx_runtime.jsx(Land, {
 							box,
-							id: `${state.origin.x},${state.origin.y}`,
-							make: () => survey(places(), size.width * X, size.height * Y),
+							id: land,
+							make,
 							landAt: (x, y) => landXY(x / X, y / Y),
 							spots,
 							width: size.width * X,
@@ -19700,14 +19760,17 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 								raceId: def.raceId,
 								sex: f.sex,
 								face: lordFace(CONTENT, f.realmId)
-							}), f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46, void 0, going && /* @__PURE__ */ import_jsx_runtime.jsx(Ride, {
+							}), f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46, void 0, going && seen(at(f.id)) && (afloat(at(f.id)) ? /* @__PURE__ */ import_jsx_runtime.jsx(Boat, {
+								race: def.raceId,
+								left: at(f.toId).x < at(f.id).x
+							}) : /* @__PURE__ */ import_jsx_runtime.jsx(Ride, {
 								src: `r-${def.raceId}.webp`,
 								row: f.sex === "m" ? 0 : 100,
 								left: at(f.toId).x < at(f.id).x
-							}));
+							})));
 						}),
 						realms.filter((r) => (state.scouts[r.id]?.back ?? 0) > state.tick).map((r) => {
-							const p = scoutAt(state, CONTENT, r), x = state.scouts[r.id], home = x.at <= state.tick;
+							const p = scoutAt(state, CONTENT, r), x = state.scouts[r.id], home = x.at <= state.tick, race = state.cities[x.from]?.raceId ?? state.factions[me].raceId;
 							return seen(p) && /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 								className: "scout",
 								style: {
@@ -19718,8 +19781,11 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 								onClick: () => {
 									if (!drag.current?.moved) onOpen(r.id);
 								},
-								children: [/* @__PURE__ */ import_jsx_runtime.jsx(Ride, {
-									src: `s-${state.factions[me].raceId}.webp`,
+								children: [afloat(p) ? /* @__PURE__ */ import_jsx_runtime.jsx(Boat, {
+									race,
+									left: p.left
+								}) : /* @__PURE__ */ import_jsx_runtime.jsx(Ride, {
+									src: `s-${race}.webp`,
 									row: 0,
 									left: p.left
 								}), /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: home ? `복귀 ${duration(x.back - state.tick)}` : `정찰 ${duration(x.at - state.tick)}` })]
@@ -19741,11 +19807,14 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 								},
 								children: [
 									up && /* @__PURE__ */ import_jsx_runtime.jsx("i", { className: "burst" }),
-									going && /* @__PURE__ */ import_jsx_runtime.jsx(Ride, {
+									going && (afloat(p) ? /* @__PURE__ */ import_jsx_runtime.jsx(Boat, {
+										race: h.raceId,
+										left: at(a.toId).x < p.x
+									}) : /* @__PURE__ */ import_jsx_runtime.jsx(Ride, {
 										src: `r-${h.raceId}.webp`,
 										row: h.sex === "m" ? 0 : 100,
 										left: at(a.toId).x < p.x
-									}),
+									})),
 									h.cityId === null && /* @__PURE__ */ import_jsx_runtime.jsx("img", {
 										src: face(h),
 										alt: ""
@@ -19945,7 +20014,7 @@ function HeroDetail({ state, hero, game }) {
 		}),
 		army && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "함께 다니는 병력" }), /* @__PURE__ */ import_jsx_runtime.jsx(Troops, {
 			troops: army.troops,
-			race: troopRace(state, army.ownerId)
+			race: armyRace(state, army)
 		})] })
 	] });
 }
@@ -20332,7 +20401,7 @@ function Progress({ state, city, game }) {
 	const known = state.factions[city.ownerId].techs;
 	const lab = levelOf(city, "lab");
 	const tech = CONTENT.techs.find((x) => x.id === open);
-	const race = CONTENT.races.find((r) => r.id === state.factions[city.ownerId].raceId);
+	const race = CONTENT.races.find((r) => r.id === city.raceId);
 	const row = (x) => /* @__PURE__ */ import_jsx_runtime.jsx("li", {
 		className: "row",
 		children: /* @__PURE__ */ import_jsx_runtime.jsx(Row, {
@@ -20469,7 +20538,7 @@ function Advance({ state, city, game, kind }) {
 				onClose: () => setAsked(false),
 				children: [
 					/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: nation ? "나라가 새 시대를 열면 도시마다 그 시대로 발전시킬 수 있습니다." : "이 도시에서 새 시대의 것을 쓸 수 있게 됩니다." }),
-					/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["새로 열리는 것: ", unlocks(next, troopRace(state, city.ownerId))] }),
+					/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["새로 열리는 것: ", unlocks(next, city.raceId)] }),
 					/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
 						"비용과 조건은 ",
 						city.name,
@@ -20601,7 +20670,7 @@ function Train({ state, city, game, buildingId }) {
 		type: "age",
 		id: u.ageId
 	}));
-	const race = troopRace(state, city.ownerId);
+	const race = city.raceId;
 	const [unitId, setUnitId] = import_react.useState(units.at(-1)?.id);
 	const [wanted, setWanted] = import_react.useState(20);
 	const unit = units.find((u) => u.id === unitId) ?? units[0];
@@ -20759,9 +20828,9 @@ function Hospital({ state, city, game }) {
 			units.map((u) => /* @__PURE__ */ import_jsx_runtime.jsx(Amount, {
 				pic: /* @__PURE__ */ import_jsx_runtime.jsx(Unit, {
 					id: u.id,
-					race: troopRace(state, city.ownerId)
+					race: city.raceId
 				}),
-				label: unitName(CONTENT, troopRace(state, city.ownerId), u.id),
+				label: unitName(CONTENT, city.raceId, u.id),
 				value: troops[u.id],
 				max: city.wounded[u.id],
 				onChange: (n) => setPicked({
@@ -21756,7 +21825,7 @@ function Village({ state, city, game, focus }) {
 		zoom: .8,
 		middle: null
 	}), { zoom } = scale;
-	const box = import_react.useRef(null), glow = import_react.useRef(null), race = state.factions[city.ownerId].raceId, age = cityAge(state, CONTENT, city).id, tasks = cityTasks(state, city.id, "build");
+	const box = import_react.useRef(null), glow = import_react.useRef(null), race = city.raceId, age = cityAge(state, CONTENT, city).id, tasks = cityTasks(state, city.id, "build");
 	const [view, setView] = import_react.useState({
 		w: 0,
 		h: 0
@@ -22386,7 +22455,7 @@ function Town({ state, city, game }) {
 	const task = cityTasks(state, city.id, "build").find((t) => t.at === at), block = upgradeBlock(state, CONTENT, city, at);
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("section", {
 		className: "town",
-		children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src: art("town", state.factions[city.ownerId].raceId, cityAge(state, CONTENT, city).id) }), /* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
+		children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src: art("town", city.raceId, cityAge(state, CONTENT, city).id) }), /* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
 			/* @__PURE__ */ import_jsx_runtime.jsxs("b", { children: [
 				def.name,
 				" Lv.",
@@ -22439,7 +22508,7 @@ function Town({ state, city, game }) {
 /** 지은 건물 모두와 새로 지을 수 있는 건물. 회색: 레벨이나 시대 같은 조건이 부족함, 붉은색: 자원만 부족함, 제 색: 바로 할 수 있음 */
 function Build({ state, city, game, onBuilt }) {
 	const [open, setOpen] = import_react.useState(null), [at, setAt] = import_react.useState(null);
-	const race = state.factions[city.ownerId].raceId, tasks = cityTasks(state, city.id, "build"), full = tasks.length >= city.slots.build, held = stock(state, city);
+	const race = city.raceId, tasks = cityTasks(state, city.id, "build"), full = tasks.length >= city.slots.build, held = stock(state, city);
 	const list = CONTENT.buildings.filter((d) => d.plots.length > 1 || !Object.values(city.buildings).some((b) => b.defId === d.id));
 	const look = (d, level, block) => !block ? "can" : full || !d.levels[level] || d.levels[level].requires.some((r) => !meets(state, CONTENT, city, r)) ? "no" : "poor";
 	const card = (key, d, level, look, note, onClick) => {
@@ -22555,7 +22624,7 @@ function Army({ state, city, game }) {
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "성의 병력" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx(Troops, {
 			troops: city.troops,
-			race: troopRace(state, city.ownerId)
+			race: city.raceId
 		}),
 		out.map((a) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("h3", { children: [
 			state.heroes[a.heroId].name,
@@ -22563,7 +22632,7 @@ function Army({ state, city, game }) {
 			/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: a.camped ? heroDoing(state, state.heroes[a.heroId]) : a.toId === a.homeId ? "돌아오는 중" : "파견 중" })
 		] }), /* @__PURE__ */ import_jsx_runtime.jsx(Troops, {
 			troops: a.troops,
-			race: troopRace(state, city.ownerId)
+			race: city.raceId
 		})] }, a.id)),
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "병원" }),
 		levelOf(city, "hospital") ? /* @__PURE__ */ import_jsx_runtime.jsx(Hospital, {
@@ -23141,6 +23210,210 @@ function pleaText(state, p) {
 	return p.kind === "trade" ? `${thing(p.take)}만큼 드릴 테니, ${thing(p.targetId)}만큼 보내 주십시오.` : p.kind === "hunt" ? `가까운 곳에 ${placeName(state, CONTENT, p.targetId)} Lv.${monster(state, CONTENT, p.targetId).level} 무리가 나타나 백성들이 떨고 있습니다. 잡아 주십시오.` : p.kind === "avenge" ? josa(`우리를 위협하는 ${placeName(state, CONTENT, p.targetId)}을(를) 한 번 이겨 혼내 주십시오.`) : "붙잡힌 우리 영웅을 돌려보내 주십시오.";
 }
 var allWords = (state) => Object.keys(state.realms).filter((id) => state.realms[id].word && realm(state, CONTENT, id));
+// src/ui/beasts.ts
+/** 몬스터 동작 그림의 칸: 0 자세, 1~2 걷기, 3 움츠림, 4 공격, 5 따라감, 6 맞음, 7 쓰러짐 */
+var BEAST = {
+	w: 560,
+	h: 420,
+	cols: 4
+};
+/** 가장 가까운 자세 하나 */
+var nearest = ([a, b, k]) => k < .5 ? a : b;
+var ease$1 = (p) => {
+	p = Math.max(0, Math.min(1, p));
+	return p * p * (3 - 2 * p);
+};
+var along = (keys, at) => {
+	const i = keys.findIndex(([t]) => t > at);
+	if (i < 1) {
+		const p = keys[i < 0 ? keys.length - 1 : 0][1];
+		return [
+			p,
+			p,
+			0
+		];
+	}
+	const [t0, a] = keys[i - 1], [t1, b] = keys[i];
+	return [
+		a,
+		b,
+		ease$1((at - t0) / (t1 - t0))
+	];
+};
+/** 이 순간의 모습. was: 앞의 동작이 끝난 자세. 때리는 자세(4)는 fight.ts의 contacts와 같은 때에 온다 */
+function stance(f, was, tall = 1.8) {
+	const s = f.since;
+	switch (f.deed) {
+		case "attack": return along(f.combo ? [
+			[0, was],
+			[.18, 3],
+			[.3, 4],
+			[.44, 3],
+			[.58, 4],
+			[.74, 5],
+			[1, 0]
+		] : [
+			[0, was],
+			[.2, 3],
+			[.3, 3],
+			[.42, 4],
+			[.62, 5],
+			[1, 0]
+		], s / f.span);
+		case "hurt": return along([
+			[0, was],
+			[.07, 6],
+			[.22, 6],
+			[.5, 0]
+		], s);
+		case "fall": return along([
+			[0, was],
+			[.12, 6],
+			[.3, 6],
+			[.72, 7]
+		], s);
+		case "roar":
+		case "dodge":
+		case "block": return along([[0, was], [.2, 3]], s);
+	}
+	if (was && s < .16) return [
+		was,
+		0,
+		ease$1(s / .16)
+	];
+	const on = s - (was ? .16 : 0), step = on * 2.3 / Math.sqrt(tall / 1.8), far = f.deed === "run" ? 1 : f.deed === "step" ? Math.min(1, Math.abs(f.push) * 2) : 0;
+	return far > .05 ? [
+		0,
+		1 + Math.floor(step) % 2,
+		far * Math.sin(Math.PI * step) ** 2
+	] : [
+		0,
+		3,
+		.07 * (1 - Math.cos(on * 2.4))
+	];
+}
+/** 시각 t의 모습. 동작이 바뀌면 앞의 동작이 멈춘 자세에서 이어 간다. at: 그때의 기록, deep: 짧은 동작이 이어질 때 거슬러 올라가는 횟수 */
+function posed(at, t, tall, deep = 4) {
+	const f = at(t), from = t - f.since - .01;
+	return stance(f, from > 0 && deep ? nearest(posed(at, from, tall, deep - 1)) : 0, tall);
+}
+var VERT$1 = `#version 300 es
+in vec2 at; out vec2 u; void main() { u = vec2(at.x, 1. - at.y); gl_Position = vec4(at * 2. - 1., 0., 1.); }`;
+var FRAG$1 = `#version 300 es
+precision highp float; uniform sampler2D img, flow; uniform vec2 a, b; uniform float k, row, dark; in vec2 u; out vec4 o;
+vec4 pose(vec2 c, vec2 p) { return texture(img, (c + clamp(p, .003, .997)) / vec2(4., 2.)); }
+void main() {
+  vec2 d = vec2(0.); if (row >= 0.) d = (texture(flow, vec2(clamp(u.x, .018, .982), (row + clamp(u.y, .024, .976)) / 28.)).rg * 255. - 128.) * 2. / vec2(${BEAST.w}., ${BEAST.h}.);
+  vec4 p = mix(pose(a, u - k * d), pose(b, u + (1. - k) * d), smoothstep(0., 1., k)); o = vec4(p.rgb * (1. - dark), p.a);
+}`;
+/** 움직임 그림에서 두 자세의 짝(a < b)이 놓인 줄 */
+var pairRow = (a, b) => a * (15 - a) / 2 + b - a - 1;
+/** flow: 움직임 그림. 못 읽었으면 겹쳐 섞기만 한다. WebGL을 못 쓰는 기기면 null */
+function pack(list) {
+	const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", { alpha: true });
+	if (!gl || !list.length) return null;
+	const { w, h } = BEAST;
+	canvas.width = w * list.length;
+	canvas.height = h * 1.25;
+	const program = gl.createProgram();
+	for (const [kind, text] of [[gl.VERTEX_SHADER, VERT$1], [gl.FRAGMENT_SHADER, FRAG$1]]) {
+		const s = gl.createShader(kind);
+		gl.shaderSource(s, text);
+		gl.compileShader(s);
+		gl.attachShader(program, s);
+	}
+	gl.linkProgram(program);
+	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+		console.error(gl.getProgramInfoLog(program));
+		return null;
+	}
+	gl.useProgram(program);
+	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+		0,
+		0,
+		1,
+		0,
+		0,
+		1,
+		1,
+		1
+	]), gl.STATIC_DRAW);
+	const at = gl.getAttribLocation(program, "at");
+	gl.enableVertexAttribArray(at);
+	gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+	const U = Object.fromEntries([
+		"img",
+		"flow",
+		"a",
+		"b",
+		"k",
+		"row",
+		"dark"
+	].map((n) => [n, gl.getUniformLocation(program, n)]));
+	gl.uniform1i(U.img, 0);
+	gl.uniform1i(U.flow, 1);
+	const made = /* @__PURE__ */ new Map();
+	const picture = (i, unit, soft) => {
+		gl.activeTexture(gl.TEXTURE0 + unit);
+		const old = made.get(i);
+		if (old) {
+			gl.bindTexture(gl.TEXTURE_2D, old);
+			return;
+		}
+		const t = gl.createTexture();
+		made.set(i, t);
+		gl.bindTexture(gl.TEXTURE_2D, t);
+		gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, soft);
+		gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, soft ? gl.BROWSER_DEFAULT_WEBGL : gl.NONE);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i);
+		for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+	};
+	return {
+		canvas,
+		close: () => gl.getExtension("WEBGL_lose_context")?.loseContext(),
+		draw: (now) => {
+			gl.clearColor(0, 0, 0, 0);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			list.forEach(({ img, flow }, n) => {
+				if (!img.naturalWidth) return;
+				const [x, y, z] = now[n], [a, b, k] = x <= y ? [
+					x,
+					y,
+					z
+				] : [
+					y,
+					x,
+					1 - z
+				];
+				picture(img, 0, true);
+				if (flow.naturalWidth) picture(flow, 1, false);
+				gl.uniform2f(U.a, a % 4, a >> 2);
+				gl.uniform2f(U.b, b % 4, b >> 2);
+				gl.uniform1f(U.k, k);
+				gl.uniform1f(U.row, a === b || !flow.naturalWidth ? -1 : pairRow(a, b));
+				for (const [vx, vy, vw, vh, dark] of [[
+					n * w,
+					h / 4,
+					w,
+					h,
+					0
+				], [
+					n * w / 4,
+					0,
+					w / 4,
+					h / 4,
+					1
+				]]) {
+					gl.viewport(vx, vy, vw, vh);
+					gl.uniform1f(U.dark, dark);
+					gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+				}
+			});
+		}
+	};
+}
 // src/ui/bones.ts
 var BONES = {
 	"human-m": [
@@ -29438,12 +29711,6 @@ var BIG = {
 	boss9: 7.5,
 	boss10: 9
 };
-/** 몬스터 동작 그림의 칸: 0 자세, 1~2 걷기, 3 움츠림, 4 공격, 5 따라감, 6 맞음, 7 쓰러짐 */
-var BEAST = {
-	w: 560,
-	h: 420,
-	cols: 4
-};
 /** 거친 종족은 검은 쇠 무기를, 나머지는 은빛 무기를 든다 */
 var DARK = [
 	"orc",
@@ -29474,20 +29741,6 @@ var ease = (p) => {
 	p = Math.max(0, Math.min(1, p));
 	return p * p * (3 - 2 * p);
 };
-/** 바닥에 드리울 그림자: 그림의 윤곽만 작게 떠 둔다 */
-function shade(img) {
-	const c = document.createElement("canvas");
-	c.width = Math.max(1, img.naturalWidth >> 2);
-	c.height = Math.max(1, img.naturalHeight >> 2);
-	const g = c.getContext("2d");
-	if (img.naturalWidth) {
-		g.drawImage(img, 0, 0, c.width, c.height);
-		g.globalCompositeOperation = "source-in";
-		g.fillStyle = "#05070c";
-		g.fillRect(0, 0, c.width, c.height);
-	}
-	return c;
-}
 /** 이 전투에 나오는 영웅과 몬스터. 병사는 그리지 않는다 */
 async function cast(state, r) {
 	const prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? ""), list = [];
@@ -29495,7 +29748,7 @@ async function cast(state, r) {
 		const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === "m" ? 0 : 1] ?? 1.8, cell = h.face ?? 0, arms = ARMS[h.classId] ?? ARMS.sword, [img, held] = await Promise.all([load(`a-${key}.webp`), load(`arms-${DARK.includes(h.raceId) ? "dark" : "light"}.webp`)]);
 		return {
 			img,
-			dark: null,
+			flow: null,
 			doll: {
 				img,
 				cell,
@@ -29519,12 +29772,12 @@ async function cast(state, r) {
 		classId: "sword",
 		level: 1
 	});
-	(r.heroes.length ? r.heroes : [guard(state.factions[r.ownerId].raceId)]).forEach((h, i) => list.push(hero(h, 0, i, r.won ? 1e400 : FELL + i * .12)));
+	(r.heroes.length ? r.heroes : [guard(r.raceId ?? state.factions[r.ownerId].raceId)]).forEach((h, i) => list.push(hero(h, 0, i, r.won ? 1e400 : FELL + i * .12)));
 	if (prey) {
 		const n = Math.min(5, prey.count), tall = BIG[prey.art.slice(2)] ?? 2;
-		for (let i = 0; i < n; i++) list.push(load(`a-${prey.art}.webp`).then((img) => ({
+		for (let i = 0; i < n; i++) list.push(Promise.all([load(`a-${prey.art}.webp`), load(`f-${prey.art}.png`)]).then(([img, flow]) => ({
 			img,
-			dark: shade(img),
+			flow,
 			doll: null,
 			side: 1,
 			tall,
@@ -29540,7 +29793,7 @@ async function cast(state, r) {
 /** 전장의 배경: 성은 그 종족의 성문 앞, 나머지는 그곳의 땅 */
 function backdrop(state, r) {
 	const city = state.cities[r.placeId], other = realm(state, CONTENT, r.placeId);
-	const race = r.rival && !r.defend && r.title === r.rival.name ? null : r.defend ? state.factions[city?.ownerId ?? ""]?.raceId : r.rival?.raceId ?? other?.raceId;
+	const race = r.rival && !r.defend && r.title === r.rival.name ? null : r.defend ? city?.raceId : r.rival?.raceId ?? other?.raceId;
 	return race ? `bg-siege-${race}.jpg` : `bg-${landAt(state, r.placeId)}.jpg`;
 }
 function Scene({ state, r, onClose }) {
@@ -29557,7 +29810,7 @@ function Scene({ state, r, onClose }) {
 	const [now] = import_react.useState(() => state);
 	const prey = monster(now, CONTENT, Object.keys(r.enemy)[0] ?? "");
 	import_react.useEffect(() => {
-		let alive = true, frame = 0, dolls = null;
+		let alive = true, frame = 0, dolls = null, beasts = null;
 		const c = canvas.current, g = c.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 		clock.current = {
 			from: 0,
@@ -29575,6 +29828,10 @@ function Scene({ state, r, onClose }) {
 		]).then(([ground, actors, fx]) => {
 			if (!alive) return;
 			dolls = stage(actors.flatMap((a) => a.doll ?? []));
+			beasts = pack(actors.flatMap((a) => a.flow ? {
+				img: a.img,
+				flow: a.flow
+			} : []));
 			const war = fight(r.tick, r.won, actors.map((a) => ({
 				side: a.side,
 				ranged: !!a.shot,
@@ -29597,7 +29854,7 @@ function Scene({ state, r, onClose }) {
 					c.height = Math.round(H * dpr);
 				}
 				g.setTransform(dpr, 0, 0, dpr, 0, 0);
-				paint(g, W, H, warp(s), ground, haze, actors, war, dolls, effects, r, isNight(now, CONTENT, r.tick));
+				paint(g, W, H, warp(s), ground, haze, actors, war, dolls, beasts, effects, r, isNight(now, CONTENT, r.tick));
 				if (s < END) frame = requestAnimationFrame(draw);
 				else setOver(true);
 			};
@@ -29607,6 +29864,7 @@ function Scene({ state, r, onClose }) {
 			alive = false;
 			cancelAnimationFrame(frame);
 			dolls?.close();
+			beasts?.close();
 		};
 	}, [now, r]);
 	const names = [r.heroes.length > 1 ? r.heroName : r.heroes[0] ? `${r.heroes[0].name} Lv.${r.heroes[0].level}` : "수비군", prey ? `${prey.name} Lv.${prey.level}` : r.rival ? `${r.rival.name} Lv.${r.rival.level}` : "수비군"];
@@ -29665,12 +29923,6 @@ function Scene({ state, r, onClose }) {
 		]
 	});
 }
-var BITE = [
-	[.34, 3],
-	[.58, 4],
-	[.8, 5],
-	[1, 0]
-];
 /** 싸움의 기록 한 순간을 영웅의 몸짓으로 */
 function act(f) {
 	switch (f.deed) {
@@ -29697,7 +29949,7 @@ function act(f) {
 		default: return { kind: f.deed };
 	}
 }
-function paint(g, W, H, t, ground, haze, actors, war, dolls, fx, r, night) {
+function paint(g, W, H, t, ground, haze, actors, war, dolls, beasts, fx, r, night) {
 	const most = Math.max(...actors.map((a) => a.tall)), metre = Math.min(H * .34 / 1.9, W / 4.7, H * .6 / most, W * .8 / most);
 	const floor = (z) => H * (.73 - z * .16), shrink = (z) => 1 - z * .34, frame = (i, at) => sample(war.frames[i], at);
 	/** 화면의 높이 y에 있는 땅이 카메라를 따라 밀리는 정도. 먼 곳은 적게, 가까운 곳은 많이 밀려 깊이가 느껴진다 */
@@ -29797,6 +30049,8 @@ function paint(g, W, H, t, ground, haze, actors, war, dolls, fx, r, night) {
 		return true;
 	};
 	const order = actors.map((_, i) => i).filter((i) => actors[i].doll), solved = dolls?.draw(order.map((i) => moves(i, t)), t) ?? [];
+	const herd = actors.map((_, i) => i).filter((i) => actors[i].flow), stances = herd.map((i) => posed((at) => frame(i, at), t, actors[i].tall));
+	beasts?.draw(stances);
 	/** 그림 한 칸을 1로 본 좌표를 화면으로. 인형의 골반 아래 땅이 제자리에 온다 */
 	const place = (i, at) => {
 		const a = actors[i], { x, y, u } = spot(i, at), b = a.doll.bones, k = a.tall * u / (b.foot - b.top[1]), dir = a.side ? -1 : 1;
@@ -29892,24 +30146,17 @@ function paint(g, W, H, t, ground, haze, actors, war, dolls, fx, r, night) {
 				g.globalCompositeOperation = "source-over";
 			}
 		} else if (a.img.naturalWidth) {
-			const look = (f) => f.deed === "fall" ? f.since < .3 ? 6 : 7 : f.deed === "hurt" ? 6 : f.deed === "attack" ? (f.combo && f.since / f.span < .42 ? [
-				[.2, 3],
-				[.36, 4],
-				[1, 5]
-			] : BITE).find(([to]) => f.since / f.span < to)?.[1] ?? 0 : f.deed === "run" || f.deed === "step" && Math.abs(f.push) > .3 ? 1 + Math.floor(t * 4.5 + a.seed) % 2 : f.deed === "roar" || f.deed === "dodge" ? 3 : 0;
 			const big = h * 1.08, wide = big * BEAST.w / BEAST.h, hit = f.deed === "attack" ? f.since / f.span : -1, lean = (hit < 0 ? f.deed === "hurt" ? .06 : 0 : hit < .3 ? .05 * ease(hit / .25) : -.08 * (1 - ease((hit - .45) / .4))) * (a.tall > 4 ? .6 : 1), breath = Math.sin(t * 2.6 + a.seed * 9) * .012 + Math.abs(f.push) * Math.sin(t * 14) * .006;
-			const body = (p, alpha) => {
-				g.save();
-				g.globalAlpha = alpha * gone;
-				g.translate(x, y);
-				g.rotate(lean);
-				g.scale(1 - breath * .6, 1 + breath);
-				g.drawImage(a.img, p % 4 * BEAST.w, Math.floor(p / 4) * BEAST.h, BEAST.w, BEAST.h, -wide / 2, -big, wide, big);
-				g.restore();
-			}, p = look(f), old = look(frame(i, Math.max(0, t - .06)));
-			lie(() => g.drawImage(a.dark, p % 4 * BEAST.w / 4, Math.floor(p / 4) * BEAST.h / 4, BEAST.w / 4, BEAST.h / 4, -wide / 2, -big, wide, big));
-			if (old !== p) body(old, .45);
-			body(p, old !== p ? .8 : 1);
+			const n = herd.indexOf(i), p = nearest(stances[n]), { w: cw, h: ch } = BEAST;
+			if (beasts) lie(() => g.drawImage(beasts.canvas, n * cw / 4, ch, cw / 4, ch / 4, -wide / 2, -big, wide, big));
+			g.save();
+			g.globalAlpha = gone;
+			g.translate(x, y);
+			g.rotate(lean);
+			g.scale(1 - breath * .6, 1 + breath);
+			if (beasts) g.drawImage(beasts.canvas, n * cw, 0, cw, ch, -wide / 2, -big, wide, big);
+			else g.drawImage(a.img, p % 4 * cw, (p >> 2) * ch, cw, ch, -wide / 2, -big, wide, big);
+			g.restore();
 		}
 	}
 	for (const b of war.blows) {
@@ -30248,7 +30495,7 @@ function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, onScene }
 								heroDoing(state, state.heroes[a.heroId]),
 								" · ",
 								state.heroes[a.heroId].name,
-								/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: troopText(a.troops, troopRace(state, a.ownerId)) })
+								/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: troopText(a.troops, armyRace(state, a)) })
 							] }) }, a.id);
 							const total = a.arriveAt - a.departAt, left = Math.max(0, a.arriveAt - state.tick);
 							return /* @__PURE__ */ import_jsx_runtime.jsxs("li", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
@@ -30256,7 +30503,7 @@ function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, onScene }
 								" → ",
 								placeName(state, CONTENT, a.toId),
 								/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
-									troopText(a.troops, troopRace(state, a.ownerId)),
+									troopText(a.troops, armyRace(state, a)),
 									" · ",
 									left ? `${duration(left)} 남음` : "도착",
 									a.fightAt > a.arriveAt && ` · 연합이 모이는 ${duration(a.fightAt - state.tick)} 뒤에 공격`,
@@ -30368,7 +30615,7 @@ function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, onScene }
 			title: city.name,
 			onClose: () => setOpen(null),
 			children: [
-				/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["수비군: ", troopText(city.troops, troopRace(state, city.ownerId))] }),
+				/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["수비군: ", troopText(city.troops, city.raceId)] }),
 				/* @__PURE__ */ import_jsx_runtime.jsx(Wall, {
 					state,
 					id: city.id
@@ -30715,7 +30962,7 @@ function Site({ state, site, game, onGo }) {
 						state.heroes[a.heroId].level
 					] }),
 					/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
-					/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: troopText(a.troops, troopRace(state, a.ownerId)) })
+					/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: troopText(a.troops, armyRace(state, a)) })
 				] }), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
 					onClick: () => game.command({
 						type: "recall",
@@ -30777,12 +31024,12 @@ var Verdict = ({ chance }) => chance === null ? /* @__PURE__ */ import_jsx_runti
 });
 /** 도착할 때의 낮밤과 그때 더 강한 쪽 */
 function Sky({ state, m }) {
-	const at = state.tick + Math.max(...m.map((m) => marchTime(state, CONTENT, m))), to = m[0].toId, foe = state.foes[to], owner = ownerOf(state, to);
-	const theirs = (foe ? foeHome(state, CONTENT, foe) : realm(state, CONTENT, to))?.raceId ?? (owner ? state.factions[owner].raceId : ""), power = (raceId) => raceId ? sunPower(state, CONTENT, raceId, at) : 0;
+	const at = state.tick + Math.max(...m.map((m) => marchTime(state, CONTENT, m))), to = m[0].toId, foe = state.foes[to];
+	const theirs = (foe ? foeHome(state, CONTENT, foe) : realm(state, CONTENT, to))?.raceId ?? state.cities[to]?.raceId ?? "", power = (raceId) => raceId ? sunPower(state, CONTENT, raceId, at) : 0;
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
 		" · 도착하면 ",
 		isNight(state, CONTENT, at) ? "🌙 밤" : "☀️ 낮",
-		[["우리", state.factions[state.playerFactionId].raceId], ["상대", theirs]].map(([who, id]) => power(id) > 0 && ` · ${who} 공격·방어 +${power(id)}%`)
+		[["우리", state.cities[m[0].fromCityId].raceId], ["상대", theirs]].map(([who, id]) => power(id) > 0 && ` · ${who} 공격·방어 +${power(id)}%`)
 	] });
 }
 /** 이겼을 때 잃을 병력 */
@@ -30798,14 +31045,22 @@ function Versus({ state, m }) {
 	const [ours, theirs] = powers(state, CONTENT, m), known = seen(state, CONTENT, [m].flat()[0].toId);
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("table", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("thead", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("tr", { children: [
 		/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "전투력" }),
-		/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "영웅" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "병력" }),
+		/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "영웅의 힘" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "합계" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "상대" })
 	] }) }), /* @__PURE__ */ import_jsx_runtime.jsx("tbody", { children: [["attack", "공격"], ["defense", "방어"]].map(([k, name]) => /* @__PURE__ */ import_jsx_runtime.jsxs("tr", { children: [
 		/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: name }),
-		/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: num(ours.hero[k]) }),
-		/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: num(ours[k] - ours.hero[k]) }),
+		/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: num(ours.base[k]) }),
+		/* @__PURE__ */ import_jsx_runtime.jsxs("td", { children: [
+			"+",
+			num(ours[k] - ours.base[k]),
+			ours.base[k] > 0 && /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+				" (+",
+				Math.round((ours[k] / ours.base[k] - 1) * 100),
+				"%)"
+			] })
+		] }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: /* @__PURE__ */ import_jsx_runtime.jsx("b", { children: num(ours[k]) }) }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: known ? num(theirs[k]) : "?" })
 	] }, k)) })] });
@@ -30888,9 +31143,9 @@ function Rally({ state, game, toId, first, onDone }) {
 				}), m && have && CONTENT.units.filter((u) => have[u.id]).map((u) => /* @__PURE__ */ import_jsx_runtime.jsx(Amount, {
 					pic: /* @__PURE__ */ import_jsx_runtime.jsx(Unit, {
 						id: u.id,
-						race: troopRace(state, state.playerFactionId)
+						race: state.cities[m.fromCityId].raceId
 					}),
-					label: unitName(CONTENT, troopRace(state, state.playerFactionId), u.id),
+					label: unitName(CONTENT, state.cities[m.fromCityId].raceId, u.id),
 					value: m.troops[u.id] ?? 0,
 					max: have[u.id],
 					onChange: (n) => setPicks((p) => ({
@@ -30999,9 +31254,9 @@ function Send({ state, game, toId, first, onDone }) {
 		!camp && CONTENT.units.filter((u) => from.troops[u.id]).map((u) => /* @__PURE__ */ import_jsx_runtime.jsx(Amount, {
 			pic: /* @__PURE__ */ import_jsx_runtime.jsx(Unit, {
 				id: u.id,
-				race: troopRace(state, state.playerFactionId)
+				race: from.raceId
 			}),
-			label: unitName(CONTENT, troopRace(state, state.playerFactionId), u.id),
+			label: unitName(CONTENT, from.raceId, u.id),
 			value: troops[u.id] ?? 0,
 			max: from.troops[u.id] ?? 0,
 			onChange: (n) => {
@@ -31065,8 +31320,8 @@ function Battle({ state, r }) {
 			/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "남은 병력" })
 		] }) }), /* @__PURE__ */ import_jsx_runtime.jsxs("tbody", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("tr", { children: [
 			/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "우리" }),
-			/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: troopText(r.sent, troopRace(state, r.ownerId)) }),
-			/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: troopText(r.left, troopRace(state, r.ownerId)) })
+			/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: troopText(r.sent, r.raceId ?? state.factions[r.ownerId].raceId) }),
+			/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: troopText(r.left, r.raceId ?? state.factions[r.ownerId].raceId) })
 		] }), /* @__PURE__ */ import_jsx_runtime.jsxs("tr", { children: [
 			/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "상대" }),
 			/* @__PURE__ */ import_jsx_runtime.jsx("td", { children: enemy(r.enemy) }),
