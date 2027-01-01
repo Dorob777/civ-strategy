@@ -23159,6 +23159,51 @@ function pleaText(state, p) {
 	return p.kind === "trade" ? `${thing(p.take)}만큼 드릴 테니, ${thing(p.targetId)}만큼 보내 주십시오.` : p.kind === "hunt" ? `가까운 곳에 ${placeName(state, CONTENT, p.targetId)} Lv.${monster(state, CONTENT, p.targetId).level} 무리가 나타나 백성들이 떨고 있습니다. 잡아 주십시오.` : p.kind === "avenge" ? josa(`우리를 위협하는 ${placeName(state, CONTENT, p.targetId)}을(를) 한 번 이겨 혼내 주십시오.`) : "붙잡힌 우리 영웅을 돌려보내 주십시오.";
 }
 var allWords = (state) => Object.keys(state.realms).filter((id) => state.realms[id].word && realm(state, CONTENT, id));
+// src/ui/duel.ts
+var CLASH = 3.1, FINISH = 12.6;
+var SPAN = {
+	hit: 1,
+	block: .9,
+	dodge: .95,
+	combo: 1.45
+};
+/** 공격이 닿는 때(공격 시간에서의 비율) */
+var contacts = (b) => b.move === "combo" ? [.3, .58] : [.42];
+function duel(seed, won) {
+	let x = seed * 7919 + 13;
+	const roll = () => (x = (x * 16807 + 11) % 0x7fffffff) / 0x7fffffff, list = [], ends = won ? 0 : 1;
+	let side = roll() < .5 ? 0 : 1, at = 0, before = null;
+	while (at < 9) {
+		const moves = [
+			"hit",
+			"block",
+			"dodge",
+			"combo"
+		].filter((m) => m !== before), move = moves[Math.floor(roll() * moves.length)];
+		list.push({
+			from: at,
+			span: SPAN[move],
+			side,
+			move,
+			last: false
+		});
+		at += SPAN[move];
+		before = move;
+		side = side ? 0 : 1;
+	}
+	const k = 9.5 / at;
+	return [...list.map((b) => ({
+		...b,
+		from: CLASH + b.from * k,
+		span: b.span * k
+	})), {
+		from: FINISH,
+		span: 1.7,
+		side: ends,
+		move: "hit",
+		last: true
+	}];
+}
 // src/ui/Scene.tsx
 /** 종족의 키(m): 남, 여 */
 var TALL = {
@@ -23196,37 +23241,38 @@ var BIG = {
 	boss9: 7.5,
 	boss10: 9
 };
-/** 동작 그림: 칸의 크기와, 서 있는 몸이 칸에서 차지하는 높이. 칸의 순서는 hero: 자세 달리기 달리기 치켜듦 내려침 외침 맞음 무릎, beast: 자세 공격 쓰러짐 */
+/** 동작 그림의 칸. hero: 0 자세, 1~4 달리기, 5 막기, 6 피하기, 7 외침, 8 자세, 9 치켜듦, 10 휘두름, 11 닿음, 12 따라감, 13 되베기, 14 맞음, 15 무릎.
+beast: 0 자세, 1~2 걷기, 3 움츠림, 4 공격, 5 따라감, 6 맞음, 7 쓰러짐 */
 var HERO = {
-	w: 540,
+	w: 620,
 	h: 440,
 	cols: 4
 }, BEAST = {
 	w: 560,
 	h: 420,
-	cols: 3
+	cols: 4
 };
 var HEAD = {
-	"human-m": .84,
-	"human-f": .87,
-	"orc-m": .935,
-	"orc-f": .957,
-	"elf-m": .89,
-	"elf-f": .83,
-	"darkelf-m": .85,
-	"darkelf-f": .9,
-	"dwarf-m": .98,
-	"dwarf-f": .89,
-	"beast-m": .91,
-	"beast-f": .855,
-	"dragon-m": .76,
-	"dragon-f": .985,
-	"angel-m": .936,
-	"angel-f": .9,
-	"demon-m": .92,
-	"demon-f": .98,
-	"undead-m": .93,
-	"undead-f": .93
+	"human-m": .911,
+	"human-f": .894,
+	"orc-m": .873,
+	"orc-f": .93,
+	"elf-m": .802,
+	"elf-f": .925,
+	"darkelf-m": .872,
+	"darkelf-f": .882,
+	"dwarf-m": .845,
+	"dwarf-f": .865,
+	"beast-m": .869,
+	"beast-f": .9,
+	"dragon-m": .802,
+	"dragon-f": .924,
+	"angel-m": .847,
+	"angel-f": .882,
+	"demon-m": .909,
+	"demon-f": .875,
+	"undead-m": .865,
+	"undead-f": .904
 };
 var ARROW = "#e9d9b0", SHOT = {
 	bow: ARROW,
@@ -23234,7 +23280,7 @@ var ARROW = "#e9d9b0", SHOT = {
 	mage: "#7fc4ff",
 	warlock: "#c57bff"
 };
-var LAST = 7.2, CLASH = 1.9, FINISH = 5.6;
+var FELL = FINISH + .714;
 var load = (src) => new Promise((done) => {
 	const i = new Image();
 	i.onload = () => done(i);
@@ -23245,6 +23291,20 @@ var ease = (p) => {
 	p = Math.max(0, Math.min(1, p));
 	return p * p * (3 - 2 * p);
 };
+/** 바닥에 드리울 그림자: 그림의 윤곽만 작게 떠 둔다 */
+function shade(img) {
+	const c = document.createElement("canvas");
+	c.width = Math.max(1, img.naturalWidth >> 2);
+	c.height = Math.max(1, img.naturalHeight >> 2);
+	const g = c.getContext("2d");
+	if (img.naturalWidth) {
+		g.drawImage(img, 0, 0, c.width, c.height);
+		g.globalCompositeOperation = "source-in";
+		g.fillStyle = "#05070c";
+		g.fillRect(0, 0, c.width, c.height);
+	}
+	return c;
+}
 /** 이 전투에 나오는 영웅과 몬스터. 병사는 그리지 않는다 */
 async function cast(state, r) {
 	const prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? ""), list = [];
@@ -23253,6 +23313,7 @@ async function cast(state, r) {
 		list.push(load(src).then((img) => ({
 			...a,
 			img,
+			dark: shade(img),
 			seed
 		})));
 	};
@@ -23261,13 +23322,15 @@ async function cast(state, r) {
 		add(`a-${key}.webp`, {
 			cell: HERO,
 			kind: "hero",
+			order: i,
 			side,
-			x: (n > 1 ? .9 + i % 4 * .6 + (i > 3 ? .3 : 0) : .85) + (prey?.boss ? (BIG[prey.art.slice(2)] ?? 2) * .2 : 0),
-			depth: n > 1 ? i * .37 % 1 * .6 : .1,
+			x: (n > 1 ? .9 + i % 4 * .6 + (i > 3 ? .3 : 0) : .5 + tall * .24) + (prey?.boss ? (BIG[prey.art.slice(2)] ?? 2) * .2 : 0),
+			depth: n > 1 ? i * .37 % 1 * .85 : .1,
 			size: 1 / (HEAD[key] ?? .86),
 			tall,
 			falls,
-			shot: SHOT[h.classId] ?? null,
+			bow: key === "elf-m",
+			shot: SHOT[h.classId] ?? (key === "elf-m" ? ARROW : null),
 			name: h.name
 		});
 	};
@@ -23278,22 +23341,23 @@ async function cast(state, r) {
 		classId: "sword",
 		level: 1
 	}), ours = r.heroes.length ? r.heroes : [guard(state.factions[r.ownerId].raceId)];
-	ours.forEach((h, i) => hero(h, 0, i, ours.length, r.won ? 1e400 : 5.949999999999999 + i * .08));
+	ours.forEach((h, i) => hero(h, 0, i, ours.length, r.won ? 1e400 : FELL + i * .08));
 	if (prey) {
 		const n = Math.min(5, prey.count), key = prey.art.slice(2);
 		for (let i = 0; i < n; i++) add(`a-${prey.art}.webp`, {
 			cell: BEAST,
 			kind: "beast",
+			order: i,
 			side: 1,
 			x: prey.boss ? .5 + (BIG[key] ?? 2) * .2 : .9 + i % 3 * .7,
 			depth: n > 1 ? .1 + i * .43 % 1 * .8 : .2,
-			size: 1.15,
+			size: 1.08,
 			tall: BIG[key] ?? 2,
-			falls: r.won ? prey.count > 1 && i ? CLASH + i * .8 : 5.949999999999999 : 1e400,
+			falls: r.won ? prey.count > 1 && i ? CLASH + i * 2 : FELL : 1e400,
 			shot: null,
 			name: i ? "" : prey.name
 		});
-	} else hero(r.rival ?? guard("human"), 1, 0, 1, r.won ? 5.949999999999999 : 1e400);
+	} else hero(r.rival ?? guard("human"), 1, 0, 1, r.won ? FELL : 1e400);
 	return Promise.all(list);
 }
 /** 전장의 배경: 성은 그 종족의 성문 앞, 나머지는 그곳의 땅 */
@@ -23324,19 +23388,23 @@ function Scene({ state, r, onClose }) {
 		};
 		Promise.all([load(backdrop(now, r)), cast(now, r)]).then(([ground, actors]) => {
 			if (!alive) return;
+			const beats = duel(r.tick, r.won), haze = document.createElement("canvas");
+			haze.width = 56;
+			haze.height = 84;
+			if (ground.naturalWidth) haze.getContext("2d").drawImage(ground, 0, 0, 56, 84);
 			const draw = (at) => {
 				if (!alive) return;
 				const k = clock.current;
 				k.from ||= at;
-				const t = k.skip ? LAST : Math.min(LAST, (at - k.from) / 1e3);
+				const t = k.skip ? 16 : Math.min(16, (at - k.from) / 1e3);
 				const dpr = Math.min(2.5, devicePixelRatio), W = c.clientWidth, H = c.clientHeight;
 				if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) {
 					c.width = Math.round(W * dpr);
 					c.height = Math.round(H * dpr);
 				}
 				g.setTransform(dpr, 0, 0, dpr, 0, 0);
-				paint(g, W, H, t, ground, actors, r, isNight(now, CONTENT, r.tick));
-				if (t < LAST) frame = requestAnimationFrame(draw);
+				paint(g, W, H, t, ground, haze, actors, beats, r, isNight(now, CONTENT, r.tick));
+				if (t < 16) frame = requestAnimationFrame(draw);
 				else setOver(true);
 			};
 			frame = requestAnimationFrame(draw);
@@ -23402,77 +23470,204 @@ function Scene({ state, r, onClose }) {
 		]
 	});
 }
-function paint(g, W, H, t, ground, actors, r, night) {
+/** 영웅의 공격 동작: [이때까지(공격 시간의 비율), 칸] */
+var SWING = [
+	[.26, 9],
+	[.37, 10],
+	[.54, 11],
+	[.76, 12],
+	[1, 8]
+], COMBO = [
+	[.17, 9],
+	[.25, 10],
+	[.37, 11],
+	[.47, 12],
+	[.57, 13],
+	[.72, 11],
+	[.86, 12],
+	[1, 8]
+];
+var BOW = [
+	[.12, 9],
+	[.2, 10],
+	[.28, 11],
+	[.62, 12],
+	[1, 8]
+], VOLLEY = [
+	[.05, 9],
+	[.1, 10],
+	[.16, 11],
+	[.34, 12],
+	[.72, 13],
+	[1, 8]
+];
+var BITE = [
+	[.34, 3],
+	[.58, 4],
+	[.8, 5],
+	[1, 0]
+];
+var pick = (l, f) => l.find(([to]) => f < to)?.[1] ?? 0;
+function paint(g, W, H, t, ground, haze, actors, beats, r, night) {
 	const heroes = actors.filter((a) => a.kind === "hero" && a.side === 0), foes = actors.filter((a) => a.side === 1), most = Math.max(...actors.map((a) => a.tall));
-	const metre = Math.min(H * .34 / 1.9, W * .5 / 1.4, H * .6 / most, W * .85 / most, W * .5 / (Math.max(0, ...heroes.map((a) => a.x)) + .55));
-	const near = 1 + Math.min(1.2, .18 + (H * .3 / (metre * 1.8) - 1) * .6) * (1 - ease((t - .3) / 1.1));
-	const beat = t < CLASH ? -1 : Math.min(Math.floor(5.967741935483871), Math.floor((t - CLASH) / .62)), within = t < CLASH ? 0 : t >= FINISH ? Math.min(1, (t - FINISH) / .75) : (t - CLASH) % .62 / .62;
-	const last = t >= FINISH, turn = last ? r.won ? 0 : 1 : beat % 2 === 0 ? 0 : 1;
-	const struck = beat >= 0 && within > .45 && within < .8, shake = struck && t < 6.35 ? (last ? 9 : 4) * (.8 - within) / .35 : 0;
+	const metre = Math.min(H * .34 / 1.9, W * .5 / 1.52, H * .6 / most, W * .85 / most, W * .5 / (Math.max(0, ...heroes.map((a) => a.x)) + .55));
 	const floor = (depth) => H * (.73 - depth * .18), shrink = (depth) => 1 - depth * .42;
+	/** 화면의 높이 y에 있는 땅이 카메라를 따라 밀리는 정도. 먼 곳은 적게, 가까운 곳은 많이 밀려 깊이가 느껴진다 */
+	const slide = (y) => .3 + Math.max(0, Math.min(1, (y / H - .47) / .53)) * .95;
+	const blow = (at) => {
+		const n = beats.findIndex((b) => at >= b.from && at < b.from + b.span);
+		return n < 0 ? null : {
+			b: beats[n],
+			n,
+			f: (at - beats[n].from) / beats[n].span
+		};
+	};
+	const up = (side, at) => (side ? foes : heroes).filter((a) => a.falls > at);
+	/** 지금 치는 이와 맞는 이. 여럿이면 번갈아 나선다 */
+	const striker = (w) => {
+		const l = up(w.b.side, w.b.from);
+		return l[w.n % Math.max(1, l.length)] ?? null;
+	};
+	const target = (w) => {
+		const l = up(w.b.side ? 0 : 1, w.b.from);
+		return l.find((a) => a.falls < w.b.from + w.b.span) ?? l[(w.n >> 1) % Math.max(1, l.length)] ?? null;
+	};
+	/** 막거나 피했는지. 연속 공격은 첫 번째만 막는다 */
+	const answer = (w, i) => w.b.last ? "hit" : w.b.move === "combo" ? i ? "hit" : "block" : w.b.move;
+	/** 이 순간의 자리와 동작 */
+	const at = (a, when) => {
+		const enter = ease((when + .55 - a.seed * .15) / 2.3), moving = enter < .97, w = blow(when), circle = when > 3.1 && a.falls > when ? 1 : 0;
+		const depth = Math.max(0, a.depth + .08 + circle * Math.sin(when * .8 + a.side * Math.PI + a.seed) * .08), u = metre * shrink(depth);
+		let x = W * .5 - a.x * u * .95 - (1 - enter) * Math.max(W * .6, a.tall * u), pose = 0, lean = 0;
+		const beast = a.kind === "beast", idle = beast ? 0 : Math.floor(when * .9 + a.seed * 3) % 2 ? 8 : 0;
+		if (when >= a.falls) {
+			pose = beast ? when < a.falls + .3 ? 6 : 7 : when < a.falls + .45 ? 14 : 15;
+			x -= u * .35 * ease((when - a.falls) / .45);
+		} else if (moving) pose = beast ? 1 + Math.floor(when * 4.5 + a.seed) % 2 : 1 + Math.floor(when * 8 + a.seed * 7) % 4;
+		else if (when < 3.1) pose = when > 2.15 && when < 2.95 ? beast ? 3 : 7 : idle;
+		else if (!w) pose = when > 12.6 ? beast ? 3 : 7 : idle;
+		else if (w.b.side === a.side && (w.b.last || a === striker(w))) {
+			pose = pick(beast ? BITE : w.b.move === "combo" ? a.bow ? VOLLEY : COMBO : a.bow ? BOW : SWING, w.f);
+			const c = contacts(w.b).at(-1), go = w.f < c ? ease((w.f - .1) / (c - .1)) : 1 - ease((w.f - c - .14) / (.84 - c));
+			if (!a.shot) x += go * u * (beast ? .25 + a.tall * .08 : .62);
+			if (beast) lean = (w.f < .34 ? -ease(w.f / .3) * .05 : .07 * go) * (a.tall > 4 ? .6 : 1);
+		} else if (a === target(w)) {
+			pose = idle;
+			contacts(w.b).forEach((c, i) => {
+				const s = (w.f - c) * w.b.span, how = answer(w, i);
+				if (how === "hit" ? s >= 0 && s < .34 : s > -.2 && s < .28) pose = beast ? 6 : how === "block" ? 5 : how === "dodge" ? 6 : 14;
+				const back = how === "dodge" ? .42 : how === "block" ? .14 : .3, k = how === "dodge" ? s + .2 : s;
+				if (k > 0 && k < .7) x -= u * back * Math.sin(Math.min(1, k / .7) * Math.PI);
+			});
+		} else pose = idle;
+		return {
+			x: a.side ? W - x : x,
+			y: floor(depth),
+			u,
+			pose,
+			moving,
+			lean,
+			depth
+		};
+	};
+	const w = blow(t), by = w && striker(w), to = w && target(w);
+	let since = 1e400, nth = 0;
+	if (w) contacts(w.b).forEach((c, i) => {
+		const s = (w.f - c) * w.b.span;
+		if (s >= 0) {
+			since = s;
+			nth = i;
+		}
+	});
+	const how = w ? answer(w, nth) : "hit", struck = since < .34 && how !== "dodge", last = t >= FINISH;
+	const shake = struck ? (w.b.last ? 10 : how === "block" ? 2.5 : 5) * (.34 - since) / .34 : 0;
+	const s = ground.naturalWidth ? Math.max(W / ground.naturalWidth, H / ground.naturalHeight) * 1.1 : 1, gw = ground.naturalWidth * s, gh = ground.naturalHeight * s;
+	const room = Math.max(0, (gw - W) / 2 / 1.25 - 4), open = 1 - ease((t - .5) / 1.7), close = last ? ease((t - FINISH) / .6) * (1 - ease((t - FINISH - 1.5) / 1)) : 0, punch = struck ? (.34 - since) * .16 : 0;
+	const mean = (l) => l.reduce((n, a) => n + at(a, t).x, 0) / Math.max(1, l.length), chase = (t < 1.5 ? 0 : ((by && to ? at(by, t).x + at(to, t).x : mean(heroes) + mean(foes)) / 2 - W / 2) * ease((t - 1.5) / .8)) * .9;
+	const turn = (Math.sin((t - 2) * .62) * .15 * ease((t - 1.5) / 2) + (by ? (by.side ? .03 : -.03) * Math.sin(Math.min(1, w.f) * Math.PI) : 0)) * W, pan = Math.max(-room, Math.min(room, turn + chase));
+	const zoom = 1 + Math.min(1.2, .18 + (H * .3 / (metre * 1.8) - 1) * .6) * open + close * .3 + punch + .07 * (1 - Math.cos((t - 2) * .9)) * (t > 2 ? 1 : 0), eye = W * (.28 + .22 * (1 - open)), high = H * .62;
 	g.save();
 	g.translate(Math.sin(t * 90) * shake, Math.cos(t * 77) * shake);
-	g.translate(W * .28, H * .62);
-	g.scale(near, near);
-	g.translate(-W * .28, -H * .62);
+	g.translate(eye, high);
+	g.rotate(Math.sin(t * .4) * .008 + close * .02 * (r.won ? -1 : 1));
+	g.scale(zoom, zoom);
+	g.translate(-eye, -high);
+	g.fillStyle = "#3b4634";
+	g.fillRect(-W, -H, W * 3, H * 3);
 	if (ground.naturalWidth) {
-		const s = Math.max(W / ground.naturalWidth, H / ground.naturalHeight) * 1.06;
-		g.drawImage(ground, (W - ground.naturalWidth * s) / 2, (H - ground.naturalHeight * s) / 2, ground.naturalWidth * s, ground.naturalHeight * s);
-	} else {
-		g.fillStyle = "#3b4634";
-		g.fillRect(-W, -H, W * 3, H * 3);
+		const left = (W - gw) / 2, top = (H - gh) / 2, line = H * .47, far = (line - top) / s;
+		g.drawImage(ground, 0, 0, ground.naturalWidth, far, left - pan * slide(0), top, gw, line - top);
+		g.globalAlpha = Math.min(.85, open * .5 + close);
+		if (g.globalAlpha > .02) g.drawImage(haze, 0, 0, haze.width, haze.height * far / ground.naturalHeight, left - pan * slide(0), top, gw, line - top);
+		g.globalAlpha = 1;
+		const end = top + gh, rows = 44, step = (end - line) / rows;
+		for (let i = 0; i < rows; i++) {
+			const y = line + i * step;
+			g.drawImage(ground, 0, (y - top) / s, ground.naturalWidth, Math.min(step + 1, end - y) / s, left - pan * slide(y), y, gw, Math.min(step + 1, end - y));
+		}
 	}
 	if (night) {
 		g.fillStyle = "rgba(8,14,52,.55)";
 		g.fillRect(-W, -H, W * 3, H * 3);
 	}
-	const shots = [];
-	/** 이 순간 화면의 자리 */
-	const place = (a) => {
-		const u = metre * shrink(a.depth), edge = W * .5 - a.x * u * .95, enter = ease((t - a.seed * .15) / 1.25), out = Math.max(W * .75, a.tall * u);
-		let x = edge - (1 - enter) * out;
-		if (a.falls > t) {
-			if (turn === a.side && beat >= 0 && !a.shot) x += Math.sin(Math.min(1, within / .9) * Math.PI) * u * (a.kind === "beast" ? .25 + a.tall * .08 : .55);
-			if (turn !== a.side && struck) x -= u * .22 * (.8 - within) / .35;
-		}
+	const shots = [], see = (a, when) => {
+		const p = at(a, when);
 		return {
-			x: a.side ? W - x : x,
-			y: floor(a.depth),
-			u,
-			moving: enter < .98
+			...p,
+			x: p.x - pan * slide(p.y)
 		};
 	};
-	const pose = (a, moving) => {
-		const fell = t >= a.falls;
-		if (a.kind !== "hero") return fell ? 2 : beat >= 0 && turn === a.side && within > .3 && within < .85 ? 1 : 0;
-		if (fell) return t < a.falls + .25 ? 6 : 7;
-		if (moving) return 1 + Math.floor(t * 7 + a.seed) % 2;
-		if (t < CLASH) return t > 1.35 ? 5 : 0;
-		if (last && within >= 1) return 5;
-		if (turn === a.side) return within < .38 ? 3 : within < .85 ? 4 : 0;
-		return struck ? 6 : 0;
-	};
-	for (const a of actors.toSorted((p, q) => q.depth - p.depth)) {
-		const { x, y, u, moving } = place(a), p = pose(a, moving), h = a.tall * u * a.size, w = h * a.cell.w / a.cell.h;
-		g.save();
-		g.translate(x, y);
+	const cell = (a, p) => [p % a.cell.cols * a.cell.w, Math.floor(p / a.cell.cols) * a.cell.h];
+	for (const a of actors.toSorted((p, q) => at(q, t).depth - at(p, t).depth)) {
+		const now = see(a, t), { x, y, u, pose, moving } = now, h = a.tall * u * a.size, wide = h * a.cell.w / a.cell.h, flip = a.side && a.kind !== "beast" ? -1 : 1;
+		for (let i = 0; i < 5; i++) {
+			const born = (Math.floor(t / .16) - i) * .16, age = (t - born) / .8, p = born > 0 ? at(a, born) : null, q = p && at(a, born + .03);
+			if (!p || !q || age >= 1 || Math.abs(q.x - p.x) < u * .02) continue;
+			g.fillStyle = `rgba(190,172,140,${.22 * (1 - age)})`;
+			g.beginPath();
+			g.ellipse(p.x - pan * slide(p.y) - (a.side ? -1 : 1) * age * u * .15, p.y - age * u * .12, u * (.1 + age * .26) * Math.sqrt(a.tall / 1.8), u * (.05 + age * .13) * Math.sqrt(a.tall / 1.8), 0, 0, 7);
+			g.fill();
+		}
 		g.fillStyle = "#0006";
 		g.beginPath();
-		g.ellipse(0, -h * .01, h * (a.kind === "beast" ? .42 : .26), h * .04, 0, 0, 7);
+		g.ellipse(x, y - h * .01, h * (a.kind === "beast" ? .38 : .2), h * .032, 0, 0, 7);
 		g.fill();
-		if (a.side && a.kind !== "beast") g.scale(-1, 1);
-		const bounce = moving ? Math.abs(Math.sin(t * 11 + a.seed * 5)) * h * .02 : 0, breath = p === 0 ? 1 + Math.sin(t * 3.2 + a.seed * 9) * .008 : 1;
-		g.scale(1, breath);
-		if (a.img.naturalWidth) g.drawImage(a.img, p % a.cell.cols * a.cell.w, Math.floor(p / a.cell.cols) * a.cell.h, a.cell.w, a.cell.h, -w / 2, -h - bounce, w, h);
+		const [cx, cy] = cell(a, pose), bounce = moving && a.kind === "hero" ? Math.abs(Math.sin(t * 12.5 + a.seed * 5)) * h * .02 : 0;
+		g.save();
+		g.translate(x, y);
+		g.transform(1, 0, -.75, .3, 0, 0);
+		g.scale(flip, 1);
+		g.globalAlpha = night ? .22 : .42;
+		g.drawImage(a.dark, cx / 4, cy / 4, a.cell.w / 4, a.cell.h / 4, -wide / 2, -h, wide, h);
 		g.restore();
-		if (a.shot && a.falls > t && t >= CLASH && turn === a.side) {
-			const f = (within - .2) / .3, to = a.side ? W * .24 : W * .76;
-			if (f > 0 && f < 1) shots.push(() => {
-				const sx = x + (to - x) * f, sy = y - h * .62 - Math.sin(f * Math.PI) * 4, glow = a.shot !== ARROW;
+		if (!a.img.naturalWidth) continue;
+		const body = (p, alpha) => {
+			const [sx, sy] = cell(a, p.pose), idle = p.pose === 0 || p.pose === 8 ? Math.sin(t * 3.2 + a.seed * 9) * .008 : 0;
+			g.save();
+			g.globalAlpha = alpha;
+			g.translate(p.x, p.y);
+			g.rotate(p.lean * (a.side ? -1 : 1));
+			g.scale(flip, 1 + idle);
+			g.drawImage(a.img, sx, sy, a.cell.w, a.cell.h, -wide / 2, -h - bounce, wide, h);
+			g.restore();
+		};
+		if (a === by && since > -.1 && since < .16) for (const d of [.09, .05]) body(see(a, t - d), .22);
+		const old = see(a, Math.max(0, t - .03));
+		if (old.pose !== pose) {
+			body({
+				...now,
+				pose: old.pose
+			}, .4);
+			body(now, 1);
+		} else body(now, 1);
+		if (a.shot && w && a === by) for (const c of contacts(w.b)) {
+			const f = (w.f - c + .14) / .14, aim = to ? see(to, t) : null;
+			if (f > 0 && f < 1 && aim && to) shots.push(() => {
+				const ey = aim.y - Math.min(to.tall, 2.4) * aim.u * .55, from = y - h * .6, sx = x + (aim.x - x) * f, sy = from + (ey - from) * f - Math.sin(f * Math.PI) * 6;
 				g.save();
 				g.translate(sx, sy);
-				g.rotate(Math.atan2(-Math.cos(f * Math.PI) * 8, to - x));
-				if (glow) {
+				g.rotate(Math.atan2(ey - from - Math.cos(f * Math.PI) * 12, aim.x - x));
+				if (a.shot !== ARROW) {
 					g.globalCompositeOperation = "lighter";
 					const r = u * .28, q = g.createRadialGradient(0, 0, 0, 0, 0, r);
 					q.addColorStop(0, "#fff");
@@ -23493,41 +23688,53 @@ function paint(g, W, H, t, ground, actors, r, night) {
 		}
 	}
 	for (const s of shots) s();
-	if (struck) {
-		const hit = turn ? heroes[beat % Math.max(1, heroes.length)] ?? actors.find((a) => a.side === 0) : foes[0] ?? actors.find((a) => a.side === 1), by = turn ? foes[0] : heroes[beat % Math.max(1, heroes.length)];
-		if (hit) {
-			const { x, y, u } = place(hit), f = (within - .45) / .35, cy = y - Math.min(hit.tall, (by?.tall ?? 1.8) * 1.1) * u * .6, size = u * Math.max(1, Math.min(3, (by?.tall ?? 1.8) * .45)) * (last ? 1.5 : 1), dir = turn ? 1 : -1, cx = x + dir * u * .3;
-			g.save();
-			g.globalCompositeOperation = "lighter";
+	if (w && by && to && since < .34) {
+		const { x, y, u } = see(to, t), f = since / .34, size = u * Math.max(1, Math.min(3, by.tall * .45)) * (w.b.last ? 1.5 : how === "block" ? .7 : 1), dir = w.b.side ? 1 : -1, cx = x + dir * u * .3, cy = y - Math.min(to.tall, by.tall * 1.1) * u * .6, warm = how === "block" ? "190,215,255" : "255,150,50";
+		g.save();
+		g.globalCompositeOperation = "lighter";
+		if (how !== "dodge") {
 			const q = g.createRadialGradient(cx, cy, 0, cx, cy, size * .8);
 			q.addColorStop(0, `rgba(255,240,200,${1 - f})`);
-			q.addColorStop(.3, `rgba(255,150,50,${.6 * (1 - f)})`);
+			q.addColorStop(.3, `rgba(${warm},${.6 * (1 - f)})`);
 			q.addColorStop(1, "rgba(0,0,0,0)");
 			g.fillStyle = q;
 			g.fillRect(cx - size, cy - size, size * 2, size * 2);
-			if (!by?.shot) {
-				g.strokeStyle = `rgba(255,250,230,${.9 * (1 - f)})`;
-				g.lineCap = "round";
-				for (let i = 0; i < 3; i++) {
-					g.lineWidth = size * .07 * (1 - f) * (1 - i * .25);
-					g.beginPath();
-					g.ellipse(cx + dir * size * .8, cy, size * (.75 + i * .09), size * .95, 0, dir > 0 ? Math.PI * .75 : -Math.PI * .25, dir > 0 ? Math.PI * (.75 + .5 * Math.min(1, f * 2.5)) : Math.PI * (-.25 + .5 * Math.min(1, f * 2.5)));
-					g.stroke();
-				}
-			}
-			for (let i = 0; i < 14; i++) {
-				const an = i * 2.4 + beat, d = size * (.2 + f * (.5 + i * .618 % 1 * .8));
-				g.fillStyle = `rgba(255,${170 + i * 5},90,${1 - f})`;
-				g.fillRect(cx + Math.cos(an) * d, cy + Math.sin(an) * d + f * f * size * .4, 2.5, 2.5);
-			}
-			g.restore();
 		}
+		if (!by.shot) {
+			const reach = .55 * Math.min(1, f * 2.5), a0 = dir > 0 ? .72 : -.28, [p, q] = (nth ? [a0 + .55 - reach, a0 + .55] : [a0, a0 + reach]).map((v) => v * Math.PI), ox = cx + dir * size * .8;
+			const s = g.createLinearGradient(0, cy - size, 0, cy + size);
+			s.addColorStop(nth ? 0 : 1, `rgba(255,250,230,${.75 * (1 - f)})`);
+			s.addColorStop(nth ? 1 : 0, "rgba(255,220,160,0)");
+			g.fillStyle = s;
+			g.beginPath();
+			g.ellipse(ox, cy, size * .92, size, 0, p, q);
+			g.ellipse(ox + dir * size * .16, cy, size * .84, size * .95, 0, q, p, true);
+			g.fill();
+		}
+		if (how !== "dodge") for (let i = 0; i < 18; i++) {
+			const an = i * 2.4 + w.n, d = size * (.2 + f * (.5 + i * .618 % 1 * .8));
+			g.fillStyle = `rgba(${how === "block" ? "220,232,255" : `255,${170 + i * 4},90`},${1 - f})`;
+			g.fillRect(cx + Math.cos(an) * d, cy + Math.sin(an) * d + f * f * size * .4, 2.5, 2.5);
+		}
+		g.restore();
+	}
+	for (let i = 0; i < 16; i++) {
+		const px = ((i * .618 + t * .03 * (1 + i % 3)) % 1.2 - .1) * W - pan * 1.9, py = H * (.35 + i * .377 % .6) - Math.sin(t * .7 + i) * 12;
+		g.fillStyle = `rgba(255,236,200,${.1 + .08 * Math.sin(t + i * 2)})`;
+		g.beginPath();
+		g.arc(px, py, 1.5 + i % 4, 0, 7);
+		g.fill();
 	}
 	g.restore();
-	const step = Math.max(0, Math.min(1, (t - CLASH) / 4.1)) * r.rounds.length, i = Math.floor(step), full = [headcount(r.sent), headcount(r.enemy)];
-	const at = (n, s) => n <= 0 ? full[s] : r.rounds[Math.min(n, r.rounds.length) - 1]?.[s] ?? full[s];
+	const rim = g.createRadialGradient(W / 2, H * .55, Math.min(W, H) * .45, W / 2, H * .55, Math.hypot(W, H) * .6);
+	rim.addColorStop(0, "#0000");
+	rim.addColorStop(1, "#000a");
+	g.fillStyle = rim;
+	g.fillRect(0, 0, W, H);
+	const step = Math.max(0, Math.min(1, (t - CLASH) / (FELL - CLASH))) * r.rounds.length, i = Math.floor(step), full = [headcount(r.sent), headcount(r.enemy)];
+	const mark = (n, s) => n <= 0 ? full[s] : r.rounds[Math.min(n, r.rounds.length) - 1]?.[s] ?? full[s];
 	const many = full[1] > 5, gone = (s) => {
-		const v = at(i, s) + (at(i + 1, s) - at(i, s)) * (step - i);
+		const v = mark(i, s) + (mark(i + 1, s) - mark(i, s)) * (step - i);
 		return full[s] ? v / full[s] : 0;
 	};
 	const bar = [gone(0), many ? gone(1) : 1 - (1 - (r.won ? 0 : r.health / 100)) * step / Math.max(1, r.rounds.length)], top = Math.max(16, H * .075) + 40, width = W * .42;
