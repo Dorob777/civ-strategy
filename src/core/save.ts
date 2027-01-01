@@ -167,6 +167,8 @@ export const MIGRATIONS: Migrations = {
   14: (s, content) => ({ ...s, heroes: Object.fromEntries(Object.entries<any>(s.heroes).map(([id, h]) => [id, faced(content, h)])),
     cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => [id, { ...c, captives: c.captives.map((h: any) => faced(content, h)), tavern: c.tavern && { ...c.tavern, offers: c.tavern.offers.map((h: any) => faced(content, h)) } }])),
     scouts: Object.fromEntries(Object.entries<any>(s.scouts).map(([id, x]) => { const { from, time } = scoutStep(s, content, realm(s, content, id)!); return [id, { ...x, from, back: x.at + time }]; })) }),
+  // 16: 성마다 종족이 있다. 이미 차지한 성도 원래의 종족으로 돌아간다
+  15: (s, content) => { const { realms, cities } = content.scenarios.find(x => x.id === s.scenarioId)!; return { ...s, cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => [id, { raceId: realms.find(r => r.id === id)?.raceId ?? s.factions[cities.find(x => x.id === id)?.ownerId ?? '']?.raceId ?? 'human', ...c }])) }; },
 };
 
 const faced = (content: Content, h: any): any => ({ face: Math.floor(luckAt(h.id + h.name, 5) * content.rules.faces), ...h });
@@ -271,6 +273,7 @@ export function checkState(s: any, content: Content): string[] {
   for (const c of Object.values<any>(cities)) {
     if (!amounts(c.resources, isResource)) errors.push(`도시 "${c.id}"의 자원이 잘못됐습니다`);
     if (!amounts(c.accrued, id => id === 'population' || isResource(id))) errors.push(`도시 "${c.id}"의 생산량이 잘못됐습니다`);
+    if (!content.races.some(r => r.id === c.raceId)) errors.push(`도시 "${c.id}"의 종족이 잘못됐습니다`);
     if (!isInt(c.population)) errors.push(`도시 "${c.id}"의 인구가 잘못됐습니다`);
     if (!amounts(c.troops, isUnit) || !amounts(c.wounded, isUnit)) errors.push(`도시 "${c.id}"의 병력이 잘못됐습니다`);
     const most = (k: 'build' | 'research') => startSlots(content)[k] + content.rules.slotPrices[k].length;
@@ -385,7 +388,7 @@ export function checkState(s: any, content: Content): string[] {
       || !Number.isSafeInteger(a.departAt) || !isInt(a.arriveAt) || a.arriveAt < a.departAt || !isInt(a.fightAt) || a.fightAt < a.arriveAt || !amounts(a.loot, isResource) || !(a.rallyId === null || (typeof a.rallyId === 'string' && numbered('g', a.rallyId)))) errors.push(`부대 "${id}"의 내용이 잘못됐습니다`);
   }
   for (const r of s.reports)
-    if (!isObj(r) || typeof r.id !== 'string' || !isInt(r.tick) || !isInt(r.xp) || !isInt(r.levels) || !isInt(r.wounded) || typeof r.won !== 'boolean' || typeof r.heroId !== 'string' || typeof r.heroName !== 'string' || typeof r.defend !== 'boolean' || typeof r.title !== 'string' || !Array.isArray(r.heroes) || ![...r.heroes, ...(r.rival === null ? [] : [r.rival])].every((x: any) => isLook(x) && content.races.some(d => d.id === x.raceId)) || !isPlace(r.placeId)
+    if (!isObj(r) || typeof r.id !== 'string' || !isInt(r.tick) || !isInt(r.xp) || !isInt(r.levels) || !isInt(r.wounded) || !(r.raceId === undefined || content.races.some(d => d.id === r.raceId)) || typeof r.won !== 'boolean' || typeof r.heroId !== 'string' || typeof r.heroName !== 'string' || typeof r.defend !== 'boolean' || typeof r.title !== 'string' || !Array.isArray(r.heroes) || ![...r.heroes, ...(r.rival === null ? [] : [r.rival])].every((x: any) => isLook(x) && content.races.some(d => d.id === x.raceId)) || !isPlace(r.placeId)
       || ![r.sent, r.left].every(x => amounts(x, isUnit)) || ![r.enemy, r.enemyLeft].every(x => amounts(x, id => isUnit(id) || isMonster(id))) || !(r.wall === null || (isObj(r.wall) && isInt(r.wall.left) && isInt(r.wall.max))) || !isInt(r.health) || !Array.isArray(r.items) || !r.items.every((x: any) => isItem(x, x?.id)) || !amounts(r.loot, isResource)
       || !Array.isArray(r.rounds) || !r.rounds.every(x => Array.isArray(x) && x.length === 2 && x.every(isInt))) errors.push('전투 기록이 잘못됐습니다');
   return errors;

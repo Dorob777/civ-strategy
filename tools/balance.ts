@@ -52,7 +52,7 @@ if (process.argv[1]?.endsWith('balance.ts')) {
     for (const age of c.ages) for (const [i, x] of a.classes.entries()) for (const [j, y] of b.classes.entries()) {
       if ((i + j) % 2) continue;
       const { s, heroId, troops } = field(c, a.id, x, age.id, 15), other = field(c, b.id, y, age.id, 15), foe = other.s.heroes[other.heroId]!;
-      s.factions.rival!.raceId = b.id;
+      s.cities.far!.raceId = b.id;
       s.heroes.foe = { ...foe, id: 'foe', ownerId: 'rival', cityId: 'far' };
       s.cities.far!.troops = other.troops;
       const p = winChance(s, c, { type: 'march', heroId, fromCityId: 'home', toId: 'far', troops });

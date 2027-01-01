@@ -22,8 +22,8 @@ for (const t of targets) {
 console.log('종족(공격형 영웅 Lv.5, 반반 구성)      건너편 성 공격에 필요한 병력 / 지키는 쪽일 때 상대에게 필요한 병력 / 이겼을 때 남는 병력(병력 80명) / 행군(초)');
 for (const r of CONTENT.races) {
   const s = newGame(CONTENT, CONTENT.scenarios[0]!.id, 1, r.id), foe = newGame(CONTENT, CONTENT.scenarios[0]!.id, 1), id = `${r.id}-attack`;
-  s.factions.rival!.raceId = 'human';
-  foe.factions.rival!.raceId = r.id;
+  s.cities.far!.raceId = 'human';
+  foe.cities.far!.raceId = r.id;
   s.heroes[id]!.level = foe.heroes['human-attack']!.level = 5;
   const march = (heroId: string, n: number): March => ({ type: 'march', heroId, fromCityId: 'home', toId: 'far', troops: mix(n, 0.5) });
   const least = (state: GameState, heroId: string) => Array.from({ length: 200 }, (_, i) => i + 1).find(n => winChance(state, CONTENT, march(heroId, n)) >= 0.8);

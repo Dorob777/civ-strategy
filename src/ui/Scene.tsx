@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CONTENT } from '../content/index.ts';
 import { headcount, isNight, monster, realm, type GameState, type Look, type Report } from '../core/sim.ts';
+import { BEAST, nearest, pack, posed, type Pack } from './beasts.ts';
 import { BONES } from './bones.ts';
 import { CLASH, FINISH, LAST, fight, sample, type Fight, type Frame } from './fight.ts';
 import { amountText, num } from './parts.tsx';
@@ -14,8 +15,6 @@ import { landAt } from './World.tsx';
 const TALL: Record<string, [number, number]> = { human: [1.8, 1.7], elf: [1.88, 1.76], darkelf: [1.82, 1.74], dwarf: [1.4, 1.32], orc: [2.15, 1.98], beast: [2.05, 1.8], dragon: [2.2, 2], angel: [1.95, 1.84], demon: [2.05, 1.88], undead: [1.88, 1.76] };
 /** 몬스터가 서 있을 때의 높이(m) */
 const BIG: Record<string, number> = { slime: 1.3, wolf: 1.4, boar: 1.5, goblin: 1.3, spider: 1.9, skeleton: 1.8, troll: 3.2, golem: 3.8, salamander: 1.6, minotaur: 3, boss1: 2.2, boss2: 3.2, boss3: 4.2, boss4: 5, boss5: 3.2, boss6: 5.2, boss7: 2.8, boss8: 6.5, boss9: 7.5, boss10: 9 };
-/** 몬스터 동작 그림의 칸: 0 자세, 1~2 걷기, 3 움츠림, 4 공격, 5 따라감, 6 맞음, 7 쓰러짐 */
-const BEAST = { w: 560, h: 420, cols: 4 };
 /** 거친 종족은 검은 쇠 무기를, 나머지는 은빛 무기를 든다 */
 const DARK = ['orc', 'beast', 'demon', 'undead', 'dragon', 'darkelf'];
 const MAGIC: Record<string, string> = { frost: '#7fc4ff', curse: '#c57bff' };
@@ -24,33 +23,25 @@ const END = LAST + SLOW / DRAG - SLOW;
 /** 화면의 시간을 싸움의 시간으로 바꾼다. 승부가 갈리는 순간은 느리게 흐른다 */
 const warp = (s: number) => { const a = FELL - 0.2; return s < a ? s : s < a + SLOW / DRAG ? a + (s - a) * DRAG : s - SLOW / DRAG + SLOW; };
 
-/** doll: 뼈대로 움직이는 영웅, dark: 그림자가 될 윤곽(몬스터). reach: 무기가 닿는 거리(m) */
-interface Actor { img: HTMLImageElement; dark: HTMLCanvasElement | null; doll: Doll | null; side: 0 | 1; tall: number; reach: number; seed: number; falls: number; shot: string | null; name: string }
+/** doll: 뼈대로 움직이는 영웅, flow: 몬스터 자세 사이의 움직임. reach: 무기가 닿는 거리(m) */
+interface Actor { img: HTMLImageElement; flow: HTMLImageElement | null; doll: Doll | null; side: 0 | 1; tall: number; reach: number; seed: number; falls: number; shot: string | null; name: string }
 
 const load = (src: string) => new Promise<HTMLImageElement>(done => { const i = new Image(); i.onload = () => done(i); i.onerror = () => done(i); i.src = src; });
 const ease = (p: number) => { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); };
-
-/** 바닥에 드리울 그림자: 그림의 윤곽만 작게 떠 둔다 */
-function shade(img: HTMLImageElement): HTMLCanvasElement {
-  const c = document.createElement('canvas'); c.width = Math.max(1, img.naturalWidth >> 2); c.height = Math.max(1, img.naturalHeight >> 2);
-  const g = c.getContext('2d')!;
-  if (img.naturalWidth) { g.drawImage(img, 0, 0, c.width, c.height); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#05070c'; g.fillRect(0, 0, c.width, c.height); }
-  return c;
-}
 
 /** 이 전투에 나오는 영웅과 몬스터. 병사는 그리지 않는다 */
 async function cast(state: GameState, r: Report): Promise<Actor[]> {
   const prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? ''), list: Promise<Actor>[] = [];
   const hero = async (h: Look, side: 0 | 1, i: number, falls: number): Promise<Actor> => {
     const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === 'm' ? 0 : 1] ?? 1.8, cell = h.face ?? 0, arms = ARMS[h.classId] ?? ARMS.sword!, [img, held] = await Promise.all([load(`a-${key}.webp`), load(`arms-${DARK.includes(h.raceId) ? 'dark' : 'light'}.webp`)]);
-    return { img, dark: null, doll: { img, cell, bones: (BONES[key] ?? BONES['human-m']!)[cell]!, arms: held, classId: h.classId }, side, tall, reach: 0.72 + arms.long * tall * 0.42, seed: i * 0.37 + side * 0.5, falls, shot: arms.shot ?? null, name: h.name };
+    return { img, flow: null, doll: { img, cell, bones: (BONES[key] ?? BONES['human-m']!)[cell]!, arms: held, classId: h.classId }, side, tall, reach: 0.72 + arms.long * tall * 0.42, seed: i * 0.37 + side * 0.5, falls, shot: arms.shot ?? null, name: h.name };
   };
   // 영웅이 없는 성이나 자원지는 이름 없는 수비대장이 지킨다
-  const guard = (raceId: string): Look => ({ name: '', raceId, sex: 'm', classId: 'sword', level: 1 }), ours = r.heroes.length ? r.heroes : [guard(state.factions[r.ownerId]!.raceId)];
+  const guard = (raceId: string): Look => ({ name: '', raceId, sex: 'm', classId: 'sword', level: 1 }), ours = r.heroes.length ? r.heroes : [guard(r.raceId ?? state.factions[r.ownerId]!.raceId)];
   ours.forEach((h, i) => list.push(hero(h, 0, i, r.won ? Infinity : FELL + i * 0.12)));
   if (prey) {
     const n = Math.min(5, prey.count), tall = BIG[prey.art.slice(2)] ?? 2;
-    for (let i = 0; i < n; i++) list.push(load(`a-${prey.art}.webp`).then(img => ({ img, dark: shade(img), doll: null, side: 1, tall, reach: 0.9 + tall * 0.3, seed: 0.5 + i * 0.37, falls: r.won ? (prey.count > 1 && i ? CLASH + i * 2 : FELL) : Infinity, shot: null, name: i ? '' : prey.name })));
+    for (let i = 0; i < n; i++) list.push(Promise.all([load(`a-${prey.art}.webp`), load(`f-${prey.art}.png`)]).then(([img, flow]) => ({ img, flow, doll: null, side: 1, tall, reach: 0.9 + tall * 0.3, seed: 0.5 + i * 0.37, falls: r.won ? (prey.count > 1 && i ? CLASH + i * 2 : FELL) : Infinity, shot: null, name: i ? '' : prey.name })));
   } else list.push(hero(r.rival ?? guard('human'), 1, 0, r.won ? FELL : Infinity));
   return Promise.all(list);
 }
@@ -59,7 +50,7 @@ async function cast(state: GameState, r: Report): Promise<Actor[]> {
 function backdrop(state: GameState, r: Report): string {
   const city = state.cities[r.placeId], other = realm(state, CONTENT, r.placeId);
   const field = r.rival && !r.defend && r.title === r.rival.name; // 들판에서 영웅끼리 싸웠다
-  const race = field ? null : r.defend ? state.factions[city?.ownerId ?? '']?.raceId : r.rival?.raceId ?? other?.raceId;
+  const race = field ? null : r.defend ? city?.raceId : r.rival?.raceId ?? other?.raceId;
   return race ? `bg-siege-${race}.jpg` : `bg-${landAt(state, r.placeId)}.jpg`;
 }
 
@@ -72,12 +63,12 @@ export function Scene({ state, r, onClose }: { state: GameState; r: Report; onCl
   const prey = monster(now, CONTENT, Object.keys(r.enemy)[0] ?? '');
 
   useEffect(() => {
-    let alive = true, frame = 0, dolls: Stage | null = null;
+    let alive = true, frame = 0, dolls: Stage | null = null, beasts: Pack | null = null;
     const c = canvas.current!, g = c.getContext('2d')!, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     clock.current = { from: 0, skip: still };
     void Promise.all([load(backdrop(now, r)), cast(now, r), Promise.all(['spark', 'dust', 'frost', 'curse'].map(async n => [n, await load(`fx-${n}.webp`)] as const))]).then(([ground, actors, fx]) => {
       if (!alive) return;
-      dolls = stage(actors.flatMap(a => a.doll ?? []));
+      dolls = stage(actors.flatMap(a => a.doll ?? [])); beasts = pack(actors.flatMap(a => a.flow ? { img: a.img, flow: a.flow } : []));
       const war = fight(r.tick, r.won, actors.map(a => ({ side: a.side, ranged: !!a.shot, beast: !a.doll, size: a.tall, reach: a.reach, falls: a.falls }))), effects = Object.fromEntries(fx), haze = document.createElement('canvas'); // 가까이 볼 때 뒤를 흐린다. 작게 줄였다 키우면 흐려진다
       haze.width = 56; haze.height = 84; if (ground.naturalWidth) haze.getContext('2d')!.drawImage(ground, 0, 0, 56, 84);
       const draw = (at: number) => {
@@ -88,12 +79,12 @@ export function Scene({ state, r, onClose }: { state: GameState; r: Report; onCl
         const dpr = Math.min(2.5, devicePixelRatio), W = c.clientWidth, H = c.clientHeight;
         if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
         g.setTransform(dpr, 0, 0, dpr, 0, 0);
-        paint(g, W, H, warp(s), ground, haze, actors, war, dolls, effects, r, isNight(now, CONTENT, r.tick));
+        paint(g, W, H, warp(s), ground, haze, actors, war, dolls, beasts, effects, r, isNight(now, CONTENT, r.tick));
         if (s < END) frame = requestAnimationFrame(draw); else setOver(true);
       };
       frame = requestAnimationFrame(draw);
     });
-    return () => { alive = false; cancelAnimationFrame(frame); dolls?.close(); };
+    return () => { alive = false; cancelAnimationFrame(frame); dolls?.close(); beasts?.close(); };
   }, [now, r]);
 
   const names: [string, string] = [r.heroes.length > 1 ? r.heroName : r.heroes[0] ? `${r.heroes[0].name} Lv.${r.heroes[0].level}` : '수비군', prey ? `${prey.name} Lv.${prey.level}` : r.rival ? `${r.rival.name} Lv.${r.rival.level}` : '수비군'];
@@ -115,8 +106,6 @@ export function Scene({ state, r, onClose }: { state: GameState; r: Report; onCl
   );
 }
 
-const BITE: [number, number][] = [[0.34, 3], [0.58, 4], [0.8, 5], [1, 0]];
-
 /** 싸움의 기록 한 순간을 영웅의 몸짓으로 */
 function act(f: Frame): Act {
   switch (f.deed) {
@@ -128,7 +117,7 @@ function act(f: Frame): Act {
   }
 }
 
-function paint(g: CanvasRenderingContext2D, W: number, H: number, t: number, ground: HTMLImageElement, haze: HTMLCanvasElement, actors: Actor[], war: Fight, dolls: Stage | null, fx: Record<string, HTMLImageElement>, r: Report, night: boolean) {
+function paint(g: CanvasRenderingContext2D, W: number, H: number, t: number, ground: HTMLImageElement, haze: HTMLCanvasElement, actors: Actor[], war: Fight, dolls: Stage | null, beasts: Pack | null, fx: Record<string, HTMLImageElement>, r: Report, night: boolean) {
   const most = Math.max(...actors.map(a => a.tall)), metre = Math.min(H * 0.34 / 1.9, W / 4.7, H * 0.6 / most, W * 0.8 / most); // 1미터의 크기. 모두가 화면에 들어오게
   const floor = (z: number) => H * (0.73 - z * 0.16), shrink = (z: number) => 1 - z * 0.34, frame = (i: number, at: number) => sample(war.frames[i]!, at);
   /** 화면의 높이 y에 있는 땅이 카메라를 따라 밀리는 정도. 먼 곳은 적게, 가까운 곳은 많이 밀려 깊이가 느껴진다 */
@@ -178,6 +167,7 @@ function paint(g: CanvasRenderingContext2D, W: number, H: number, t: number, gro
   /** 효과 그림(16장)의 한 장면 */
   const puff = (name: string, p: number, x: number, y: number, size: number, light = true): boolean => { const i = fx[name]; if (!i?.naturalWidth || p < 0 || p >= 1) return !!i?.naturalWidth; const n = Math.floor(p * 16), c = i.naturalWidth / 4; g.globalCompositeOperation = light ? 'lighter' : 'source-over'; g.drawImage(i, n % 4 * c, Math.floor(n / 4) * c, c, c, x - size / 2, y - size / 2, size, size); g.globalCompositeOperation = 'source-over'; return true; };
   const order = actors.map((_, i) => i).filter(i => actors[i]!.doll), solved = dolls?.draw(order.map(i => moves(i, t)), t) ?? [];
+  const herd = actors.map((_, i) => i).filter(i => actors[i]!.flow), stances = herd.map(i => posed(at => frame(i, at), t, actors[i]!.tall)); beasts?.draw(stances);
   /** 그림 한 칸을 1로 본 좌표를 화면으로. 인형의 골반 아래 땅이 제자리에 온다 */
   const place = (i: number, at: number) => { const a = actors[i]!, { x, y, u } = spot(i, at), b = a.doll!.bones, k = a.tall * u / (b.foot - b.top[1]), dir = a.side ? -1 : 1; return { k, dir, on: (p: [number, number]): [number, number] => [x + (p[0] - b.hip[0]) * k * dir, y + (p[1] - b.foot) * k] }; };
 
@@ -207,12 +197,12 @@ function paint(g: CanvasRenderingContext2D, W: number, H: number, t: number, gro
       const glow = a.shot && MAGIC[a.shot] && moves(i, t).glow; // 지팡이와 보주에 모이는 빛
       if (glow) { const [tx, ty] = place(i, t).on(solved[n]!.tip), size = u * (0.16 + glow * 0.3) * (1 + Math.sin(t * 40) * 0.06), q = g.createRadialGradient(tx, ty, 0, tx, ty, size); q.addColorStop(0, '#fff'); q.addColorStop(0.3, MAGIC[a.shot!]!); q.addColorStop(1, '#0000'); g.globalCompositeOperation = 'lighter'; g.globalAlpha = Math.min(1, glow); g.fillStyle = q; g.fillRect(tx - size, ty - size, size * 2, size * 2); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
     } else if (a.img.naturalWidth) {
-      const look = (f: Frame) => f.deed === 'fall' ? f.since < 0.3 ? 6 : 7 : f.deed === 'hurt' ? 6 : f.deed === 'attack' ? (f.combo && f.since / f.span < 0.42 ? [[0.2, 3], [0.36, 4], [1, 5]] as [number, number][] : BITE).find(([to]) => f.since / f.span < to)?.[1] ?? 0 : f.deed === 'run' || (f.deed === 'step' && Math.abs(f.push) > 0.3) ? 1 + Math.floor(t * 4.5 + a.seed) % 2 : f.deed === 'roar' || f.deed === 'dodge' ? 3 : 0;
       const big = h * 1.08, wide = big * BEAST.w / BEAST.h, hit = f.deed === 'attack' ? f.since / f.span : -1, lean = (hit < 0 ? f.deed === 'hurt' ? 0.06 : 0 : hit < 0.3 ? 0.05 * ease(hit / 0.25) : -0.08 * (1 - ease((hit - 0.45) / 0.4))) * (a.tall > 4 ? 0.6 : 1), breath = Math.sin(t * 2.6 + a.seed * 9) * 0.012 + Math.abs(f.push) * Math.sin(t * 14) * 0.006;
-      const body = (p: number, alpha: number) => { g.save(); g.globalAlpha = alpha * gone; g.translate(x, y); g.rotate(lean); g.scale(1 - breath * 0.6, 1 + breath); g.drawImage(a.img, p % 4 * BEAST.w, Math.floor(p / 4) * BEAST.h, BEAST.w, BEAST.h, -wide / 2, -big, wide, big); g.restore(); }, p = look(f), old = look(frame(i, Math.max(0, t - 0.06)));
-      lie(() => g.drawImage(a.dark!, p % 4 * BEAST.w / 4, Math.floor(p / 4) * BEAST.h / 4, BEAST.w / 4, BEAST.h / 4, -wide / 2, -big, wide, big));
-      if (old !== p) body(old, 0.45);
-      body(p, old !== p ? 0.8 : 1);
+      const n = herd.indexOf(i), p = nearest(stances[n]!), { w: cw, h: ch } = BEAST;
+      if (beasts) lie(() => g.drawImage(beasts.canvas, n * cw / 4, ch, cw / 4, ch / 4, -wide / 2, -big, wide, big));
+      g.save(); g.globalAlpha = gone; g.translate(x, y); g.rotate(lean); g.scale(1 - breath * 0.6, 1 + breath);
+      if (beasts) g.drawImage(beasts.canvas, n * cw, 0, cw, ch, -wide / 2, -big, wide, big); else g.drawImage(a.img, p % 4 * cw, (p >> 2) * ch, cw, ch, -wide / 2, -big, wide, big);
+      g.restore();
     }
   }
 

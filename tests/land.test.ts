@@ -186,7 +186,7 @@ test('종족마다 특색이 다르고, 고른 종족의 영웅과 효과로 시
   // 천족의 성은 치기 어렵다
   const chance = (rival: string, toId: string) => {
     const s = fresh(CONTENT), n = toId === 'far' ? 15 : 3;
-    s.factions.rival!.raceId = rival;
+    s.cities[toId]!.raceId = rival;
     return Array.from({ length: 80 }, (_, i) => i).find(i => winChance(s, CONTENT, { type: 'march', heroId: 'human-attack', fromCityId: 'home', toId, troops: { clubman: n + i, slinger: n + i } }) > 0.5)!;
   };
   assert(chance('angel', 'far') > chance('beast', 'far'));

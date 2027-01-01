@@ -8,7 +8,7 @@ import { heroPower } from '../src/core/hero.ts';
 import { enhanceStep, gearSum, itemPower, optionMax, rollItem, sellPrice, type OwnedItem } from '../src/core/item.ts';
 import { realmIncome, realmLevel, realmTroops } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, placeName, position, powers, rallyBlock, realm, researchBlock, respawnIn, resting, runClosed, SCHEMA, stock, sunPower, tick, tradeGoods, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
+import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, placeName, position, powers, rallyBlock, realm, researchBlock, respawnIn, siege, resting, runClosed, SCHEMA, stock, sunPower, tick, tradeGoods, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
 import { CONTENT as OLD, put, newGame } from './help.ts';
 
 /** 다른 시험에 끼어들지 않게, 들판에 나오는 부대는 WILD로 하는 시험에서만 본다 */
@@ -488,7 +488,7 @@ test('다른 종족의 연구는 연구가 빠른 성에서만 할 수 있다', 
   const s = fresh(), c = s.cities.home!;
   put(C, c, { lab: 3, town: 3 });
   Object.assign(c.resources, { food: 1e5, wood: 1e5, gold: 1e5 });
-  s.factions.player!.raceId = 'orc'; // 연구 속도 -15
+  c.raceId = 'orc'; // 연구 속도 -15
   assert.equal(researchBlock(s, C, c, 'lore-orc-1'), null);
   assert.match(researchBlock(s, C, c, 'lore-elf-1')!, /연구 속도/);
   put(C, c, { lab: 8 });
@@ -761,4 +761,29 @@ test('다른 성끼리 점령하고 동맹을 맺지만, 한국시간 밤 11시�
   runClosed(s, BUSY, 7300);
   for (let i = 0; i < 7300; i++) tick(slow, BUSY);
   assert.deepEqual(s, slow, '꺼 둔 동안에도 똑같이 흐른다');
+});
+
+test('빼앗은 성은 본래의 종족을 지킨다: 특색, 병력, 선술집의 영웅, 옛 저장까지', () => {
+  const s = fresh(), from = realm(s, C, 'far')!.raceId;
+  assert.notEqual(from, 'human');
+  strong(s);
+  s.sieges.far = { lost: siege(s, C, 'far').max - 1, at: s.tick, shield: 0 };
+  assert(go(s, m(A, 'far', 150)).ok);
+  run(s, marchTime(s, C, m(A, 'far', 150)) + 1);
+  const c = s.cities.far!;
+  assert.deepEqual([c.ownerId, c.raceId, s.factions.player!.raceId, s.cities.home!.raceId], ['player', from, 'human', 'human']);
+  put(C, c, { tavern: 1, barracks: 1 });
+  run(s, 2);
+  assert(c.tavern!.offers.every(h => h.raceId === from));
+  // 같은 병력과 영웅도 떠나는 성의 종족에 따라 세기가 다르다
+  for (const h of Object.values(s.heroes)) h.cityId = 'far';
+  s.armies = {};
+  const power = (raceId: string) => { c.raceId = raceId; return powers(s, C, m(A, 'start-m1', 50, 'far'))[0].base.attack; };
+  assert(power('dragon') > power('angel'));
+  c.raceId = from;
+  // 버전 15까지는 성에 종족이 없었다. 차지한 성은 본래의 종족으로 돌아간다
+  const old: any = structuredClone(s); old.schemaVersion = 15; for (const x of Object.values<any>(old.cities)) delete x.raceId;
+  const d = decode(JSON.stringify({ seq: 1, savedAt: 1, state: old }), C);
+  assert(d.ok, (d as any).error);
+  assert.deepEqual([d.file.state.cities.far!.raceId, d.file.state.cities.home!.raceId], [from, 'human']);
 });

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { unitName, type Amounts } from '../core/content.ts';
-import { cityStats, cityTasks, freeBeds, headcount, healBlock, healStep, laneOf, meets, stock, taskTime, trainBlock, troopRace, type CityState, type GameState } from '../core/sim.ts';
+import { cityStats, cityTasks, freeBeds, headcount, healBlock, healStep, laneOf, meets, stock, taskTime, trainBlock, type CityState, type GameState } from '../core/sim.ts';
 import { building, duration, num, star, Tasks, Unit } from './parts.tsx';
 
 /** 수를 밀거나 직접 적어 고른다 */
@@ -19,7 +19,7 @@ export function Amount({ label, pic, value, max, onChange }: { label: string; pi
 
 export function Train({ state, city, game, buildingId }: { state: GameState; city: CityState; game: Game; buildingId: string }) {
   const units = CONTENT.units.filter(u => u.buildingId === buildingId && meets(state, CONTENT, city, { type: 'age', id: u.ageId }));
-  const race = troopRace(state, city.ownerId);
+  const race = city.raceId;
   const [unitId, setUnitId] = useState(units.at(-1)?.id);
   const [wanted, setWanted] = useState(20);
   const unit = units.find(u => u.id === unitId) ?? units[0];
@@ -62,7 +62,7 @@ export function Hospital({ state, city, game }: { state: GameState; city: CitySt
       <h3>부상병 자리 {num(beds - freeBeds(state, CONTENT, city))}/{num(beds)}</h3>
       <Tasks state={state} tasks={tasks} game={game} />
       {!units.length && <p>{tasks.length ? '기다리는 부상병이 없습니다.' : '부상병이 없습니다.'} 싸움에서 쓰러진 병사의 {CONTENT.rules.woundShare * 100}%가 자리가 있는 만큼 이곳으로 옵니다.</p>}
-      {units.map(u => <Amount key={u.id} pic={<Unit id={u.id} race={troopRace(state, city.ownerId)} />} label={unitName(CONTENT, troopRace(state, city.ownerId), u.id)} value={troops[u.id]!} max={city.wounded[u.id]!} onChange={n => setPicked({ ...troops, [u.id]: n })} />)}
+      {units.map(u => <Amount key={u.id} pic={<Unit id={u.id} race={city.raceId} />} label={unitName(CONTENT, city.raceId, u.id)} value={troops[u.id]!} max={city.wounded[u.id]!} onChange={n => setPicked({ ...troops, [u.id]: n })} />)}
       {units.length > 0 && <>
         <ul className="needs">
           {CONTENT.resources.filter(r => cost[r.id]).map(r => { const ok = (held[r.id] ?? 0) >= cost[r.id]!; return <li key={r.id} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {r.name} {num(cost[r.id]!)} <small>(보유 {num(held[r.id] ?? 0)})</small></li>; })}

@@ -325,6 +325,26 @@ summary { padding: 6px 0; font-weight: 700; cursor: pointer; }
 @keyframes shine { to { box-shadow: 0 0 16px 4px #ffd34d; } }
 .levelup { position: absolute; z-index: 960; left: 74px; right: 14px; top: calc(env(safe-area-inset-top) + 46px); padding: 8px 12px; border-radius: 12px; text-align: center; font-weight: 700; color: #2b1c02; background: linear-gradient(90deg, #ffe58a, #ffc23d); pointer-events: none; }
 .struck { animation: rise .4s ease-out; }
+/* 물을 건너는 배 */
+.ride.boat { isolation: isolate; }
+.ride.boat > * { position: absolute; left: 50%; }
+.ride.boat i { inset: auto auto -6px 50%; width: 104px; height: 104px; margin-left: -52px; background: url(/boat.webp) 0 var(--row) / 800% 1000%; animation: run 1.1s steps(8) infinite, sea 2.6s ease-in-out infinite; transform-origin: 50% 80%; filter: none; mask: linear-gradient(8deg, #0000 9%, #000 19%); }
+.ride.boat s { bottom: -4px; width: 92px; height: 22px; margin-left: -46px; border-radius: 50%; background: radial-gradient(closest-side, #04202acc, #04202a66 60%, #0000); rotate: 9deg; animation: sea-shade 2.6s ease-in-out infinite; }
+/* 뒤로 퍼지는 물살 */
+.ride.boat u { bottom: 2px; width: 74px; height: 22px; margin-left: -50px; border-radius: 50%; background: radial-gradient(closest-side, #0000 58%, #f2fdffb8 80%, #d5f3ff50 90%, #0000); mask: linear-gradient(90deg, #000 30%, #0000 85%); rotate: 9deg; opacity: 0; animation: wake 2.1s linear infinite; }
+.ride.boat u:nth-child(2) { bottom: 2px; animation-delay: -.7s; }
+.ride.boat u:nth-child(3) { left: 50%; animation-delay: -1.4s; }
+/* 뱃머리의 물보라 */
+.ride.boat b { bottom: -3px; width: 30px; height: 16px; margin-left: 20px; border-radius: 50%; background: radial-gradient(closest-side, #ffffffc0, #d9f6ff70 50%, #0000); transform-origin: 20% 100%; animation: spray .9s ease-out infinite; }
+.ride.boat b:nth-of-type(2) { margin-left: 2px; width: 24px; animation-delay: -.45s; animation-duration: 1.1s; }
+/* 배로 바뀌는 순간의 물튀김 */
+.ride.boat em { bottom: -8px; width: 110px; height: 44px; margin-left: -55px; border-radius: 50%; background: radial-gradient(closest-side, #fff0 45%, #ffffffd0 62%, #bfefff80 78%, #0000); opacity: 0; animation: launch .9s ease-out; }
+@keyframes sea { 0%, 100% { translate: 0 1px; rotate: -2.5deg; } 30% { translate: 0 -4px; rotate: 1deg; } 55% { translate: 0 -2px; rotate: 3.5deg; } 80% { translate: 0 2px; rotate: 0deg; } }
+@keyframes sea-shade { 30% { scale: .92 .85; opacity: .8; } 80% { scale: 1.04; } }
+@keyframes wake { from { transform: translateX(6px) scale(.55); opacity: 0; } 20% { opacity: .85; } to { transform: translateX(-34px) scale(1.25, 1.5); opacity: 0; } }
+@keyframes spray { from { transform: scale(.4, .3); opacity: 1; } 45% { transform: translate(3px, -7px) scale(1, 1.25); opacity: .85; } to { transform: translate(-10px, 1px) scale(1.5, .7); opacity: 0; } }
+@keyframes launch { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ride.boat > * { animation: none; } .ride.boat u { opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .marker, .scout, .world .spot.riding { transition: none; } .ride i, .ride u { animation: none; } .burst, .marker > b, .party .up button, .struck { animation: none; } }
 
 .world .foe span { color: #ffb648; }

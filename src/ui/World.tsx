@@ -6,7 +6,7 @@ import { realmAge, realmLevel, realmState } from '../core/realm.ts';
 import { armyAt, foeHome, friendly, garrison, headcount, isNight, lordFace, ownerOf, placeName, position, respawnIn, resting, scenario, scoutAt, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
 import { survey } from './ground.ts';
-import { Land } from './Land.tsx';
+import { fieldOf, Land } from './Land.tsx';
 import { ageName, art, castleArt, duration, num, Pic, short } from './parts.tsx';
 
 export type Point = { x: number; y: number };
@@ -39,6 +39,9 @@ export const noteLevels = (state: GameState) => { for (const h of Object.values(
 
 /** 달리는 사람과 탈것. 그림은 가로 8동작이다. row: 그림의 세로 자리(%). 발굽에 맞춰 들썩이고 뒤로 흙먼지가 날린다 */
 const Ride = ({ src, row, left }: { src: string; row: number; left: boolean }) => <span className={`ride${left ? ' left' : ''}`} style={{ '--row': `${row}%` } as React.CSSProperties}><u /><u /><u /><i style={{ backgroundImage: `url(${src})` }} /></span>;
+
+/** 물 위를 건너는 배. 그림은 가로 8동작, 세로는 종족의 순서다. 돛과 깃발이 나부끼고, 선체가 물결에 오르내리며, 뱃머리에 물보라가 일고 뒤로 물살이 퍼진다. 배로 바뀌는 순간 물이 튄다 */
+const Boat = ({ race, left }: { race: string; left: boolean }) => <span className={`ride boat${left ? ' left' : ''}`} style={{ '--row': `${CONTENT.races.findIndex(r => r.id === race) / (CONTENT.races.length - 1) * 100}%` } as React.CSSProperties}><u /><u /><u /><s /><i /><b /><b /><em /></span>;
 
 /** 영웅이 가는 길을 땅에 누운 두꺼운 화살표로 잇는다. 화살표는 목적지에서부터 재므로 영웅이 움직여도 흔들리지 않고, 보이는 것만 그린다. a: 지금 자리, b: 목적지(px) */
 function Route({ a, b, back, seen }: { a: Point; b: Point; back: boolean; seen: (x: number, y: number) => boolean }) {
@@ -101,6 +104,7 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
   const at = (id: string) => position(state, CONTENT, id);
   const landXY = (x: number, y: number) => landOf(state, { x, y }), px = (d: { id: string }): [number, number] => { const p = at(d.id); return [p.x * X, p.y * Y]; }, still = [...scenario(state, CONTENT).cities, ...realms, ...monsters].map(px), spots = [...still, ...sites.filter(d => !siteGone(state.sites[d.id]!)).map(px)];
   const places = () => [...still, ...sites.map(px), ...size.cells.map((p): [number, number] => [p.x * X, p.y * Y])]; // 다 캔 광산은 빈 칸으로 옮겨 가므로 빈 칸도 물에 잠기지 않게 한다
+  const land = `${state.origin.x},${state.origin.y}`, make = () => survey(places(), size.width * X, size.height * Y), afloat = (p: Point) => fieldOf(land, make).water(p.x * X, p.y * Y) < -8;
   const spot = (p: Point) => ({ left: left(p.x), top: top(p.y), zIndex: Math.round(p.y) + 1 });
   const shield = (id: string) => siege(state, CONTENT, id).shield ? '🛡️ ' : '';
   const button = (id: string, className: string, src: string, name: string, about: string, width = 62, ink?: string, ride?: ReactNode) => {
@@ -116,7 +120,7 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
         onClick={e => { if (!drag.current?.moved && !(e.target as Element).closest('button')) onClear(); }}
         onPointerMove={e => { const d = drag.current; if (!d || !e.buttons) return; if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true; if (d.moved) box.current!.scrollTo({ left: d.left + d.x - e.clientX, top: d.top + d.y - e.clientY, behavior: 'instant' }); }}>
         <div className="ground2" style={{ width: size.width * ax + EDGE * 2, height: size.height * ay + EDGE * 2 }}>
-          <Land box={box} id={`${state.origin.x},${state.origin.y}`} make={() => survey(places(), size.width * X, size.height * Y)} landAt={(x, y) => landXY(x / X, y / Y)} spots={spots} width={size.width * X} height={size.height * Y} scale={zoom} left={EDGE} top={EDGE} night={night} />
+          <Land box={box} id={land} make={make} landAt={(x, y) => landXY(x / X, y / Y)} spots={spots} width={size.width * X} height={size.height * Y} scale={zoom} left={EDGE} top={EDGE} night={night} />
           <svg className="routes" aria-hidden="true">{heroes.map(h => {
             const a = h.cityId === null ? Object.values(state.armies).find(a => a.heroId === h.id) : undefined, p = a && armyAt(state, CONTENT, a), q = a && at(a.toId);
             return a && p && q && !a.camped && a.arriveAt > state.tick && <Route key={h.id} a={{ x: left(p.x), y: top(p.y) }} b={{ x: left(q.x), y: top(q.y) }} back={a.toId === a.homeId} seen={(x, y) => x > view.left - 60 && x < view.left + view.width + 60 && y > view.top - 60 && y < view.top + view.height + 60} />;
@@ -136,16 +140,16 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           })}
           {Object.values(state.foes).filter(f => f.goneAt === null).map(f => {
             const def = foeHome(state, CONTENT, f), raid = ownerOf(state, f.toId) === me, going = f.arriveAt > state.tick;
-            return button(f.id, `foe${friendly(state, f.realmId) ? ' ally' : ''}${going ? ' riding' : ''}`, face({ raceId: def.raceId, sex: f.sex, face: lordFace(CONTENT, f.realmId) }), f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46, undefined, going && <Ride src={`r-${def.raceId}.webp`} row={f.sex === 'm' ? 0 : 100} left={at(f.toId).x < at(f.id).x} />);
+            return button(f.id, `foe${friendly(state, f.realmId) ? ' ally' : ''}${going ? ' riding' : ''}`, face({ raceId: def.raceId, sex: f.sex, face: lordFace(CONTENT, f.realmId) }), f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46, undefined, going && seen(at(f.id)) && (afloat(at(f.id)) ? <Boat race={def.raceId} left={at(f.toId).x < at(f.id).x} /> : <Ride src={`r-${def.raceId}.webp`} row={f.sex === 'm' ? 0 : 100} left={at(f.toId).x < at(f.id).x} />));
           })}
           {realms.filter(r => (state.scouts[r.id]?.back ?? 0) > state.tick).map(r => {
-            const p = scoutAt(state, CONTENT, r), x = state.scouts[r.id]!, home = x.at <= state.tick;
-            return seen(p) && <button key={`s${r.id}`} className="scout" style={{ left: left(p.x), top: top(p.y) }} aria-label={`정찰병, ${placeName(state, CONTENT, r.id)}`} onClick={() => { if (!drag.current?.moved) onOpen(r.id); }}><Ride src={`s-${state.factions[me]!.raceId}.webp`} row={0} left={p.left} /><small>{home ? `복귀 ${duration(x.back - state.tick)}` : `정찰 ${duration(x.at - state.tick)}`}</small></button>;
+            const p = scoutAt(state, CONTENT, r), x = state.scouts[r.id]!, home = x.at <= state.tick, race = state.cities[x.from]?.raceId ?? state.factions[me]!.raceId;
+            return seen(p) && <button key={`s${r.id}`} className="scout" style={{ left: left(p.x), top: top(p.y) }} aria-label={`정찰병, ${placeName(state, CONTENT, r.id)}`} onClick={() => { if (!drag.current?.moved) onOpen(r.id); }}>{afloat(p) ? <Boat race={race} left={p.left} /> : <Ride src={`s-${race}.webp`} row={0} left={p.left} />}<small>{home ? `복귀 ${duration(x.back - state.tick)}` : `정찰 ${duration(x.at - state.tick)}`}</small></button>;
           })}
           {heroes.map(h => {
             const p = heroSpot(state, h), up = flash[h.id], a = h.cityId === null ? Object.values(state.armies).find(a => a.heroId === h.id) : undefined, going = a && !a.camped && a.arriveAt > state.tick;
             if (!seen(p) || (h.cityId !== null && !up && h.id !== heroId)) return null;
-            return <button key={h.id} disabled={h.cityId !== null} aria-label={`${h.name}, ${heroDoing(state, h)}`} onClick={() => { if (!drag.current?.moved) onHero(h, true); }} className={`marker${h.id === heroId ? ' chosen' : ''}${going ? ' riding' : ''}`} style={{ left: left(p.x), top: top(p.y) }}>{up && <i className="burst" />}{going && <Ride src={`r-${h.raceId}.webp`} row={h.sex === 'm' ? 0 : 100} left={at(a.toId).x < p.x} />}{h.cityId === null && <img src={face(h)} alt="" />}{up && <b>LEVEL UP</b>}</button>;
+            return <button key={h.id} disabled={h.cityId !== null} aria-label={`${h.name}, ${heroDoing(state, h)}`} onClick={() => { if (!drag.current?.moved) onHero(h, true); }} className={`marker${h.id === heroId ? ' chosen' : ''}${going ? ' riding' : ''}`} style={{ left: left(p.x), top: top(p.y) }}>{up && <i className="burst" />}{going && (afloat(p) ? <Boat race={h.raceId} left={at(a.toId).x < p.x} /> : <Ride src={`r-${h.raceId}.webp`} row={h.sex === 'm' ? 0 : 100} left={at(a.toId).x < p.x} />)}{h.cityId === null && <img src={face(h)} alt="" />}{up && <b>LEVEL UP</b>}</button>;
           })}
           {bubble && <div className="bubble" style={{ left: left(bubble.at.x), top: top(bubble.at.y) }}>{bubble.content}</div>}
         </div>

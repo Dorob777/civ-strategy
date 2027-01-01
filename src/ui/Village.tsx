@@ -26,7 +26,7 @@ const mirrored = (id: string) => [...id].reduce((n, c) => n + c.charCodeAt(0), 0
 export function Village({ state, city, game, focus }: { state: GameState; city: CityState; game: Game; focus: string | null }) {
   const [open, setOpen] = useState<{ at: string } | { defId: string; plot: number } | null>(null);
   const [scale, setScale] = useState<{ zoom: number; middle: readonly [number, number] | null }>({ zoom: 0.8, middle: null }), { zoom } = scale; // middle: 화면 가운데에 둘 자리. 없으면 중앙성이나 방금 지은 건물
-  const box = useRef<HTMLDivElement>(null), glow = useRef<HTMLCanvasElement>(null), race = state.factions[city.ownerId!]!.raceId, age = cityAge(state, CONTENT, city).id, tasks = cityTasks(state, city.id, 'build');
+  const box = useRef<HTMLDivElement>(null), glow = useRef<HTMLCanvasElement>(null), race = city.raceId, age = cityAge(state, CONTENT, city).id, tasks = cityTasks(state, city.id, 'build');
   // 마을 둘레로 보일 풍경까지의 크기. 좌표의 원점은 마을 한가운데이고, 작게 봐도 화면을 채운다
   const [view, setView] = useState({ w: 0, h: 0 });
   const width = Math.ceil(Math.max(VILLAGE * W + 420, view.w / zoom)), height = Math.ceil(Math.max(VILLAGE * H + 640, view.h / zoom));

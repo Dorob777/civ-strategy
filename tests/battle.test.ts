@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nextRandom, resolveBattle } from '../src/core/battle.ts'
+import { CONTENT } from '../src/content/index.ts'
+import { rowShare } from '../src/core/sim.ts'
+import { armyPower, nextRandom, resolveBattle } from '../src/core/battle.ts'
 import type { BattleUnit, Side } from '../src/core/battle.ts'
 import type { Amounts as Troops } from '../src/core/content.ts'
 
@@ -126,3 +128,13 @@ test('무작위 전투 불변식', () => {
     }
   }
 })
+
+test('영웅의 능력치는 병종의 힘을 곱으로 올린다: 힘이 센 영웅은 앞줄을, 날랜 영웅은 뒷줄을 더 돕는다', () => {
+  assert.deepEqual(rowShare(CONTENT, []), {});
+  const strong = rowShare(CONTENT, [{ str: 40, dex: 10, ene: 0 }]).rows!, quick = rowShare(CONTENT, [{ str: 10, dex: 40, ene: 0 }]).rows!;
+  assert(strong.front > strong.back && quick.back > quick.front && Math.abs(strong.front + strong.back - 2) < 1e-9);
+  const power = (hero: number, n: number) => armyPower(CONTENT.units, { troops: { clubman: n }, attack: 0, defense: 0, hero: { attack: hero, defense: hero, ratio: CONTENT.rules.heroRatio } });
+  const gain = (n: number) => power(100, n).attack - power(0, n).attack;
+  assert(gain(1000) > gain(100) * 5, '병력이 많을수록 같은 영웅이 더 많이 올린다');
+  assert(power(100, 1000).attack > power(0, 1000).attack * 2);
+});

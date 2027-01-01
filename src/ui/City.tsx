@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { BuildingDef } from '../core/content.ts';
-import { buildBlock, cityAge, citySites, cityStats, cityTasks, levelOf, meets, openPlots, siteKind, stock, troopRace, upgradeBlock, upkeep, type CityState, type GameState } from '../core/sim.ts';
+import { buildBlock, cityAge, citySites, cityStats, cityTasks, levelOf, meets, openPlots, siteKind, stock, upgradeBlock, upkeep, type CityState, type GameState } from '../core/sim.ts';
 import { Roster } from './Heroes.tsx';
 import { art, duration, Icon, Needs, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
@@ -58,7 +58,7 @@ function Town({ state, city, game }: Props) {
   const task = cityTasks(state, city.id, 'build').find(t => t.at === at), block = upgradeBlock(state, CONTENT, city, at);
   return (
     <section className="town">
-      <div><Pic src={art('town', state.factions[city.ownerId!]!.raceId, cityAge(state, CONTENT, city).id)} /><p><b>{def.name} Lv.{b.level}</b><br /><small>레벨을 올리면 다른 건물을 더 높이 올리고 더 많이 지을 수 있습니다.</small></p></div>
+      <div><Pic src={art('town', city.raceId, cityAge(state, CONTENT, city).id)} /><p><b>{def.name} Lv.{b.level}</b><br /><small>레벨을 올리면 다른 건물을 더 높이 올리고 더 많이 지을 수 있습니다.</small></p></div>
       {task ? <p className="can">Lv.{task.level}로 올리는 중 · {task.finishAt === null ? '순서 대기' : `${duration(task.finishAt - state.tick)} 남음`}</p> : next ? <>
         <h3>Lv.{b.level + 1}로 올리는 조건</h3>
         <Needs state={state} city={city} step={next} kind="build" />
@@ -72,7 +72,7 @@ function Town({ state, city, game }: Props) {
 /** 지은 건물 모두와 새로 지을 수 있는 건물. 회색: 레벨이나 시대 같은 조건이 부족함, 붉은색: 자원만 부족함, 제 색: 바로 할 수 있음 */
 function Build({ state, city, game, onBuilt }: Props & { onBuilt: () => void }) {
   const [open, setOpen] = useState<string | null>(null), [at, setAt] = useState<string | null>(null);
-  const race = state.factions[city.ownerId!]!.raceId, tasks = cityTasks(state, city.id, 'build'), full = tasks.length >= city.slots.build, held = stock(state, city);
+  const race = city.raceId, tasks = cityTasks(state, city.id, 'build'), full = tasks.length >= city.slots.build, held = stock(state, city);
   const list = CONTENT.buildings.filter(d => d.plots.length > 1 || !Object.values(city.buildings).some(b => b.defId === d.id));
   const look = (d: BuildingDef, level: number, block: string | null) => !block ? 'can' : full || !d.levels[level] || d.levels[level].requires.some(r => !meets(state, CONTENT, city, r)) ? 'no' : 'poor';
   const card = (key: string, d: BuildingDef, level: number, look: string, note: string, onClick: () => void) => {
@@ -124,8 +124,8 @@ function Army({ state, city, game }: Props) {
     <>
       <Wall state={state} id={city.id} />
       <h3>성의 병력</h3>
-      <Troops troops={city.troops} race={troopRace(state, city.ownerId)} />
-      {out.map(a => <div key={a.id}><h3>{state.heroes[a.heroId]!.name}의 부대 <small>{a.camped ? heroDoing(state, state.heroes[a.heroId]!) : a.toId === a.homeId ? '돌아오는 중' : '파견 중'}</small></h3><Troops troops={a.troops} race={troopRace(state, city.ownerId)} /></div>)}
+      <Troops troops={city.troops} race={city.raceId} />
+      {out.map(a => <div key={a.id}><h3>{state.heroes[a.heroId]!.name}의 부대 <small>{a.camped ? heroDoing(state, state.heroes[a.heroId]!) : a.toId === a.homeId ? '돌아오는 중' : '파견 중'}</small></h3><Troops troops={a.troops} race={city.raceId} /></div>)}
       <h3>병원</h3>
       {levelOf(city, 'hospital') ? <Hospital state={state} city={city} game={game} /> : <p>건설 탭에서 병원을 지으면 쓰러진 병사의 {CONTENT.rules.woundShare * 100}%를 살려 치료할 수 있습니다.</p>}
       {ready.length > 1 && <div className="pick" role="group" aria-label="훈련소">{ready.map(b => <button key={b.id} aria-pressed={b === now} onClick={() => setCamp(b.id)}>{b.name}</button>)}</div>}

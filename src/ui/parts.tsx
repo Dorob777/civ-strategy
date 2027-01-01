@@ -82,7 +82,7 @@ export function art(id: string, raceId: string, ageId: string): string {
 /** 내 성이나 다른 성의 지금 모습 */
 export function castleArt(state: GameState, id: string): string {
   const city = state.cities[id], def = realm(state, CONTENT, id);
-  return city ? art('town', city.ownerId ? state.factions[city.ownerId]!.raceId : 'human', cityAge(state, CONTENT, city).id) : art('town', def!.raceId, realmAge(CONTENT, realmLevel(state, def!)));
+  return city ? art('town', city.raceId, cityAge(state, CONTENT, city).id) : art('town', def!.raceId, realmAge(CONTENT, realmLevel(state, def!)));
 }
 /** 자원의 그림. 아이폰의 동전 이모지는 은색이라 금화만 직접 그린 그림을 쓴다. 그림을 넣을 수 없는 선택 목록에는 icon 글자가 나온다 */
 export const Icon = ({ of }: { of: { id: string; icon: string } }) => of.id === 'gold' ? <img className="coin" src="coin.svg" alt="" /> : of.icon;

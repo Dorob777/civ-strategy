@@ -16,18 +16,18 @@ export const BOSS_TITLES = ['중간 보스', '상급 중간 보스', '정예 중
 
 const round = (n: number) => { const unit = Math.max(1, 10 ** (Math.floor(Math.log10(n)) - 1)); return Math.round(n / unit) * unit; };
 /** 일반 몬스터의 무리 전체의 공격과 체력. 같은 레벨의 영웅이 한도까지 이끌면 병력을 조금 잃고 이긴다(tools/hunt.ts로 잰다) */
-const pack = (level: number) => ({ attack: 60 * 1.12 ** (level - 1), hp: 650 * 1.125 ** (level - 1) });
+const pack = (level: number) => ({ attack: 72 * 1.137 ** (level - 1), hp: 800 * 1.14 ** (level - 1) });
 /** 보스의 [공격, 체력]. 단계가 n이면 그 단계에 어울리는 영웅 n명의 연합이 아슬아슬하게 이긴다(tools/hunt.ts fit) */
-const BOSS_POWER: [attack: number, hp: number][] = [[93, 7600], [250, 19000], [630, 54000], [1000, 94000], [1500, 140000], [2200, 210000], [4400, 470000], [5700, 650000], [10000, 1400000], [14000, 1700000]];
+const BOSS_POWER: [attack: number, hp: number][] = [[150, 12000], [440, 31000], [1200, 85000], [1900, 160000], [3000, 250000], [4600, 420000], [9000, 1000000], [12000, 1500000], [19000, 3400000], [26000, 4400000]];
 const oddsAt = (f: number) => [100, 30 * f, 6 * f ** 2, 0.8 * f ** 3, 0.05 * f ** 4, 0].map(n => Math.round(n * 100) / 100);
 
 export function wild(id: string, species: number, level: number, x: number, y: number): MonsterDef {
   const [art, name] = SPECIES[species]!, count = species < 6 ? 6 : 3, { attack, hp } = pack(level);
-  return { id, name, art: `m-${art}`, level, boss: 0, count, attack: Math.max(1, Math.round(attack / count)), hp: Math.round(hp / count), xp: 8 + level * 4, gold: 12 + level * 6, spoils: 40 + level * 30, drops: 1, odds: oddsAt(1 + level / 15), relic: 0, respawn: 180 + level * 20, minHeroes: 1, x, y };
+  return { id, name, art: `m-${art}`, level, boss: 0, count, attack: Math.max(1, Math.round(attack / count)), hp: Math.round(hp / count), xp: 8 + level * 4, gold: 60 + level * 30, spoils: 40 + level * 30, drops: 1, odds: oddsAt(1 + level / 15), relic: 0, respawn: 180 + level * 20, minHeroes: 1, x, y };
 }
 export function boss(id: string, tier: number, x: number, y: number): MonsterDef {
   const [name, , relic, hours] = BOSSES[tier - 1]!, [attack, hp] = BOSS_POWER[tier - 1]!;
-  return { id, name, art: `m-boss${tier}`, level: tier * 3, boss: tier, count: 1, attack, hp, xp: round(60 * 1.75 ** (tier - 1)), gold: round(400 * 1.9 ** (tier - 1)), spoils: round(600 * 1.8 ** (tier - 1)), drops: Math.ceil((tier + 1) / 2), odds: oddsAt(2 + tier / 2), relic, respawn: hours * 3600, minHeroes: tier === BOSSES.length ? 10 : 1, x, y };
+  return { id, name, art: `m-boss${tier}`, level: tier * 3, boss: tier, count: 1, attack, hp, xp: round(60 * 1.75 ** (tier - 1)), gold: round(2000 * 1.9 ** (tier - 1)), spoils: round(600 * 1.8 ** (tier - 1)), drops: Math.ceil((tier + 1) / 2), odds: oddsAt(2 + tier / 2), relic, respawn: hours * 3600, minHeroes: tier === BOSSES.length ? 10 : 1, x, y };
 }
 
 interface Land { id: string; seed: number; width: number; height: number; realms: number; wilds: number; bosses: number[]; sites: number; races: string[]; names: string[]; from: { x: number; y: number }; skip: (x: number, y: number) => boolean }

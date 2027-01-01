@@ -45,7 +45,7 @@ const hall = (town: number) => (n: number) => [inAge('bronze'), ...need('town', 
 
 const buildings: BuildingDef[] = [
   building('town', '중앙성', '🏰', 1, '도시의 중심입니다. 레벨을 올리면 다른 건물을 더 높이 올릴 수 있고 건설이 빨라집니다.',
-    { wood: 90, stone: 60, food: 60 }, 45, n => ({ store: 2500, buildSpeed: 5 * n, 'produce:gold': curve(60, 1.4, n) }),
+    { wood: 90, stone: 60, food: 60 }, 45, n => ({ store: 2500, buildSpeed: 5 * n, 'produce:gold': curve(100, 1.4, n) }),
     // 다른 건물은 모두 중앙성을 따라가므로 시대의 벽은 중앙성에만 둔다
     n => n < 2 ? [] : [...(n > 8 ? [inAge('iron')] : n > 5 ? [inAge('bronze')] : []), ...need('house', n - 1), ...need('warehouse', n - 2), ...need('farm', n - 1), { type: 'population', min: Math.floor(people(n - 1) * 0.8) }], 5),
   building('house', '민가', '🛖', 1, '주민이 사는 곳입니다. 인구 한도가 늘고 주민이 더 빨리 모입니다. 여러 채 지을 수 있습니다.',
@@ -54,7 +54,7 @@ const buildings: BuildingDef[] = [
   // 식량만 든다. 목재와 석재를 다 쓰고 군대까지 잃어도 여기서부터 다시 일어설 수 있어야 한다
   // 처음에는 이것으로 충분하지만 레벨이 올라도 조금씩만 늘어, 중기부터는 월드맵의 숲을 차지해야 한다(tools/pace.ts로 잰다)
   building('lumber', '제재소', '🪵', 1, '목재를 생산합니다. 다섯 채까지 지을 수 있습니다. 월드맵의 숲을 차지하면 훨씬 많이 얻습니다.', { food: 80 }, 25, n => ({ 'produce:wood': curve(240, 1.03, n) }), manyAfterTown, 2),
-  building('market', '시장', '💰', 0, '장사로 금화를 벌고, 자원을 다른 자원으로 바꿉니다. 바꾸는 비율은 6시간마다 달라집니다.', { wood: 50, stone: 40 }, 35, n => ({ 'produce:gold': curve(200, 1.45, n) }), n => need('town', Math.max(2, n - 1))),
+  building('market', '시장', '💰', 0, '장사로 금화를 벌고, 자원을 다른 자원으로 바꿉니다. 바꾸는 비율은 6시간마다 달라집니다.', { wood: 50, stone: 40 }, 35, n => ({ 'produce:gold': curve(320, 1.45, n) }), n => need('town', Math.max(2, n - 1))),
   building('warehouse', '창고', '📦', 0, '자원을 더 많이 보관합니다. 가득 찬 자원은 더 쌓이지 않습니다.', { wood: 70, stone: 40 }, 30, n => ({ store: curve(1500, 1.9, n) }), afterTown),
   building('mine', '광산', '⛏️', 0, '금속을 캐고, 가끔 강화석을 찾습니다. 청동기 시대부터 지을 수 있습니다.', { wood: 200, stone: 150, gold: 80 }, 75, n => ({ 'produce:metal': curve(250, 1.45, n), 'find:ore': n }),
     n => [inAge('bronze'), ...need('town', Math.max(4, n - 1))]),
@@ -151,14 +151,14 @@ const race = (id: string, name: string, icon: string, about: string, more: Amoun
 const races: RaceDef[] = [
   race('human', '인간', '🧑', '빨리 짓고 빨리 배웁니다. 약점이 없습니다.', { buildSpeed: 20, researchSpeed: 20, attack: 4, defense: 4 }, ['sword', 'spear', 'crossbow', 'mage']),
   race('elf', '엘프', '🧝', '숲을 다루고 활을 잘 쏩니다.', { 'back:attack': 19, 'boost:wood': 25, 'front:defense': -11 }, ['bow', 'blade', 'spear', 'mage']),
-  race('darkelf', '다크 엘프', '🌘', '빠르게 다가가 먼저 칩니다.', { marchSpeed: 20, attack: 10, cityDefense: -5 }, ['blade', 'bow', 'crossbow', 'warlock']),
-  race('dwarf', '드워프', '⛏️', '돌과 쇠를 잘 캐고 성을 단단히 지킵니다.', { 'boost:stone': 30, 'boost:metal': 25, attack: 5, defense: 4, cityDefense: 10, marchSpeed: -15 }, ['mace', 'axe', 'sword', 'crossbow']),
-  race('orc', '오크', '👹', '앞줄이 거세고 병사를 빨리 모읍니다.', { 'front:attack': 25, 'front:defense': 5, trainSpeed: 25, researchSpeed: -15 }, ['axe', 'mace', 'blade', 'warlock']),
-  race('beast', '수인족', '🐺', '누구보다 빨리 움직이고 식량을 많이 거둡니다.', { marchSpeed: 40, 'boost:food': 20, attack: 7, cityDefense: -5 }, ['spear', 'axe', 'bow', 'warlock']),
-  race('dragon', '드래곤족', '🐉', '강한 힘으로 무너뜨리지만 병사를 모으는 데 오래 걸립니다.', { attack: 10, trainSpeed: -25 }, ['blade', 'mace', 'spear', 'mage']),
-  race('angel', '천족', '🕊️', '성을 지키는 데 가장 강하고 순례자가 금화를 가져옵니다.', { cityDefense: 20, defense: 5, 'boost:gold': 15 }, ['sword', 'spear', 'bow', 'mage']),
-  race('demon', '마족', '😈', '영웅이 더 많은 병력을 이끌지만 한 명씩은 조금 약합니다.', { troopCap: 15, attack: -12, defense: -11, 'boost:food': -10 }, ['axe', 'sword', 'mage', 'warlock']),
-  race('undead', '언데드', '💀', '쓰러진 병사 일부가 다시 일어납니다.', { revive: 25, attack: 5, defense: 5, 'boost:gold': -10 }, ['sword', 'axe', 'crossbow', 'warlock']),
+  race('darkelf', '다크 엘프', '🌘', '빠르게 다가가 먼저 칩니다.', { marchSpeed: 20, attack: 6, cityDefense: -3 }, ['blade', 'bow', 'crossbow', 'warlock']),
+  race('dwarf', '드워프', '⛏️', '돌과 쇠를 잘 캐고 성을 단단히 지킵니다.', { 'boost:stone': 30, 'boost:metal': 25, attack: 5, defense: 5, cityDefense: 9, marchSpeed: -15 }, ['mace', 'axe', 'sword', 'crossbow']),
+  race('orc', '오크', '👹', '앞줄이 거세고 병사를 빨리 모읍니다.', { 'front:attack': 32, 'front:defense': 8, trainSpeed: 25, researchSpeed: -15 }, ['axe', 'mace', 'blade', 'warlock']),
+  race('beast', '수인족', '🐺', '누구보다 빨리 움직이고 식량을 많이 거둡니다.', { marchSpeed: 40, 'boost:food': 20, attack: 6, cityDefense: -5 }, ['spear', 'axe', 'bow', 'warlock']),
+  race('dragon', '드래곤족', '🐉', '강한 힘으로 무너뜨리지만 병사를 모으는 데 오래 걸립니다.', { attack: 8, trainSpeed: -25 }, ['blade', 'mace', 'spear', 'mage']),
+  race('angel', '천족', '🕊️', '성을 지키는 데 가장 강하고 순례자가 금화를 가져옵니다.', { cityDefense: 19, defense: 5, 'boost:gold': 15 }, ['sword', 'spear', 'bow', 'mage']),
+  race('demon', '마족', '😈', '영웅이 더 많은 병력을 이끌지만 한 명씩은 조금 약합니다.', { troopCap: 15, attack: -6, defense: -5, 'boost:food': -10 }, ['axe', 'sword', 'mage', 'warlock']),
+  race('undead', '언데드', '💀', '쓰러진 병사 일부가 다시 일어납니다.', { revive: 25, attack: 4, defense: 4, 'boost:gold': -10 }, ['sword', 'axe', 'crossbow', 'warlock']),
 ];
 /** 능력치 비율은 힘, 민첩, 체력, 마력 순서 */
 const job = (id: string, name: string, kind: string, weapon: string, about: string, [str, dex, vit, ene]: [number, number, number, number], attack: ClassDef['attack'], more: Amounts): ClassDef =>
@@ -169,10 +169,10 @@ const classes: ClassDef[] = [
   job('blade', '도객', '전사', '도', '빠른 베기로 앞줄의 공격을 끌어올립니다.', [28, 38, 24, 10], { dex: 0.95, str: 0.7 }, { 'front:attack': 14 }),
   job('axe', '광전사', '광전사', '도끼', '방어를 버리고 모두를 거칠게 몰아붙입니다.', [46, 18, 28, 8], { str: 1.2, dex: 0.2 }, { attack: 14, defense: -10 }),
   job('mace', '파쇄자', '광전사', '철퇴', '한 방이 무겁습니다. 앞줄이 강해지지만 몸을 사리지 않습니다.', [44, 10, 38, 8], { str: 1.05 }, { 'front:attack': 18, 'front:defense': -6 }),
-  job('bow', '궁수', '원거리', '활', '뒷줄의 화살을 날카롭게 합니다.', [16, 50, 22, 12], { dex: 1.1, str: 0.2 }, { 'back:attack': 14 }),
+  job('bow', '궁수', '원거리', '활', '뒷줄의 화살을 날카롭게 합니다.', [16, 50, 22, 12], { dex: 1.1, str: 0.2 }, { 'back:attack': 7 }),
   job('crossbow', '석궁수', '원거리', '석궁', '뒷줄을 단단하게 지키며 쏩니다.', [24, 40, 26, 10], { dex: 1, str: 0.3 }, { 'back:attack': 6, 'back:defense': 14 }),
-  job('mage', '마법사', '마법', '지팡이', '혼자서 큰 피해를 주지만 몸이 약합니다.', [8, 16, 20, 56], { ene: 1.4 }, { attack: 4 }),
-  job('warlock', '주술사', '마법', '보주', '쓰러진 병사 일부를 다시 일으킵니다.', [10, 14, 28, 48], { ene: 1.15 }, { revive: 8 }),
+  job('mage', '마법사', '마법', '지팡이', '혼자서 큰 피해를 주지만 몸이 약합니다.', [8, 16, 20, 56], { ene: 1.35 }, { attack: 3 }),
+  job('warlock', '주술사', '마법', '보주', '쓰러진 병사 일부를 다시 일으킵니다.', [10, 14, 28, 48], { ene: 1.25 }, { revive: 8 }),
 ];
 const grades: GradeDef[] = [
   { name: '일반', points: 40, perLevel: 4, cost: { gold: 150 }, odds: { base: 58, perLevel: -4 } },
@@ -211,11 +211,11 @@ const site = (id: string, name: string, kindId: string, level: number, x: number
 const reserves = (base: number) => Array.from({ length: 20 }, (_, i) => { const perMinute = curve(base, 1.2, i + 1); return { perMinute, reserve: perMinute * 60 * (8 + (i + 1) / 2) }; });
 
 export const CONTENT: Content = {
-  version: '12',
+  version: '13',
   rules: {
     buildQueue: 3, refundStarted: 0.5, startPopulation: 80,
     village: VILLAGE,
-    researchQueue: 3, trainQueue: 2, slotPrices: { build: [3000, 15000].map(gold => ({ gold })), research: [1000, 3000, 8000, 20000, 45000, 90000, 180000].map(gold => ({ gold })) }, castleLevel: 1, castleAge: 10, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 0.5, faces: 6, heroesPerCity: 5, tavernOffers: 5, tavernSeconds: 4 * 3600, rerollFree: 3, rerollGold: 100, marketSeconds: 6 * 3600, marketSwing: 20, marketFee: 20,
+    researchQueue: 3, trainQueue: 2, slotPrices: { build: [3000, 15000].map(gold => ({ gold })), research: [1000, 3000, 8000, 20000, 45000, 90000, 180000].map(gold => ({ gold })) }, castleLevel: 1, castleAge: 10, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 1.5, faces: 6, heroesPerCity: 5, tavernOffers: 5, tavernSeconds: 4 * 3600, rerollFree: 3, rerollGold: 100, marketSeconds: 6 * 3600, marketSwing: 20, marketFee: 20,
     foreignSpeed: 60, pleaChance: 20, pleaMax: 3, pleaWait: 12 * 3600, pleaSeconds: { hunt: 2 * 3600, avenge: 6 * 3600 }, pleaFavor: { trade: 15, hunt: 20, avenge: 25, ransom: 30 }, pleaRefuse: 5, pleaFail: 10, tradeFavor: 10, tradeSeconds: 1800, proposeFavor: 30, offerFavor: 50, refuseFavor: 30, offerChance: 10, breakFavor: 30, breakChance: 3, fadeSeconds: 4 * 3600, allyMax: 20, leagueMin: 5, leagueShare: 15, leagueAid: 0.3, leagueAidMax: 5, vassalShare: 25, vassalAid: 0.3, vassalAidMax: 3, vassalFavor: 30, siteBack: 3600, siteCells: 40, upkeepCity: 2, upkeepFar: 50, upkeepMax: 30, eventChance: 15, realmHeal: 2 * 3600,
     foeChance: 30, foeMax: 4, foeSeconds: 2 * 3600, foeRaid: 30, foeSite: 30, foeTown: 4, foeShare: 0.5, raidLoss: 15, wallBase: 100, wallLevel: 10, wallHit: 40, wallHeal: 5, shieldSeconds: 15 * 60, lossShare: 0.5, captiveChance: 50, woundShare: 0.5, healCost: 0.3, healTime: 0.5, scoutGold: 10, scoutSpeed: 90, scoutSeconds: 2 * 3600, scoutMax: 3,
     realmWars: 2, realmWarChance: 25, realmPactChance: 40, realmPactMax: 60, realmRise: 3, daySeconds: 30 * 60, sunBonus: 16, restFrom: 23, restTo: 7,
