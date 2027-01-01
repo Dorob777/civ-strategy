@@ -79,7 +79,7 @@ e = math.radians(SUN); so.rotation_mode = 'QUATERNION'; so.rotation_quaternion =
 w = bpy.data.worlds.new('w'); s.world = w; bg = w.node_tree.nodes.get('Background') or w.node_tree.nodes.new('ShaderNodeBackground')
 wo = next((n for n in w.node_tree.nodes if n.type == 'OUTPUT_WORLD'), None) or w.node_tree.nodes.new('ShaderNodeOutputWorld'); w.node_tree.links.new(bg.outputs[0], wo.inputs[0]); bg.inputs[0].default_value = (.8, .9, 1, 1); bg.inputs[1].default_value = .9
 cam = bpy.data.cameras.new('c'); cam.type = 'ORTHO'; cam.ortho_scale = max(W, H); cam.clip_end = 1000; co = bpy.data.objects.new('c', cam); co.location = (W / 2, H / 2, 300); s.collection.objects.link(co); s.camera = co
-s.render.engine = 'CYCLES'; c = s.cycles; c.samples = 48; c.use_denoising = True; c.max_bounces = 3; s.render.resolution_x, s.render.resolution_y = W, H; s.render.resolution_percentage = 100
+s.render.engine = 'CYCLES'; c = s.cycles; c.samples = int(os.environ.get('SPP', 48)); c.use_denoising = True; c.max_bounces = 3; s.render.resolution_x, s.render.resolution_y = W, H; s.render.resolution_percentage = 100
 s.view_settings.view_transform = 'Raw'; s.render.image_settings.file_format = 'OPEN_EXR'; s.render.image_settings.color_depth = '16'; tmp = os.path.join(dst, f'_light{os.getpid()}.exr'); s.render.filepath = tmp
 bpy.ops.render.render(write_still=True)
 i = bpy.data.images.load(tmp); L = np.empty(W * H * 4, np.float32); i.pixels.foreach_get(L); L = L.reshape(H, W, 4)[..., :3].astype(np.float64); bpy.data.images.remove(i); os.remove(tmp)
