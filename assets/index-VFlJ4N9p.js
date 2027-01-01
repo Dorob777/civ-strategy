@@ -12271,12 +12271,23 @@ function seen(state, content, id) {
 	const x = own(state.scouts, id);
 	return !realm(state, content, id) || friendly(state, id) || !!x && x.at <= state.tick && x.until > state.tick;
 }
+/** 정찰병이 떠나는 곳: 가장 가까운 내 성 */
+var scoutFrom = (state, content, to) => {
+	const far = (p) => Math.hypot(p.x - to.x, p.y - to.y);
+	return Object.values(state.cities).filter((c) => c.ownerId === state.playerFactionId).map((c) => position(state, content, c.id)).reduce((a, b) => far(b) < far(a) ? b : a);
+};
+/** 이 성으로 보낸 정찰병이 지금 있는 자리와 바라보는 쪽. 닿은 뒤에는 그 성에 머문다 */
+function scoutAt(state, content, def) {
+	const to = position(state, content, def.id), from = scoutFrom(state, content, to), part = 1 - Math.max(0, Math.min(1, (state.scouts[def.id].at - state.tick) / scoutStep(state, content, def).time));
+	return {
+		x: from.x + (to.x - from.x) * part,
+		y: from.y + (to.y - from.y) * part,
+		left: to.x < from.x
+	};
+}
 /** 정찰의 값과, 가장 가까운 내 성에서 닿을 때까지의 시간(초) */
 function scoutStep(state, content, def) {
-	const to = position(state, content, def.id), far = Math.min(...Object.values(state.cities).filter((c) => c.ownerId === state.playerFactionId).map((c) => {
-		const p = position(state, content, c.id);
-		return Math.hypot(p.x - to.x, p.y - to.y);
-	}));
+	const to = position(state, content, def.id), from = scoutFrom(state, content, to), far = Math.hypot(from.x - to.x, from.y - to.y);
 	return {
 		cost: { gold: content.rules.scoutGold * realmLevel(state, def) },
 		time: Math.max(1, Math.ceil(far * 60 / content.rules.scoutSpeed))
@@ -20476,6 +20487,21 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 							const def = foeHome(state, CONTENT, f), raid = state.cities[f.toId]?.ownerId === me;
 							return button(f.id, `foe${friendly(state, f.realmId) ? " ally" : ""}`, `h-${def.raceId}-${f.sex}.webp`, f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46);
 						}),
+						realms.filter((r) => state.scouts[r.id]).map((r) => {
+							const p = scoutAt(state, CONTENT, r), x = state.scouts[r.id], there = x.at <= state.tick;
+							return seen(p) && /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+								className: `scout${there ? " there" : ""}${p.left ? " left" : ""}`,
+								style: {
+									left: left(p.x) + (there ? p.left ? 58 : -58 : 0),
+									top: top(p.y)
+								},
+								"aria-label": `정찰병, ${placeName(state, CONTENT, r.id)}`,
+								onClick: () => {
+									if (!drag.current?.moved) onOpen(r.id);
+								},
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx("i", { style: { backgroundImage: `url(p-${state.factions[me].raceId}.webp)` } }), /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: there ? "지켜보는 중" : `정찰 ${duration(x.at - state.tick)}` })]
+							}, `s${r.id}`);
+						}),
 						heroes.map((h) => {
 							const p = heroSpot(state, h), up = flash[h.id];
 							if (!seen(p) || h.cityId !== null && !up && h.id !== heroId) return null;
@@ -21558,6 +21584,124 @@ function Hospital({ state, city, game }) {
 		]
 	});
 }
+// src/ui/folk.ts
+/** 사람이 오가는 길(마을 한가운데에서 잰 px). 성에서 구역을 지나 건물 앞까지, 성문 안쪽까지, 성문 밖에서 다리 건너까지 */
+function strolls(plan) {
+	const show = (x, y) => [(x - y) * 24, (x + y - 40) * 12], roads = [];
+	for (let i = 0; i < plan.roads.length; i += 8) {
+		const part = plan.roads.slice(i, i + 8), end = part.at(-1);
+		roads.push([...part.map((r) => show(r[0], r[1])), show(end[2], end[3])]);
+	}
+	const gate = show(plan.gate.x, plan.gate.y)[1], same = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1, [inner, outer, ...rest] = roads;
+	const ways = rest.filter((r) => same(r[0], inner[0])).flatMap((m) => {
+		const twigs = rest.filter((r) => r !== m && same(r[0], m.at(-1)));
+		return twigs.length ? twigs.map((b) => [...m, ...b.slice(1)]) : [m];
+	});
+	return [
+		inner.filter((p) => p[1] < gate - 62),
+		outer.filter((p) => p[1] > gate + 8),
+		...ways
+	].filter((l) => l.length > 1);
+}
+/** now초에 길의 어디에 있는지. 길을 끝까지 갔다가 쉬고 돌아온다. late: 사람마다 어긋난 시각(초) */
+function stroll(line, now, late) {
+	const parts = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1])), long = parts.reduce((a, b) => a + b, 0), half = long / 22 + 3;
+	const t = (now + late) % (half * 2), back = t >= half, gone = Math.min(long, t % half * 22);
+	let far = back ? long - gone : gone, i = 0;
+	while (i < parts.length - 1 && far > parts[i]) far -= parts[i++];
+	const [a, b] = [line[i], line[i + 1]], k = Math.min(1, far / (parts[i] || 1));
+	return {
+		x: a[0] + (b[0] - a[0]) * k,
+		y: a[1] + (b[1] - a[1]) * k,
+		left: b[0] < a[0] !== back,
+		still: gone >= long
+	};
+}
+// src/ui/Folk.tsx
+var SIZE = 54, SHARP = 2;
+/** casts: 건물마다 [그림, 가운데 x, 바닥 y, 폭, 높이]. 그 뒤로 지나는 사람을 가린다. jobs: 일하는 사람의 [x, y, 왼쪽을 보는지]. walkers: 걷는 사람의 수 */
+var Folk = import_react.memo(function Folk({ race, plan, casts, jobs, walkers, zoom }) {
+	const ref = import_react.useRef(null);
+	import_react.useEffect(() => {
+		const root = ref.current, homes = JSON.parse(casts), work = JSON.parse(jobs), ways = strolls(plan), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+		let frame = 0, gone = false, last = -1;
+		Promise.all([load$1(`p-${race}.webp`), ...homes.map((h) => load$1(h[0]))]).then(([sheet, ...faces]) => {
+			if (gone || !sheet) return;
+			const cell = sheet.naturalWidth / 4, folk = Array.from({ length: walkers + work.length }, (_, n) => {
+				const c = document.createElement("canvas");
+				c.width = c.height = 108;
+				return {
+					c,
+					g: c.getContext("2d"),
+					job: work[n - walkers],
+					way: ways[n * 5 % ways.length],
+					late: n * 37.7,
+					side: n * 7 % 11 - 5,
+					shown: ""
+				};
+			});
+			root.replaceChildren(...folk.map((f) => f.c));
+			const draw = (ms) => {
+				if (!still) frame = requestAnimationFrame(draw);
+				const step = Math.floor(ms / 42);
+				if (step === last) return;
+				last = step;
+				const now = ms / 1e3, area = root.closest(".ground").getBoundingClientRect(), o = root.getBoundingClientRect();
+				folk.forEach((f, n) => {
+					const p = f.job ? {
+						x: f.job[0],
+						y: f.job[1],
+						left: f.job[2],
+						still: false
+					} : stroll(f.way, now, f.late), x = p.x + (f.job ? 0 : f.side), y = p.y + (f.job ? 0 : f.side * .6);
+					const sx = o.left + x * zoom, sy = o.top + y * zoom;
+					if (sx < area.left - 40 || sx > area.right + 40 || sy < area.top - 10 || sy > area.bottom + 60) return;
+					const pose = p.still ? 1 : Math.floor(now * (f.job ? 3.2 : 6) + n * 1.3) % 4, row = f.job ? 2 : n % 2, shown = `${Math.round(x * 2)},${Math.round(y * 2)},${pose}`;
+					if (shown === f.shown) return;
+					f.shown = shown;
+					const g = f.g;
+					g.setTransform(SHARP, 0, 0, SHARP, SIZE / 2 * SHARP, 100);
+					g.globalCompositeOperation = "source-over";
+					g.clearRect(-54, -54, 108, 108);
+					g.fillStyle = "rgba(10,14,10,.32)";
+					g.beginPath();
+					g.ellipse(2, 0, 9, 3, 0, 0, 7);
+					g.fill();
+					g.save();
+					if (p.left) g.scale(-1, 1);
+					g.drawImage(sheet, pose * cell, row * cell, cell, cell, -27, -51, SIZE, SIZE);
+					g.restore();
+					g.globalCompositeOperation = "destination-out";
+					homes.forEach(([, hx, hy, w, h], i) => {
+						const a = faces[i];
+						if (!a || y > hy - w * .04 || y < hy - h || Math.abs(x - hx) > w / 2 + SIZE / 2) return;
+						const s = Math.min(w / a.naturalWidth, h / a.naturalHeight);
+						g.drawImage(a, hx - a.naturalWidth * s / 2 - x, hy - a.naturalHeight * s - y, a.naturalWidth * s, a.naturalHeight * s);
+					});
+					f.c.style.transform = `translate(${x - SIZE / 2}px, ${y - SIZE + 4}px)`;
+				});
+			};
+			frame = requestAnimationFrame(draw);
+		});
+		return () => {
+			gone = true;
+			cancelAnimationFrame(frame);
+		};
+	}, [
+		race,
+		plan,
+		casts,
+		jobs,
+		walkers,
+		zoom
+	]);
+	return /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+		ref,
+		className: "folk",
+		"aria-hidden": "true",
+		style: { transform: `scale(${zoom})` }
+	});
+});
 // src/ui/Market.tsx
 function Market({ state, city, game }) {
 	const [give, setGive] = import_react.useState("food"), [take, setTake] = import_react.useState("wood"), [wanted, setWanted] = import_react.useState(0), [message, setMessage] = import_react.useState("");
@@ -21754,6 +21898,28 @@ function Village({ state, city, game, focus }) {
 		});
 		setOpen({ at: id });
 	};
+	const night = isNight(state, CONTENT), casts = JSON.stringify(spots.flatMap(({ def, b, x, y }) => b ? [[
+		art(b.level ? b.defId : "build", race, age),
+		left(x, y),
+		top(x, y) + H * def.size - 2,
+		W * def.size * .95,
+		W * def.size * 1.14
+	]] : []));
+	const jobs = JSON.stringify(spots.flatMap(({ def, id, b, x, y }) => {
+		if (!b) return [];
+		const s = def.size, busy = tasks.some((t) => t.at === id && t.finishAt !== null), by = (side) => [
+			left(x, y) + side * W * s * .36,
+			top(x, y) + H * s + 3,
+			side > 0
+		];
+		return busy ? [by(-1), by(1)] : !night && [
+			"farm",
+			"lumber",
+			"mine",
+			"smithy"
+		].includes(def.id) ? [by(-1)] : [];
+	}).slice(0, 20));
+	const homes = spots.filter((p) => p.b && p.def.id === "house").length, walkers = Math.ceil(Math.min(18, 6 + homes * 2) / (night ? 2 : 1));
 	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
 		/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 			className: "village",
@@ -21776,13 +21942,7 @@ function Village({ state, city, game, focus }) {
 								seed: city.id,
 								plan,
 								glow,
-								casts: JSON.stringify(spots.flatMap(({ def, b, x, y }) => b ? [[
-									art(b.level ? b.defId : "build", race, age),
-									left(x, y),
-									top(x, y) + H * def.size - 2,
-									W * def.size * .95,
-									W * def.size * 1.14
-								]] : [])),
+								casts,
 								width,
 								height,
 								zoom
@@ -21866,7 +22026,15 @@ function Village({ state, city, game, focus }) {
 									})
 								]
 							}),
-							isNight(state, CONTENT) && /* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "dusk" }),
+							/* @__PURE__ */ import_jsx_runtime.jsx(Folk, {
+								race,
+								plan,
+								casts,
+								jobs,
+								walkers,
+								zoom
+							}),
+							night && /* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "dusk" }),
 							/* @__PURE__ */ import_jsx_runtime.jsx("canvas", {
 								ref: glow,
 								className: "glow",
