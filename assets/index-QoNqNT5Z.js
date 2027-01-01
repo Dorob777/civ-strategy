@@ -11294,6 +11294,7 @@ function checkContent(c) {
 	const rules = c.rules;
 	for (const [key, min] of [
 		["buildQueue", 1],
+		["buildPerAge", 0],
 		["researchQueue", 1],
 		["startPopulation", 0],
 		["village", 1],
@@ -12197,7 +12198,7 @@ function upgradeBlock(state, content, city, at) {
 function levelBlock(state, content, city, buildingId, level) {
 	const next = buildingDef(content, buildingId).levels[level];
 	if (!next) return "최고 레벨입니다";
-	if (cityTasks(state, city.id, "build").length >= city.slots.build) return "건설 칸이 모두 찼습니다";
+	if (cityTasks(state, city.id, "build").length >= lanesOf(state, content, city, "build")) return "건설 칸이 모두 찼습니다";
 	return stepBlock(state, content, city, next);
 }
 var stepBlock = (state, content, city, step) => step.requires.every((r) => meets(state, content, city, r)) ? shortage(state, content, city, step.cost) : "필요한 조건을 채우지 못했습니다";
@@ -12237,6 +12238,8 @@ function advanceBlock(state, content, city, kind) {
 /** 차례를 함께 기다리는 줄. 훈련은 훈련소마다 한 줄이고, 건설과 연구는 칸마다 따로 진행하므로 기다리지 않는다. 줄이 다르면 함께 진행한다 */
 var laneOf = (content, t) => t.kind === "train" ? `train:${content.units.find((u) => u.id === t.unitId)?.buildingId}` : t.kind === "build" || t.kind === "research" ? `${t.kind}:${t.id}` : t.kind;
 var times = (cost, n) => Object.fromEntries(Object.entries(cost).map(([id, v]) => [id, v * n]));
+/** 지금 동시에 할 수 있는 건설이나 연구의 수. 건설은 도시의 시대가 오를 때마다 늘고, 금화로 늘린 칸(slots)은 그대로 더해진다 */
+var lanesOf = (state, content, city, kind) => city.slots[kind] + (kind === "build" ? content.rules.buildPerAge * content.ages.filter((a) => a.order < cityAge(state, content, city).order).length : 0);
 /** 지금 훈련할 수 없는 이유. 할 수 있으면 null */
 function trainBlock(state, content, city, unitId, count) {
 	const def = content.units.find((u) => u.id === unitId);
@@ -16651,9 +16654,10 @@ var reserves = (base) => Array.from({ length: 20 }, (_, i) => {
 	};
 });
 var CONTENT = {
-	version: "13",
+	version: "14",
 	rules: {
 		buildQueue: 3,
+		buildPerAge: 2,
 		refundStarted: .5,
 		startPopulation: 80,
 		village: 40,
@@ -17666,7 +17670,7 @@ function Tasks({ state, tasks, game, where }) {
 }
 /** 동시에 할 수 있는 건설이나 연구의 수와, 칸을 늘리는 단추 */
 function Slots({ state, city, game, kind, used }) {
-	const price = slotPrice(CONTENT, city, kind), gold = stock(state, city).gold ?? 0, name = kind === "build" ? "건설" : "연구";
+	const many = lanesOf(state, CONTENT, city, kind), after = kind === "build" ? CONTENT.ages.find((a) => a.order > cityAge(state, CONTENT, city).order) : void 0, more = after && ageName(after.id).replace(" 시대", ""), price = slotPrice(CONTENT, city, kind), gold = stock(state, city).gold ?? 0, name = kind === "build" ? "건설" : "연구";
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 		className: "slots-line",
 		children: [/* @__PURE__ */ import_jsx_runtime.jsxs("h2", { children: [
@@ -17674,10 +17678,17 @@ function Slots({ state, city, game, kind, used }) {
 			" ",
 			used,
 			"/",
-			city.slots[kind]
+			many,
+			more && /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+				" · ",
+				more,
+				" 시대에 ",
+				many + CONTENT.rules.buildPerAge,
+				"개"
+			] })
 		] }), price && /* @__PURE__ */ import_jsx_runtime.jsx(Confirm, {
 			label: `${name} 칸 늘리기`,
-			text: `${city.name}에서 ${kind === "build" ? "건설을" : "연구를"} 동시에 ${city.slots[kind] + 1}개 할 수 있게 됩니다. 금화 ${num(price.gold)} (보유 ${num(gold)}${gold < price.gold ? ", 부족" : ""})`,
+			text: `${city.name}에서 ${kind === "build" ? "건설을" : "연구를"} 동시에 ${many + 1}개 할 수 있게 됩니다. 금화 ${num(price.gold)} (보유 ${num(gold)}${gold < price.gold ? ", 부족" : ""})`,
 			yes: "늘리기",
 			no: "그만두기",
 			onYes: () => {
@@ -20901,10 +20912,11 @@ function strolls(plan) {
 		...ways
 	].filter((l) => l.length > 1);
 }
-/** now초에 길의 어디에 있는지. 길을 끝까지 갔다가 쉬고 돌아온다. late: 사람마다 어긋난 시각(초) */
-function stroll(line, now, late) {
-	const parts = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1])), long = parts.reduce((a, b) => a + b, 0), half = long / 22 + 3;
-	const t = (now + late) % (half * 2), back = t >= half, gone = Math.min(long, t % half * 22);
+var REST = 6.4;
+/** now초에 길의 어디에 있는지. 길을 끝까지 갔다가 쉬고 돌아온다. late: 사람마다 어긋난 시각(초). gone: 이번에 걸은 거리(px), rest: 쉰 시간(초). 걷는 중이면 음수 */
+function stroll(line, now, late, pace = 30, wait = REST) {
+	const parts = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1])), long = parts.reduce((a, b) => a + b, 0), half = long / pace + wait;
+	const t = (now + late) % (half * 2), back = t >= half, gone = Math.min(long, t % half * pace);
 	let far = back ? long - gone : gone, i = 0;
 	while (i < parts.length - 1 && far > parts[i]) far -= parts[i++];
 	const [a, b] = [line[i], line[i + 1]], k = Math.min(1, far / (parts[i] || 1));
@@ -20912,12 +20924,13 @@ function stroll(line, now, late) {
 		x: a[0] + (b[0] - a[0]) * k,
 		y: a[1] + (b[1] - a[1]) * k,
 		left: b[0] < a[0] !== back,
-		still: gone >= long
+		gone,
+		rest: t % half - long / pace
 	};
 }
 // src/ui/Folk.tsx
 var SIZE = 54, SHARP = 2;
-/** casts: 건물마다 [그림, 가운데 x, 바닥 y, 폭, 높이]. 그 뒤로 지나는 사람을 가린다. jobs: 일하는 사람의 [x, y, 왼쪽을 보는지]. walkers: 걷는 사람의 수 */
+/** casts: 건물마다 [그림, 가운데 x, 바닥 y, 폭, 높이]. 그 뒤로 지나는 사람을 가린다. jobs: 일하는 사람의 [x, y, 왼쪽을 보는지, 그림의 줄]. walkers: 걷는 사람의 수 */
 var Folk = import_react.memo(function Folk({ race, plan, casts, jobs, walkers, zoom }) {
 	const ref = import_react.useRef(null);
 	import_react.useEffect(() => {
@@ -20925,7 +20938,7 @@ var Folk = import_react.memo(function Folk({ race, plan, casts, jobs, walkers, z
 		let frame = 0, gone = false, last = -1;
 		Promise.all([load$1(`p-${race}.webp`), ...homes.map((h) => load$1(h[0]))]).then(([sheet, ...faces]) => {
 			if (gone || !sheet) return;
-			const cell = sheet.naturalWidth / 4, folk = Array.from({ length: walkers + work.length }, (_, n) => {
+			const cell = sheet.naturalWidth / 16, folk = Array.from({ length: walkers + work.length }, (_, n) => {
 				const c = document.createElement("canvas");
 				c.width = c.height = 108;
 				return {
@@ -20946,15 +20959,16 @@ var Folk = import_react.memo(function Folk({ race, plan, casts, jobs, walkers, z
 				last = step;
 				const now = ms / 1e3, area = root.closest(".ground").getBoundingClientRect(), o = root.getBoundingClientRect();
 				folk.forEach((f, n) => {
-					const p = f.job ? {
+					const kid = n % 5 === 4, p = f.job ? {
 						x: f.job[0],
 						y: f.job[1],
 						left: f.job[2],
-						still: false
-					} : stroll(f.way, now, f.late), x = p.x + (f.job ? 0 : f.side), y = p.y + (f.job ? 0 : f.side * .6);
+						gone: 0,
+						rest: 0
+					} : stroll(f.way, now, f.late, kid ? 54 : 30, kid ? 0 : REST), x = p.x + (f.job ? 0 : f.side), y = p.y + (f.job ? 0 : f.side * .6);
 					const sx = o.left + x * zoom, sy = o.top + y * zoom;
 					if (sx < area.left - 40 || sx > area.right + 40 || sy < area.top - 10 || sy > area.bottom + 60) return;
-					const pose = p.still ? 1 : Math.floor(now * (f.job ? 3.2 : 6) + n * 1.3) % 4, row = f.job ? 2 : n % 2, shown = `${Math.round(x * 2)},${Math.round(y * 2)},${pose}`;
+					const rest = !f.job && p.rest > 0, pose = Math.floor(f.job ? now * 9 + n * 5.3 : rest ? p.rest / REST * 16 : p.gone / (kid ? 46 : 52) * 16) % 16, row = f.job ? f.job[3] : kid ? 2 : n % 5 % 2 + (rest ? 5 : 0), shown = `${Math.round(x * 2)},${Math.round(y * 2)},${pose},${row}`;
 					if (shown === f.shown) return;
 					f.shown = shown;
 					const g = f.g;
@@ -21993,7 +22007,8 @@ function Village({ state, city, game, focus }) {
 		const s = def.size, busy = tasks.some((t) => t.at === id && t.finishAt !== null), by = (side) => [
 			left(x, y) + side * W * s * .36,
 			top(x, y) + H * s + 3,
-			side > 0
+			side > 0,
+			!busy && (def.id === "farm" || def.id === "mine") ? 4 : 3
 		];
 		return busy ? [by(-1), by(1)] : !night && [
 			"farm",
@@ -22508,7 +22523,7 @@ function Town({ state, city, game }) {
 /** 지은 건물 모두와 새로 지을 수 있는 건물. 회색: 레벨이나 시대 같은 조건이 부족함, 붉은색: 자원만 부족함, 제 색: 바로 할 수 있음 */
 function Build({ state, city, game, onBuilt }) {
 	const [open, setOpen] = import_react.useState(null), [at, setAt] = import_react.useState(null);
-	const race = city.raceId, tasks = cityTasks(state, city.id, "build"), full = tasks.length >= city.slots.build, held = stock(state, city);
+	const race = city.raceId, tasks = cityTasks(state, city.id, "build"), full = tasks.length >= lanesOf(state, CONTENT, city, "build"), held = stock(state, city);
 	const list = CONTENT.buildings.filter((d) => d.plots.length > 1 || !Object.values(city.buildings).some((b) => b.defId === d.id));
 	const look = (d, level, block) => !block ? "can" : full || !d.levels[level] || d.levels[level].requires.some((r) => !meets(state, CONTENT, city, r)) ? "no" : "poor";
 	const card = (key, d, level, look, note, onClick) => {
