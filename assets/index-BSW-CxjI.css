@@ -55,13 +55,19 @@ progress { flex-basis: 100%; width: 100%; height: 6px; margin-right: 8px; accent
 .around { position: relative; margin: auto; }
 .around :is(canvas, svg) { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ground .shadow { pointer-events: none; }
+/* 밤에는 어두워지고, 불빛이 그 위로 번진다. 불빛은 살짝 일렁인다 */
+.dusk { position: absolute; inset: 0; background: #0a1038; opacity: .42; pointer-events: none; }
+.around .glow { pointer-events: none; opacity: .35; }
+.village:has(.dusk) .rays { display: none; }
+.dusk + .glow { opacity: 1; animation: flicker 3.1s ease-in-out infinite; }
+@keyframes flicker { 20% { opacity: .84; } 38% { opacity: .96; } 61% { opacity: .8; } 80% { opacity: .93; } }
 .air { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
 .tone { position: absolute; inset: 0; background: radial-gradient(ellipse at 45% 42%, transparent 55%, rgba(var(--shade), .5)), linear-gradient(145deg, rgba(var(--sun), .16), transparent 45%, rgba(var(--shade), .3)); }
 .rays { position: absolute; inset: -10%; background: repeating-conic-gradient(from 105deg at 0 0, transparent 0 4deg, rgba(var(--sun), .42) 7deg, transparent 10deg 13deg, rgba(var(--sun), .24) 15deg, transparent 18deg 22deg); -webkit-mask: radial-gradient(circle at 0 0, #000 10%, transparent 75%); mask: radial-gradient(circle at 0 0, #000 10%, transparent 75%); animation: rays 9s ease-in-out infinite alternate; }
 .air i { position: absolute; border-radius: 50%; background: radial-gradient(rgb(var(--mote)) 25%, rgba(var(--mote), 0) 70%); opacity: 0; animation: mote linear infinite; }
 @keyframes rays { from { opacity: .55; } }
 @keyframes mote { 25%, 70% { opacity: .85; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .rays { animation: none; } .air i { display: none; } }
+@media (prefers-reduced-motion: reduce) { .rays, .dusk + .glow { animation: none; } .air i { display: none; } }
 .can { color: #9cc7ff; }
 .ground .plot { fill: #1a1408; fill-opacity: .3; stroke: #fff; stroke-opacity: .45; stroke-width: 2; stroke-dasharray: 7 6; }
 .ground .plot.can { stroke: #ffe08a; stroke-opacity: 1; }
@@ -106,7 +112,9 @@ progress { flex-basis: 100%; width: 100%; height: 6px; margin-right: 8px; accent
 .shelf .poor .pic { opacity: .55; filter: sepia(1) saturate(4) hue-rotate(-45deg); }
 .roster { display: grid; gap: 10px; }
 .roster button { --grade: #b9c2b4; display: flex; gap: 12px; align-items: center; width: 100%; padding: 8px; text-align: left; }
-.roster button > span { display: grid; gap: 2px; }
+.roster button > span { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.town { display: grid; gap: 8px; padding: 12px; border: 2px solid var(--accent); border-radius: 14px; }
+.town > div { display: flex; gap: 12px; align-items: center; }
 .roster img { width: 78px; height: 84px; flex: none; object-fit: cover; object-position: top; border: 3px solid var(--grade); border-radius: 12px; background: #0d1512; box-shadow: 0 0 10px color-mix(in srgb, var(--grade) 45%, #0000); }
 .roster .g2 { --grade: #8fd47a; }
 .roster .g3 { --grade: #7db9ff; }
@@ -163,8 +171,8 @@ form input { min-width: 0; width: 100%; user-select: text; }
 .ask p { flex-basis: 100%; }
 
 nav { position: absolute; z-index: 960; inset: auto 10px calc(env(safe-area-inset-bottom) + 10px); display: flex; gap: 6px; max-width: 540px; margin: 0 auto; }
-nav button { position: relative; flex: 1; display: grid; justify-items: center; align-content: center; min-height: 60px; padding: 0; border-color: #ffffff3d; border-radius: 16px; background: #14201bcc; font-size: 14px; font-weight: 600; }
-nav span { font-size: 22px; line-height: 1.2; }
+nav button { position: relative; flex: 1; display: grid; justify-items: center; align-content: center; min-height: 60px; padding: 0; border: 0; border-radius: 16px; background: none; color: #fff; font-size: 14px; font-weight: 700; text-shadow: 0 0 3px #000, 0 1px 4px #000, 0 0 10px #000; }
+nav span { font-size: 28px; line-height: 1.2; }
 [aria-current='true'], [aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 
 .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -216,16 +224,16 @@ summary { padding: 6px 0; font-weight: 700; cursor: pointer; }
 .trade span { line-height: 44px; }
 .world .spot { position: absolute; transform: translate(-50%, -62%); display: grid; justify-items: center; padding: 0; line-height: 1.2; white-space: nowrap; background: none; border: 0; }
 .world .pic { width: var(--w); height: calc(var(--w) * .95); object-position: bottom; filter: drop-shadow(3px 5px 3px #0007); -webkit-user-drag: none; pointer-events: none; }
-.world .spot span { position: relative; display: grid; justify-items: center; margin-top: -4px; padding: 2px 8px; border-radius: 9px; border: 2px solid #ffffff44; background: var(--back, #22301cd9); color: var(--ink, inherit); }
-.world .spot b { font-size: 13px; }
-.world .spot small { font-size: 12px; color: var(--ink, var(--text)); }
+.world .spot span { position: relative; display: grid; justify-items: center; margin-top: -4px; padding: 2px 4px; color: var(--ink, #fff); text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 4px #000, 0 0 8px #000c; }
+.world .spot b { font-size: 14px; }
+.world .spot small { font-size: 12px; font-weight: 600; color: inherit; }
 .world[data-pinch] { overflow: hidden; }
 .world[data-pinch] .marker { transition: none; }
-.world .site span { border-color: #c9b27a; }
-.world .mine span { border-color: var(--ready); }
-.world .ally span { border-color: #7db9ff; }
-.world .beast span { border-color: #d98a5c; background: #3b2016d9; }
-.world .boss span { border-color: #ff5f4a; background: #571515e0; }
+.world .site span { color: #f0d58c; }
+.world .mine span { color: #a5f08a; }
+.world .ally span { color: #7fb4ff; }
+.world .beast span { color: #ffb37f; }
+.world .boss span { color: #ff7d4d; }
 .world .slain .pic { filter: grayscale(1) opacity(.4); }
 .world.small .spot span { padding: 0 5px; }
 .world.small .spot small { display: none; }
@@ -264,6 +272,17 @@ summary { padding: 6px 0; font-weight: 700; cursor: pointer; }
 .zone.night { background: #131c46e6; }
 .zone small { display: block; color: var(--text); }
 .zone b + small { display: inline; }
+.chunk { position: absolute; overflow: hidden; pointer-events: none; }
+.painted, .painted canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.night .painted::after { content: ''; position: absolute; inset: 0; background: rgba(8, 14, 52, .5); }
+/* 세계의 끝은 바탕색으로 흐려진다 */
+.rim { --edge: #1c2a30; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, var(--edge) 60px, #0000 140px), linear-gradient(-90deg, var(--edge) 60px, #0000 140px), linear-gradient(var(--edge) 60px, #0000 140px), linear-gradient(0deg, var(--edge) 60px, #0000 140px); }
+.night .rim { --edge: #121c32; }
+.painted .ember { z-index: 1; width: calc(100% - .6px); height: calc(100% - .6px); opacity: .5; }
+.night .painted .ember { opacity: 1; }
+/* 성의 그림자(부드러운 그림자와 바닥의 어둠)와, 밤에 새어 나오는 불빛 */
+.world .city::before { content: ''; position: absolute; z-index: -1; left: 8%; top: calc(var(--w) * .58); width: calc(var(--w) * 1.25); height: calc(var(--w) * .42); background: radial-gradient(closest-side, #000a, #0005 55%, #0000); }
+.night .city::after { content: ''; position: absolute; left: 50%; top: calc(var(--w) * .28); width: var(--w); height: calc(var(--w) * .8); transform: translateX(-50%); background: radial-gradient(closest-side, #ffb8588c, #ff9a3c40 45%, #0000); pointer-events: none; }
 .dark { position: absolute; inset: 0; background: rgba(8, 14, 52, .5); pointer-events: none; }
 .scene { position: fixed; z-index: 1000; inset: 0; overflow: hidden; background: #0b0f0c; touch-action: none; user-select: none; -webkit-user-select: none; }
 .scene canvas { width: 100%; height: 100%; display: block; }

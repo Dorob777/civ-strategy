@@ -11634,10 +11634,10 @@ function resolveBattle(units, attackers, defender, retreat, rng) {
 var roleOf = (content, h) => content.roles.find((r) => r.id === h.roleId);
 var classOf = (content, h) => content.classes.find((c) => c.id === h.classId);
 var gradeOf = (content, h) => content.grades[h.grade - 1];
-var grown = (g, level) => g ? g.base + g.perLevel * (level - 1) : 0;
+var grown$1 = (g, level) => g ? g.base + g.perLevel * (level - 1) : 0;
 /** 유형이 주는 효과(%) */
-var roleStat = (content, h, stat) => grown(roleOf(content, h).effects[stat], h.level);
-var baseCap = (content, h) => grown(roleOf(content, h).troopCap, h.level);
+var roleStat = (content, h, stat) => grown$1(roleOf(content, h).effects[stat], h.level);
+var baseCap = (content, h) => grown$1(roleOf(content, h).troopCap, h.level);
 /** 레벨마다 등급의 점수를 직업의 비율대로 나눠 올린다. 1점씩 가장 모자란 곳에 주므로 합이 정확하고 레벨이 올라 줄어드는 능력치가 없다 */
 /** gear: 입은 장비의 합(item.ts의 gearSum) */
 function heroStats(content, h, gear = {}) {
@@ -13065,7 +13065,7 @@ function vassalBlock(state, content, city) {
 }
 /** 점령했던 성을 돌려주고 속국으로 삼는다. 영웅과 병력, 창고에 들어가는 만큼의 자원은 가까운 내 성으로 옮기고, 남은 포로는 풀려난다 */
 function submit(state, content, city) {
-	const rest = near(state, content, city.id, Object.values(state.cities).filter((c) => c !== city && c.ownerId === city.ownerId)), to = rest[0];
+	const rest = near$1(state, content, city.id, Object.values(state.cities).filter((c) => c !== city && c.ownerId === city.ownerId)), to = rest[0];
 	for (const t of Object.values(state.tasks)) if (t.cityId === city.id) {
 		delete state.tasks[t.id];
 		add(city.resources, t.paid);
@@ -13310,7 +13310,7 @@ function found(state, content, army, def) {
 		shop: []
 	};
 	add(state.cities[def.id].resources, { gold: 100 * level });
-	const kin = near(state, content, def.id, neutral(state, content).filter((r) => r !== def && r.raceId === def.raceId))[0];
+	const kin = near$1(state, content, def.id, neutral(state, content).filter((r) => r !== def && r.raceId === def.raceId))[0];
 	if (captives[0] && kin && !resting(state, content)) ask(state, content, {
 		kind: "ransom",
 		realmId: kin.id,
@@ -13411,7 +13411,7 @@ function barter(state, content, city, def, give, take, kind, favor) {
 /** 내 것이 아닌 다른 성 */
 var neutral = (state, content) => scenario(state, content).realms.filter((r) => !own(state.cities, r.id));
 /** 이곳에서 가까운 순서 */
-function near(state, content, id, list) {
+function near$1(state, content, id, list) {
 	const p = position(state, content, id), far = (x) => {
 		const q = position(state, content, x.id);
 		return Math.hypot(p.x - q.x, p.y - q.y);
@@ -13437,15 +13437,15 @@ function plead(state, content) {
 	}, pick = (list) => list[Math.floor(random() * list.length)];
 	if (resting(state, content) || random() * 100 >= rules.pleaChance) return;
 	const home = Object.values(state.cities).find((c) => c.ownerId === state.playerFactionId), best = Math.max(...Object.values(state.heroes).filter((h) => h.ownerId === state.playerFactionId).map((h) => h.level));
-	const def = pick(near(state, content, home.id, neutral(state, content)).slice(0, 12).filter((r) => !own(state.world.lords, r.id) && !realmState(state, r.id).word && !open.some((p) => p.realmId === r.id || p.targetId === r.id) && !state.reports.some((x) => x.placeId === r.id)));
+	const def = pick(near$1(state, content, home.id, neutral(state, content)).slice(0, 12).filter((r) => !own(state.world.lords, r.id) && !realmState(state, r.id).word && !open.some((p) => p.realmId === r.id || p.targetId === r.id) && !state.reports.some((x) => x.placeId === r.id)));
 	if (!def) return;
 	const goods = Object.keys(tradeGoods(state, content, home, def));
 	const swap = pick(goods.flatMap((give) => goods.filter((take) => !tradeBlock(state, content, home, def, give, take)).map((take) => ({
 		give,
 		take
 	}))));
-	const prey = pick(near(state, content, def.id, scenario(state, content).monsters.filter((m) => !m.boss && m.level <= best && !respawnIn(state, m.id) && !open.some((p) => p.targetId === m.id))).slice(0, 3));
-	const rival = near(state, content, def.id, neutral(state, content).filter((r) => r !== def && realmLevel(state, r) <= best && realmState(state, r.id).favor < rules.proposeFavor && !open.some((p) => p.realmId === r.id || p.targetId === r.id) && hostile(state, content, def, r)))[0];
+	const prey = pick(near$1(state, content, def.id, scenario(state, content).monsters.filter((m) => !m.boss && m.level <= best && !respawnIn(state, m.id) && !open.some((p) => p.targetId === m.id))).slice(0, 3));
+	const rival = near$1(state, content, def.id, neutral(state, content).filter((r) => r !== def && realmLevel(state, r) <= best && realmState(state, r.id).favor < rules.proposeFavor && !open.some((p) => p.realmId === r.id || p.targetId === r.id) && hostile(state, content, def, r)))[0];
 	const wish = pick([
 		swap && {
 			kind: "trade",
@@ -13530,7 +13530,7 @@ function settleEvent(state, content, choice) {
 	if (x.xp) {
 		for (const h of Object.values(state.heroes)) if (h.ownerId === state.playerFactionId) gainXp(state, content, h, x.xp * scale);
 	}
-	if (x.favor) for (const r of near(state, content, home.id, neutral(state, content).filter((r) => !friendly(state, r.id))).slice(0, 3)) warm(state, content, r.id, "event", x.favor);
+	if (x.favor) for (const r of near$1(state, content, home.id, neutral(state, content).filter((r) => !friendly(state, r.id))).slice(0, 3)) warm(state, content, r.id, "event", x.favor);
 	if (x.item) {
 		const [item, rng] = rollItem(content, `i${state.nextId++}`, itemOdds(content, scale), state.rng);
 		state.rng = rng;
@@ -15113,7 +15113,7 @@ function boss(id, tier, x, y) {
 		y
 	};
 }
-var CELL = {
+var CELL$2 = {
 	x: 25,
 	y: 17.5
 };
@@ -15133,8 +15133,8 @@ function land({ id, seed, width, height, realms, wilds, bosses, sites, races, na
 		return list;
 	};
 	const cells = [], all = [];
-	for (let row = 0; row < Math.floor(height / CELL.y); row++) for (let col = 0; col < Math.floor(width / CELL.x); col++) {
-		const x = Math.round((col + .35 + random() * .3) * CELL.x), y = Math.round((row + .45 + random() * .3) * CELL.y);
+	for (let row = 0; row < Math.floor(height / CELL$2.y); row++) for (let col = 0; col < Math.floor(width / CELL$2.x); col++) {
+		const x = Math.round((col + .35 + random() * .3) * CELL$2.x), y = Math.round((row + .45 + random() * .3) * CELL$2.y);
 		all.push({
 			x,
 			y
@@ -15539,7 +15539,6 @@ var LAYOUTS = {
 		workshop: "24,35"
 	}
 };
-// src/content/village.ts
 /** 여러 채를 짓는 건물의 자리가 하나씩 열리는 중앙성 레벨 */
 var OPENS = [
 	1,
@@ -15557,6 +15556,8 @@ var OPENS = [
 	6,
 	8
 ];
+/** 2차 베지어 곡선에서 t(0~1)의 자리. b는 곡선을 당기는 점이다 */
+var bezier = (a, b, c, t) => [0, 1].map((i) => (1 - t) ** 2 * a[i] + 2 * t * (1 - t) * b[i] + t * t * c[i]);
 var parse = (race) => Object.fromEntries(Object.entries(LAYOUTS[race] ?? LAYOUTS.human).map(([id, list]) => [id, list.split(" ").map((p) => {
 	const [x, y] = p.split(",").map(Number);
 	return {
@@ -15605,27 +15606,59 @@ function layout(race, turn, size) {
 		x: l.reduce((n, p) => n + p.x, 0) / l.length,
 		y: l.reduce((n, p) => n + p.y, 0) / l.length
 	});
+	const all = Object.entries(spots).flatMap(([id, list]) => list.map((p) => ({
+		...p,
+		s: size(id)
+	}))), most = (f) => Math.max(...all.map(f));
+	const x0 = -most((p) => -p.x) - 1.2, y0 = -most((p) => -p.y) - 1.2, x1 = most((p) => p.x + p.s * 1.15) + 4.2, y1 = most((p) => p.y + p.s * 1.15) + 4.2;
+	const back = Math.max(x0 + y0 + 5, -most((p) => -p.x - p.y) - 1.5), front = Math.min(x1 + y1 - 7, most((p) => p.x + p.y + p.s * 2) + 7.5), left = Math.max(x0 - y1 + 5, -most((p) => p.y + p.s - p.x) - 2), right = Math.min(x1 - y0 - 5, most((p) => p.x + p.s - p.y) + 2);
+	const walls = [
+		[x0, back - x0],
+		[back - y0, y0],
+		[right + y0, y0],
+		[x1, x1 - right],
+		[x1, front - x1],
+		[front - y1, y1],
+		[left + y1, y1],
+		[x0, x0 - left]
+	].map(([x, y]) => ({
+		x,
+		y
+	})), gate = mean(walls.slice(4, 6));
 	const town = middle("town")[0], out = {
 		spots,
 		roads: [],
-		yards: []
+		yards: [],
+		walls,
+		gate,
+		river: [],
+		bridge: {
+			x: gate.x + 5.5,
+			y: gate.y + 4.5
+		}
 	};
-	for (const ids of QUARTERS) {
+	const road = (ax, ay, bx, by, wide, bend) => {
+		const at = (t) => bezier([ax, ay], [(ax + bx) / 2 - (by - ay) * bend, (ay + by) / 2 + (bx - ax) * bend], [bx, by], t);
+		for (let i = 0; i < 8; i++) out.roads.push([
+			...at(i / 8),
+			...at((i + 1) / 8),
+			wide
+		]);
+	};
+	road(town.x, town.y, gate.x, gate.y, 1, .12);
+	road(gate.x, gate.y, gate.x + 10, gate.y + 10, 1, -.1);
+	const bx = (out.bridge.x - out.bridge.y) * 24, by = (out.bridge.x + out.bridge.y - 40) * 12, half = (a, b, c) => Array.from({ length: 12 }, (_, i) => bezier(a, b, c, i / 12));
+	out.river = [
+		[-5e3, by - 170],
+		...half([-1500, by - 170], [bx - 650, by + 78], [bx, by]),
+		...half([bx, by], [bx + 550, by - 66], [1500, by + 130]),
+		[1500, by + 130],
+		[5e3, by + 130]
+	];
+	for (const [i, ids] of QUARTERS.entries()) {
 		const all = ids.flatMap(middle), c = mean(all);
-		out.roads.push([
-			town.x,
-			town.y,
-			c.x,
-			c.y,
-			1
-		]);
-		if (ids.length > 1) for (const p of all) out.roads.push([
-			c.x,
-			c.y,
-			p.x + 1.9,
-			p.y + 1.9,
-			.6
-		]);
+		road(town.x, town.y, c.x, c.y, 1, i % 2 ? .22 : -.22);
+		if (ids.length > 1) all.forEach((p, n) => road(c.x, c.y, p.x + 1.9, p.y + 1.9, .6, n % 2 ? .2 : -.2));
 		else out.yards.push([
 			c.x,
 			c.y,
@@ -17985,6 +18018,2146 @@ function Annals({ state }) {
 		] }) }, i)), /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: ["🏰 나라를 세움", /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: day(0) })] }) })] })]
 	});
 }
+// src/ui/flow.ts
+/** 꺾은선(line)까지의 거리와 가장 가까운 토막의 번호 */
+function distance(x, y, line) {
+	let best = 1e400, at = 0;
+	for (let i = 0; i + 1 < line.length; i++) {
+		const [ax, ay] = line[i], dx = line[i + 1][0] - ax, dy = line[i + 1][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
+		if (d < best) {
+			best = d;
+			at = i;
+		}
+	}
+	return [best, at];
+}
+/** w x h칸(한 칸 cell px)이고 왼쪽 위가 (x0, y0)인 그림의 플로 맵. half: 강폭의 절반(px) */
+function flowMap(line, half, w, h, cell, x0, y0) {
+	const ox = Math.round(x0 / cell), oy = Math.round(y0 / cell), at = [], vx = [], vy = [], deep = [];
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+		const [d, i] = distance(x0 + (x + .5) * cell, y0 + (y + .5) * cell, line);
+		if (d >= half) continue;
+		const [a, b] = [line[i], line[i + 1]], dx = b[0] - a[0], dy = b[1] - a[1], long = Math.hypot(dx, dy) || 1, k = 1 - (d / half) ** 2, pace = .3 + .7 * k, swirl = Math.sin((x + ox) * .11) * Math.cos((y + oy) * .23) * .3;
+		at.push(y * w + x);
+		vx.push(dx / long * pace);
+		vy.push((dy / long + swirl) * pace);
+		deep.push(k);
+	}
+	return {
+		w,
+		h,
+		ox,
+		oy,
+		at: Int32Array.from(at),
+		vx: Float32Array.from(vx),
+		vy: Float32Array.from(vy),
+		deep: Float32Array.from(deep)
+	};
+}
+/** 이음매 없이 되풀이되는 물결 무늬(0~1). 흐르는 쪽으로 길쭉하다 */
+function ripple() {
+	const out = /* @__PURE__ */ new Float32Array(16384), ease = (t) => t * t * (3 - 2 * t);
+	const at = (x, y, o) => {
+		let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(o + 5, 0x4bf19f61);
+		n = Math.imul(n ^ n >>> 13, 0x41c64e6d);
+		return ((n ^ n >>> 16) >>> 0) / 4294967296;
+	};
+	for (let o = 0, part = .5; o < 3; o++, part /= 2) {
+		const nx = 4 << o, ny = 10 << o;
+		for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+			const u = x / 128 * nx, v = y / 128 * ny, i = Math.floor(u), j = Math.floor(v), a = ease(u - i), b = ease(v - j), p = (i, j) => at(i % nx, j % ny, o);
+			out[y * 128 + x] += part / .875 * (1 - Math.abs(2 * ((p(i, j) * (1 - a) + p(i + 1, j) * a) * (1 - b) + (p(i, j + 1) * (1 - a) + p(i + 1, j + 1) * a) * b) - 1));
+		}
+	}
+	return out;
+}
+/** 종족마다의 강: [깊은 곳, 얕은 곳, 물마루]의 색. 용족과 악마는 용암이 흐른다 */
+var RIVER = {
+	human: [
+		"26,58,68",
+		"66,110,112",
+		"206,230,226"
+	],
+	elf: [
+		"12,70,72",
+		"42,134,126",
+		"196,242,220"
+	],
+	darkelf: [
+		"34,16,66",
+		"92,48,156",
+		"214,160,255"
+	],
+	dwarf: [
+		"34,54,70",
+		"92,122,138",
+		"226,238,246"
+	],
+	orc: [
+		"66,32,22",
+		"128,70,46",
+		"214,158,120"
+	],
+	beast: [
+		"32,72,80",
+		"78,126,120",
+		"238,226,190"
+	],
+	dragon: [
+		"44,12,10",
+		"176,48,18",
+		"255,178,70"
+	],
+	angel: [
+		"44,104,124",
+		"126,188,196",
+		"255,252,232"
+	],
+	demon: [
+		"48,8,6",
+		"206,58,12",
+		"255,206,84"
+	],
+	undead: [
+		"26,40,34",
+		"72,92,74",
+		"164,184,150"
+	]
+};
+/** 밝기(0~255)마다의 색. 밝은 쪽이 물마루다 */
+function palette(race) {
+	const [deep, mid, crest] = (RIVER[race] ?? RIVER.human).map((c) => c.split(",").map(Number));
+	return Uint32Array.from({ length: 256 }, (_, i) => {
+		const n = i / 255, [a, b, t] = n < .68 ? [
+			deep,
+			mid,
+			n / .68
+		] : [
+			mid,
+			crest,
+			((n - .68) / .32) ** 1.6
+		], [r, g, l] = a.map((v, k) => Math.round(v + (b[k] - v) * t));
+		return (255 << 24 | l << 16 | g << 8 | r) >>> 0;
+	});
+}
+/** 흐른 시간(초)의 강을 out에 그린다. 무늬를 끝없이 밀면 늘어지므로, 반 박자 어긋난 두 벌을 번갈아 되돌리며 섞는다 */
+function pour(f, tile, colors, seconds, out) {
+	const p = seconds * .45 % 1, q = (p + .5) % 1, mix = Math.abs(1 - 2 * p), far = 34, m = 127;
+	for (let n = 0; n < f.at.length; n++) {
+		const i = f.at[n], x = i % f.w + f.ox, y = (i / f.w | 0) + f.oy, vx = f.vx[n] * far, vy = f.vy[n] * far;
+		const a = tile[(y * 2 - vy * p & m) * 128 + (x - vx * p & m)], b = tile[(y * 2 - vy * q + 61 & m) * 128 + (x - vx * q + 37 & m)], deep = f.deep[n];
+		out[i] = colors[Math.max(0, Math.min(255, ((a * (1 - mix) + b * mix) * 1.25 - .22 + (1 - deep) * .22) * 255 | 0))];
+	}
+}
+// src/ui/ground.ts
+/** 땅마다: 나무와 바위를 빌려 올 종족의 풍경 그림, [그림 번호, 폭(px), 몫]들, 빽빽함, 풀의 양, 언덕의 높이, 안개의 짙기(모두 0~1) */
+var WILDS = {
+	snow: {
+		race: "dwarf",
+		kinds: [[
+			3,
+			84,
+			6
+		], [
+			5,
+			52,
+			3
+		]],
+		dense: .34,
+		grass: .1,
+		lift: 1,
+		wet: .7
+	},
+	ice: {
+		race: "dwarf",
+		kinds: [[
+			5,
+			50,
+			1
+		]],
+		dense: .1,
+		grass: .04,
+		lift: .5,
+		wet: .8
+	},
+	forest: {
+		race: "elf",
+		kinds: [[
+			3,
+			86,
+			7
+		], [
+			5,
+			50,
+			2
+		]],
+		dense: .55,
+		grass: .4,
+		lift: .7,
+		wet: 1
+	},
+	meadow: {
+		race: "human",
+		kinds: [[
+			3,
+			82,
+			3
+		], [
+			5,
+			46,
+			2
+		]],
+		dense: .24,
+		grass: .45,
+		lift: .55,
+		wet: .55
+	},
+	canyon: {
+		race: "orc",
+		kinds: [[
+			5,
+			54,
+			3
+		], [
+			3,
+			76,
+			1
+		]],
+		dense: .2,
+		grass: .14,
+		lift: 1,
+		wet: .15
+	},
+	desert: {
+		race: "beast",
+		kinds: [[
+			5,
+			50,
+			3
+		], [
+			3,
+			78,
+			1
+		]],
+		dense: .12,
+		grass: .14,
+		lift: .8,
+		wet: .08
+	},
+	swamp: {
+		race: "undead",
+		kinds: [
+			[
+				3,
+				82,
+				4
+			],
+			[
+				5,
+				48,
+				2
+			],
+			[
+				4,
+				92,
+				1
+			]
+		],
+		dense: .38,
+		grass: .35,
+		lift: .15,
+		wet: 1.5
+	},
+	lava: {
+		race: "demon",
+		kinds: [
+			[
+				3,
+				76,
+				2
+			],
+			[
+				5,
+				50,
+				3
+			],
+			[
+				4,
+				92,
+				1
+			]
+		],
+		dense: .22,
+		grass: .1,
+		lift: .9,
+		wet: .4
+	}
+};
+var hash = (x, y, n) => {
+	let v = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(n + 3, 0x4bf19f61);
+	v = Math.imul(v ^ v >>> 13, 0x41c64e6d);
+	return ((v ^ v >>> 16) >>> 0) / 4294967296;
+};
+/** 강의 가운데 줄(px). 세계의 왼쪽에서 오른쪽까지, 성과 몬스터의 자리(spots)를 비켜 가는 가장 편한 길을 골라 베지어 곡선으로 잇는다 */
+function riverLine(spots, width, height) {
+	const COLS = 46, ROWS = 31, step = width / 45, lane = 26, home = (i) => height * (.8 - .58 * i / 45) + Math.sin(i * .5) * 150, at = (i, j) => [i * step, home(i) + (j - 15) * lane];
+	const bad = (p) => spots.reduce((n, s) => {
+		const d = Math.hypot(s[0] - p[0], s[1] + 10 - p[1]);
+		return d < 120 ? n + ((120 - d) / 120) ** 2 * 20 : n;
+	}, 0);
+	let cost = Array.from({ length: ROWS }, (_, j) => bad(at(0, j)));
+	const from = [];
+	for (let i = 1; i < COLS; i++) {
+		const next = [], back = [];
+		for (let j = 0; j < ROWS; j++) {
+			let best = 1e400, pick = j;
+			const p = at(i, j);
+			for (let q = Math.max(0, j - 5); q <= Math.min(30, j + 5); q++) {
+				const o = at(i - 1, q), c = cost[q] + ((j - q) / 4) ** 2 + bad([(o[0] + p[0]) / 2, (o[1] + p[1]) / 2]);
+				if (c < best) {
+					best = c;
+					pick = q;
+				}
+			}
+			next.push(best + bad(p));
+			back.push(pick);
+		}
+		from.push(back);
+		cost = next;
+	}
+	let j = cost.indexOf(Math.min(...cost));
+	const nodes = [at(45, j)];
+	for (let i = 44; i >= 0; i--) {
+		j = from[i][j];
+		nodes.unshift(at(i, j));
+	}
+	const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], out = [[-200, nodes[0][1]], nodes[0]];
+	for (let i = 1; i < nodes.length - 1; i++) for (let n = 0; n < 5; n++) out.push(bezier(mid(nodes[i - 1], nodes[i]), nodes[i], mid(nodes[i], nodes[i + 1]), n / 5));
+	return [
+		...out,
+		nodes.at(-1),
+		[width + 200, nodes.at(-1)[1]]
+	];
+}
+/** 이 네모(px)에 서는 나무, 바위와 풀(n이 0). 어떻게 나눠 불러도 같은 자리에 같은 것이 선다. 성과 몬스터, 강은 비켜 선다 */
+function groves(x0, y0, x1, y1, landAt, spots, river) {
+	const GX = 58, GY = 44, out = [], ease = (t) => t * t * (3 - 2 * t);
+	const patch = (x, y) => {
+		const u = x / 330, v = y / 260, i = Math.floor(u), j = Math.floor(v), a = ease(u - i), b = ease(v - j), h = (i, j) => hash(i, j, 9);
+		return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b;
+	};
+	for (let j = Math.floor(y0 / GY); j * GY < y1; j++) for (let i = Math.floor(x0 / GX); i * GX < x1; i++) {
+		const x = (i + .15 + hash(i, j, 0) * .7) * GX, y = (j + .15 + hash(i, j, 1) * .7) * GY;
+		if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
+		const land = landAt(x, y), w = WILDS[land], tree = hash(i, j, 2) < w.dense * Math.max(0, patch(x, y) * 3.2 - .7);
+		if (!tree && hash(i, j, 3) > w.grass) continue;
+		if (spots.some((s) => Math.abs(s[0] - x) < 74 && y - s[1] > -58 && y - s[1] < (tree ? 120 : 50)) || distance(x, y, river)[0] < (tree ? 46 : 32)) continue;
+		if (!tree) {
+			out.push({
+				x,
+				y,
+				land,
+				n: 0,
+				w: 0,
+				flip: false
+			});
+			continue;
+		}
+		let roll = hash(i, j, 4) * w.kinds.reduce((n, k) => n + k[2], 0);
+		const kind = w.kinds.find((k) => (roll -= k[2]) < 0) ?? w.kinds[0];
+		out.push({
+			x,
+			y,
+			land,
+			n: kind[0],
+			w: kind[1] * (.8 + hash(i, j, 5) * .4),
+			flip: hash(i, j, 6) < .5
+		});
+	}
+	return out.sort((a, b) => a.y - b.y);
+}
+// src/ui/model.ts
+var UP = 24;
+var show = ([x, y, z]) => [(x - y) * 24, (x + y) * 12 - z * UP];
+var SUN = [
+	-.37,
+	.68,
+	.63
+];
+var EYE = [
+	1,
+	1,
+	.82
+];
+/** 아래 모양(z0)과 위 모양(z1)을 이어 만든 덩어리에서 보이는 옆면과 윗면 */
+function loft(low, high, z0, z1, stuff, top = stuff) {
+	const cx = low.reduce((n, p) => n + p[0], 0) / low.length, cy = low.reduce((n, p) => n + p[1], 0) / low.length, out = [];
+	low.forEach((a, i) => {
+		const j = (i + 1) % low.length, b = low[j], c = high[j], d = high[i], dx = b[0] - a[0], dy = b[1] - a[1], ex = (c[0] + d[0] - a[0] - b[0]) / 2, ey = (c[1] + d[1] - a[1] - b[1]) / 2, ez = z1 - z0;
+		let n = [
+			dy * ez,
+			-dx * ez,
+			dx * ey - dy * ex
+		];
+		if (n[0] * ((a[0] + b[0]) / 2 - cx) + n[1] * ((a[1] + b[1]) / 2 - cy) < 0) n = n.map((v) => -v);
+		const long = Math.hypot(...n) || 1, dot = (v) => n.reduce((s, x, k) => s + x * v[k], 0) / long;
+		if (dot(EYE) <= 0) return;
+		const [l, r] = show([...a, 0])[0] < show([...b, 0])[0] ? [[a, d], [b, c]] : [[b, c], [a, d]];
+		out.push({
+			at: [
+				show([...l[0], z0]),
+				show([...r[0], z0]),
+				show([...r[1], z1]),
+				show([...l[1], z1])
+			],
+			light: Math.max(0, dot(SUN)),
+			stuff
+		});
+	});
+	if (top) out.push({
+		at: high.map((p) => show([...p, z1])),
+		light: SUN[2],
+		stuff: top
+	});
+	return out;
+}
+var ring = (x, y, n, r) => Array.from({ length: n }, (_, i) => {
+	const a = (i + .5) / n * Math.PI * 2;
+	return [x + r * Math.cos(a), y + r * Math.sin(a)];
+});
+var CONE = [[1.25, 0], [0, 1.9]], SPIRE = [
+	[1.2, 0],
+	[.55, .8],
+	[0, 2.9]
+], DOME = [
+	[1.12, 0],
+	[1.05, .4],
+	[.75, .9],
+	[.32, 1.2],
+	[0, 1.7]
+], HORN = [
+	[1.1, 0],
+	[.42, .7],
+	[.2, 1.7],
+	[0, 2.7]
+];
+var STYLES = {
+	human: {
+		sides: 12,
+		cap: CONE,
+		wall: "196,182,156",
+		roof: "78,100,152"
+	},
+	elf: {
+		sides: 10,
+		cap: SPIRE,
+		wall: "210,200,172",
+		roof: "108,136,72"
+	},
+	darkelf: {
+		sides: 6,
+		cap: SPIRE,
+		wall: "104,90,124",
+		roof: "112,70,172"
+	},
+	dwarf: {
+		sides: 4,
+		cap: [
+			[1.25, 0],
+			[.7, .8],
+			[.5, .85],
+			[.5, 1.2],
+			[0, 1.5]
+		],
+		metal: true,
+		wall: "142,140,140",
+		roof: "124,84,54"
+	},
+	orc: {
+		sides: 7,
+		cap: CONE,
+		stakes: true,
+		wall: "124,92,66",
+		roof: "132,52,44"
+	},
+	beast: {
+		sides: 8,
+		cap: CONE,
+		stakes: true,
+		wall: "158,122,80",
+		roof: "164,92,46"
+	},
+	dragon: {
+		sides: 5,
+		cap: HORN,
+		wall: "104,88,86",
+		roof: "134,46,40"
+	},
+	angel: {
+		sides: 12,
+		cap: DOME,
+		metal: true,
+		wall: "226,218,198",
+		roof: "208,168,86"
+	},
+	demon: {
+		sides: 5,
+		cap: HORN,
+		wall: "76,56,56",
+		roof: "146,36,26"
+	},
+	undead: {
+		sides: 6,
+		cap: SPIRE,
+		wall: "128,132,120",
+		roof: "72,92,84"
+	}
+};
+/** 성을 두른 성벽. walls: 성벽이 지나는 꼭짓점들, gate: 성문의 가운데. 석기 시대는 말뚝 울타리, 청동기 시대는 돌벽, 철기 시대는 지붕을 얹은 탑까지 선다. 중앙성 레벨이 오르면 높아지고 탑이 촘촘해진다 */
+function rampart(walls, gate, bridge, race, age, level) {
+	const style = STYLES[race] ?? STYLES.human, rank = age === "primitive" ? 0 : age === "bronze" ? 1 : 2, stakes = style.stakes || rank === 0, models = [], parts = [], known = /* @__PURE__ */ new Map();
+	const tall = .65 + rank * .14 + Math.min(level, 10) * .04, skin = stakes ? "wood" : "wall", every = 13 - Math.min(level, 10) * .6;
+	const put = (x, y, key, make) => {
+		let model = known.get(key);
+		if (model === void 0) {
+			model = models.push(make()) - 1;
+			known.set(key, model);
+		}
+		parts.push({
+			x,
+			y,
+			model
+		});
+	};
+	let s = 5;
+	const rnd = () => (s = s * 48271 % 0x7fffffff) / 0x7fffffff;
+	const tower = (x, y, r, h) => put(x, y, `tower${r}`, () => {
+		const faces = [...loft(ring(0, 0, style.sides, r * 1.14), ring(0, 0, style.sides, r), 0, h, skin), ...loft(ring(0, 0, style.sides, r * 1.18), ring(0, 0, style.sides, r * 1.18), h, h + .16, skin)];
+		if (rank === 2) style.cap.slice(1).forEach(([b, z], i) => {
+			const [a, y0] = style.cap[i];
+			faces.push(...loft(ring(0, 0, style.sides, r * a), ring(0, 0, style.sides, r * b), h + .16 + y0 * r, h + .16 + z * r, "roof", null));
+		});
+		else faces.push(...ring(0, 0, style.sides, r).sort((a, b) => a[0] + a[1] - b[0] - b[1]).flatMap(([a, b]) => loft(ring(a, b, 4, .2), ring(a, b, 4, stakes ? 0 : .2), h + .16, h + .42, skin)));
+		return faces;
+	});
+	const wall = (a, b) => {
+		const long = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / long, uy = (b.y - a.y) / long, n = Math.max(1, Math.round(long / (stakes ? .44 : 1.1)));
+		for (let i = 0; i < n; i++) {
+			const x = a.x + ux * long * (i + .5) / n, y = a.y + uy * long * (i + .5) / n;
+			if (stakes) {
+				const kind = Math.floor(rnd() * 6), h = tall * (.9 + kind * .04), r = .25 + kind * 2 % 5 * .012;
+				put(x, y, `stake${kind}`, () => [...loft(ring(0, 0, 6, r), ring(0, 0, 6, r * .9), 0, h, "wood", null), ...loft(ring(0, 0, 6, r * .9), ring(0, 0, 6, 0), h, h + .34, "wood", null)]);
+				continue;
+			}
+			put(x, y, `wall${[
+				ux,
+				uy,
+				long / n
+			].map((v) => v.toFixed(2))}`, () => {
+				const at = (t, side) => [ux * long / n * t - uy * side, uy * long / n * t + ux * side], box = (t0, t1, w0, w1) => [
+					at(t0, w0),
+					at(t1, w0),
+					at(t1, w1),
+					at(t0, w1)
+				];
+				const body = box(-.53, .53, -.32, .32), teeth = [[-.34, -.16], [.16, .34]].map(([p, q]) => box(-.3, .25, p, q)).sort((p, q) => p[0][0] + p[0][1] - q[0][0] - q[0][1]);
+				return [...loft(body, body, 0, tall, "wall").filter((_, k, l) => k === l.length - 1 || !end(l[k])), ...teeth.flatMap((p) => loft(p, p, tall, tall + .24, "wall"))];
+				function end(f) {
+					const [a, b] = f.at, dx = (b[0] - a[0]) / 24, dy = (b[1] - a[1]) / 12;
+					return Math.abs((dx + dy) / 2 * ux + (dy - dx) / 2 * uy) < .1;
+				}
+			});
+		}
+	};
+	const run = (a, b) => {
+		const n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / every)), at = (i) => ({
+			x: a.x + (b.x - a.x) * i / n,
+			y: a.y + (b.y - a.y) * i / n
+		});
+		for (let i = 0; i < n; i++) {
+			wall(at(i), at(i + 1));
+			if (i) tower(at(i).x, at(i).y, .62, tall + .3);
+		}
+	};
+	walls.forEach((a, i) => {
+		const b = walls[(i + 1) % walls.length];
+		tower(a.x, a.y, .85, tall + .45);
+		if (Math.abs((a.x + b.x) / 2 - gate.x) > .01 || Math.abs((a.y + b.y) / 2 - gate.y) > .01) return run(a, b);
+		const long = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / long, uy = (b.y - a.y) / long, p = (t) => [gate.x + ux * t, gate.y + uy * t], g = (t, w) => [ux * t - uy * w, uy * t + ux * w];
+		run(a, {
+			x: p(-1.9)[0],
+			y: p(-1.9)[1]
+		});
+		run({
+			x: p(1.9)[0],
+			y: p(1.9)[1]
+		}, b);
+		put(gate.x, gate.y, "gate", () => {
+			const h = tall + .4, slab = [
+				g(-1.5, -.35),
+				g(1.5, -.35),
+				g(1.5, .35),
+				g(-1.5, .35)
+			], face = ux - uy > 0 ? .36 : -.36;
+			const arch = (half, high) => [
+				show([...g(-half, face), 0]),
+				show([...g(half, face), 0]),
+				...Array.from({ length: 13 }, (_, i) => bezier([half, high * .5], [half, high], [0, high * 1.02], i / 12)).map(([t, z]) => show([...g(t, face), z])),
+				...Array.from({ length: 13 }, (_, i) => bezier([0, high * 1.02], [-half, high], [-half, high * .5], i / 12)).map(([t, z]) => show([...g(t, face), z]))
+			];
+			return [
+				...loft(slab, slab, 0, h, skin),
+				{
+					at: arch(.92, h * .86),
+					light: .75,
+					stuff: "trim"
+				},
+				{
+					at: arch(.76, h * .76),
+					light: 0,
+					stuff: "dark"
+				}
+			];
+		});
+		for (const t of [-1.9, 1.9]) tower(...p(t), .95, tall + .6);
+	});
+	put(bridge.x, bridge.y, "bridge", () => Array.from({ length: 12 }, (_, i) => {
+		const d = Math.SQRT1_2, t = i * .55 - 3.3, z = bezier([0, .12], [0, .95], [0, .12], (i + .5) / 12)[1], box = (w0, w1) => [
+			[t, w0],
+			[t + .56, w0],
+			[t + .56, w1],
+			[t, w1]
+		].map(([a, w]) => [(a - w) * d, (a + w) * d]);
+		return [...loft(box(-1, 1), box(-1, 1), z - .12, z, "wood"), ...[-1.1, .92].flatMap((w) => loft(box(w, w + .18), box(w, w + .18), z - .12, z + .34, skin))];
+	}).flat());
+	parts.sort((a, b) => a.x + a.y - b.x - b.y);
+	return {
+		models,
+		parts
+	};
+}
+/** L-시스템: 글자마다 정한 규칙으로 문장을 되풀이해 늘린다. F는 뻗고, +와 -는 돌고, [ ]는 가지를 치고 돌아온다. X는 끝눈이다 */
+function grow(axiom, rules, times) {
+	for (let i = 0; i < times; i++) axiom = [...axiom].map((c) => rules[c] ?? c).join("");
+	return axiom;
+}
+/** 문장을 따라 그리며 식물을 키운다. seed가 다르면 꺾이는 각도와 길이가 달라진다 */
+function plant(text, turn, step, seed) {
+	let s = seed * 7919 + 17;
+	const rnd = () => (s = s * 48271 % 0x7fffffff) / 0x7fffffff - .5;
+	let x = 0, y = 0, a = 0, depth = 0, tall = 0;
+	const back = [], out = {
+		lines: [],
+		leaves: [],
+		tall: 0
+	};
+	for (const c of text) if (c === "F") {
+		const long = step * (1 + rnd() * .6), b = a + rnd() * .35, cx = x + Math.sin(a) * long * .5, cy = y - Math.cos(a) * long * .5, nx = cx + Math.sin(b) * long * .5, ny = cy - Math.cos(b) * long * .5;
+		out.lines.push([
+			x,
+			y,
+			cx,
+			cy,
+			nx,
+			ny,
+			Math.max(.5, 3.2 * .62 ** depth)
+		]);
+		[x, y, a] = [
+			nx,
+			ny,
+			b
+		];
+		tall = Math.max(tall, -y);
+	} else if (c === "+" || c === "-") a += (c === "+" ? 1 : -1) * turn * (1 + rnd() * .5);
+	else if (c === "[") {
+		back.push([
+			x,
+			y,
+			a
+		]);
+		depth++;
+	} else if (c === "]") {
+		[x, y, a] = back.pop();
+		depth--;
+	} else if (c === "X") out.leaves.push([x, y]);
+	out.tall = tall;
+	return out;
+}
+/** 종족마다의 덤불과 풀. rule: 끝눈 X가 자라는 모양, leaf: 잎의 색(없으면 마른 가지), size: 잎의 크기(px), bark: 가지, grass: 풀의 색 */
+var FLORA = {
+	human: {
+		rule: "F[+X][-X]FX",
+		turn: .5,
+		leaf: "112,134,58",
+		size: 5,
+		bark: "92,72,48",
+		grass: "104,128,54"
+	},
+	elf: {
+		rule: "F[+X]F[-X]+X",
+		turn: .45,
+		leaf: "122,158,62",
+		size: 5,
+		bark: "104,88,58",
+		grass: "112,140,58"
+	},
+	darkelf: {
+		rule: "F[-X][+X]F-X",
+		turn: .6,
+		leaf: "126,82,186",
+		size: 4,
+		bark: "58,46,74",
+		grass: "98,76,138"
+	},
+	dwarf: {
+		rule: "F[+X][-X]F[+X][-X]X",
+		turn: 1.15,
+		leaf: "78,98,76",
+		size: 3.4,
+		bark: "84,70,58",
+		grass: "128,130,116"
+	},
+	orc: {
+		rule: "F[+X]F[-X]-X",
+		turn: .7,
+		leaf: null,
+		size: 0,
+		bark: "108,82,62",
+		grass: "158,110,66"
+	},
+	beast: {
+		rule: "F[+X][-X]FX",
+		turn: .62,
+		leaf: "196,118,46",
+		size: 5,
+		bark: "98,70,44",
+		grass: "186,154,82"
+	},
+	dragon: {
+		rule: "F[-X]F[+X]-X",
+		turn: .75,
+		leaf: "122,66,56",
+		size: 3,
+		bark: "78,62,60",
+		grass: "110,76,68"
+	},
+	angel: {
+		rule: "F[+X][-X]FX",
+		turn: .4,
+		leaf: "222,190,104",
+		size: 4.4,
+		bark: "178,162,134",
+		grass: "200,184,126"
+	},
+	demon: {
+		rule: "F[+X]F[-X]+X",
+		turn: .8,
+		leaf: "232,92,30",
+		size: 1.8,
+		bark: "52,34,32",
+		grass: "112,46,30"
+	},
+	undead: {
+		rule: "F[-X]F[+X]+X",
+		turn: .72,
+		leaf: null,
+		size: 0,
+		bark: "116,116,104",
+		grass: "112,118,98"
+	}
+};
+// src/ui/scatter.ts
+/** 조각마다 그리는 폭(px)과 어울리는 자리. 그림은 v-<종족>-<번호>.webp. hill: 마을 뒤쪽의 큰 지형, tall: 나무, mid: 연못이나 들판, low: 바위와 풀, mark: 종족을 나타내는 것 */
+var PIECES = [
+	{
+		n: 1,
+		w: 330,
+		at: "hill"
+	},
+	{
+		n: 2,
+		w: 330,
+		at: "hill"
+	},
+	{
+		n: 3,
+		w: 170,
+		at: "tall"
+	},
+	{
+		n: 4,
+		w: 175,
+		at: "mid"
+	},
+	{
+		n: 5,
+		w: 92,
+		at: "low"
+	},
+	{
+		n: 6,
+		w: 150,
+		at: "mark"
+	}
+];
+/** 노멀 맵 조명: 높이(high)에서 칸마다 표면이 향하는 방향을 구해, (lx, ly) 쪽 위에서 오는 빛을 얼마나 받는지 잰다. 평평한 땅이 0이고 -1(그늘)에서 1(볕)까지다. 가장자리는 반대쪽과 이어진다.
+rough: 칸마다의 거칠기(0 매끈함, 1 거침). 있으면 매끈한 곳에서 빛 쪽으로 기운 면이 더 반짝인다 */
+function lit(high, w, h, lx, ly, steep, rough) {
+	const out = new Float32Array(w * h), lz = Math.sqrt(1 - lx * lx - ly * ly), half = Math.hypot(lx, ly, lz + 1), hz = (lz + 1) / half;
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+		const row = y * w, nx = (high[row + (x + w - 1) % w] - high[row + (x + 1) % w]) * steep, ny = (high[(y + h - 1) % h * w + x] - high[(y + 1) % h * w + x]) * steep;
+		const long = Math.hypot(nx, ny, 1), r = rough?.[row + x] ?? 1, sharp = 4 + 60 * (1 - r) ** 2;
+		const shine = r < 1 ? (1 - r) * (Math.max(0, (nx * lx + ny * ly + lz + 1) / long / half) ** sharp - hz ** sharp) : 0;
+		out[row + x] = Math.max(-1, Math.min(1, ((nx * lx + ny * ly + lz) / long - lz) / (1 - lz) + shine));
+	}
+	return out;
+}
+/** 스스로 빛나는 곳(이미시브)만 남긴다: 불과 용암의 밝은 주황, 마법의 밝은 보라. 햇빛을 받은 짚이나 금처럼 그보다 어두운 노랑은 지운다. from: 빛나기 시작하는 붉은색의 밝기 */
+function emissive(data, from = 215) {
+	for (let i = 0; i < data.length; i += 4) {
+		const r = data[i], g = data[i + 1], b = data[i + 2], fire = Math.min((r - from) / 30, (r - b - 110) / 40), magic = Math.min((b - 190) / 40, (b - g - 75) / 40);
+		data[i + 3] = data[i + 3] * Math.max(0, Math.min(1, Math.max(fire, magic)));
+	}
+}
+/** 절차적 노이즈. 큰 물결(wave칸)부터 절반씩 줄여 겹친다. 화면이 세로로 절반 눕혀져 있어 세로로 두 배 촘촘하다. 같은 seed는 늘 같다. (ox, oy): 왼쪽 위 칸의 번호. 이어진 땅을 나눠 그릴 때 쓴다 */
+function noise(seed, w, h, size, times, ox = 0, oy = 0) {
+	let s = 11;
+	for (const c of seed) s = Math.imul(s, 31) + c.charCodeAt(0) | 0;
+	const at = (x, y, o) => {
+		let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(o + s, 0x4bf19f61);
+		n = Math.imul(n ^ n >>> 13, 0x41c64e6d);
+		return ((n ^ n >>> 16) >>> 0) / 4294967296;
+	};
+	const ease = (t) => t * t * (3 - 2 * t), high = new Float32Array(w * h);
+	for (let o = 0, wave = size, part = 1; o < times; o++, wave /= 2, part *= .5) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+		const u = (x + ox) / wave, v = (y + oy) * 2 / wave, i = Math.floor(u), j = Math.floor(v), a = ease(u - i), b = ease(v - j);
+		high[y * w + x] += part * ((at(i, j, o) * (1 - a) + at(i + 1, j, o) * a) * (1 - b) + (at(i, j + 1, o) * (1 - a) + at(i + 1, j + 1, o) * a) * b);
+	}
+	return high;
+}
+/** 노이즈 지형: 마을 둘레 땅의 높이. w x h칸(한 칸 cell px)이고 0에서 1까지다. 건물이 서는 마을 안은 평평하고, 마을에서 멀수록 솟는다. 들어 올린 땅 밑이 비지 않게 화면 맨 아래는 다시 평평해진다. side, W, H는 scatter와 같다. flat: 강과 성벽이 지나는 줄들. 그 둘레는 평평하다 */
+function terrain(seed, w, h, cell, side, W, H, flat = []) {
+	const out = noise(`${seed}hill`, w, h, 34, 3);
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+		const a = (x - w / 2) * cell * 2 / W, b = (y - h / 2) * cell * 2 / H + side, u = (a + b) / 2, v = (b - a) / 2, away = Math.max(0, Math.min(1, (Math.max(-u, -v, u - side, v - side) - .2) / 2.2)), i = y * w + x;
+		out[i] = Math.max(0, Math.min(1, (out[i] - .55) * 1.5)) * away * away * (3 - 2 * away) * Math.min(1, (h - 1 - y) * cell / 200);
+		if (out[i] && flat.length) {
+			const n = Math.max(0, Math.min(1, (Math.min(...flat.map((l) => distance((x - w / 2) * cell, (y - h / 2) * cell, l)[0])) - 50) / 200));
+			out[i] *= n * n * (3 - 2 * n);
+		}
+	}
+	return out;
+}
+/** 높이 안개의 짙기(0~1). 낮은 골짜기와 강가에 고이고 언덕 위로 갈수록 옅다. 건물이 잘 보이게 마을 안은 거의 걷는다. hills는 terrain의 결과이고 나머지는 terrain과 같다 */
+function mist(seed, w, h, cell, side, W, H, hills, river) {
+	const out = noise(`${seed}fog`, w, h, 44, 3);
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+		const px = (x - w / 2) * cell, py = (y - h / 2) * cell, a = px * 2 / W, b = py * 2 / H + side, u = (a + b) / 2, v = (b - a) / 2, out1 = Math.max(.06, Math.min(1, .4 + Math.max(-u, -v, u - side, v - side) / 2)), i = y * w + x;
+		out[i] = Math.min(1, (Math.max(0, out[i] - .62) * 1.5 + .5 * Math.exp(-distance(px, py, river)[0] / 70)) * out1 * Math.exp(-hills[i] * 6));
+	}
+	return out;
+}
+/** 땅의 굴곡을 왼쪽 위에서 비춘 명암. w x h칸이고 -1(그늘)에서 1(볕)까지다. hills: 함께 비출 지형의 높이 */
+function relief(seed, w, h, hills, ox = 0, oy = 0) {
+	const high = noise(seed, w, h, 56, 4, ox, oy);
+	if (hills) for (let i = 0; i < high.length; i++) high[i] += hills[i] * 1.6;
+	const out = lit(high, w, h, -.55, -.55, 9), far = 7;
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+		let sum = 0;
+		for (const [dx, dy] of [
+			[far, 0],
+			[-7, 0],
+			[0, 3],
+			[0, -3]
+		]) sum += high[Math.max(0, Math.min(h - 1, y + dy)) * w + Math.max(0, Math.min(w - 1, x + dx))];
+		out[y * w + x] = Math.max(-1, out[y * w + x] - Math.max(0, sum / 4 - high[y * w + x]) * 2.5);
+	}
+	return out;
+}
+/** (x, y)가 선분들(lines) 가운데 하나에서 gap보다 가까운지 */
+var near = (x, y, lines, gap) => lines.some(([ax, ay, bx, by]) => {
+	const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+	return Math.hypot(x - ax - t * dx, y - ay - t * dy) < gap;
+});
+/** 덤불(bush)과 풀을 심을 자리. 길, 성벽, 건물을 비켜 여러 포기가 모여 난다. kind: 여러 모양 가운데 몇 번째인지. 먼 것부터 차례로 준다 */
+function sow(seed, side, halfW, halfH, W, H, rooms, kinds) {
+	let s = 23;
+	for (const c of seed) s = (s * 31 + c.charCodeAt(0)) % 0x7fffffff;
+	const rnd = () => (s = s * 48271 % 0x7fffffff) / 0x7fffffff, out = [];
+	for (let i = 0; i < 420; i++) {
+		const cx = (rnd() * 2 - 1) * halfW, cy = (rnd() * 2 - 1) * halfH, bush = i % 4 === 0;
+		for (let n = bush ? 1 : 3 + Math.floor(rnd() * 5); n; n--) {
+			const px = cx + (rnd() - .5) * 70, py = cy + (rnd() - .5) * 36, x = (px * 2 / W + py * 2 / H + side) / 2, y = (py * 2 / H + side - px * 2 / W) / 2;
+			if (near(x, y, rooms.roads, .75) || near(x, y, rooms.walls, .7) || distance(px, py, rooms.river)[0] < 44 || rooms.boxes.some(([bx, by, bw]) => Math.abs(px - bx) < bw / 2 + 12 && py < by + 12 && py > by - bw / 2 - 8)) continue;
+			out.push({
+				x,
+				y,
+				bush,
+				kind: Math.floor(rnd() * kinds)
+			});
+		}
+	}
+	return out.sort((a, b) => a.x + a.y - b.x - b.y);
+}
+var CORNER = 2.3;
+/** 조각을 세울 자리(마을 한 변이 side인 좌표). W, H: 거리 1의 화면 크기. 마을을 덮지 않고 서로 겹치지 않는다. 같은 도시는 늘 같은 모습이다. tall: 조각마다 폭에 대한 높이 */
+function scatter(seed, side, halfW, halfH, W, H, tall, rooms) {
+	let s = 7;
+	for (const c of seed) s = (s * 31 + c.charCodeAt(0)) % 0x7fffffff;
+	const rnd = () => (s = s * 48271 % 0x7fffffff) / 0x7fffffff, out = [];
+	const put = (n, x, y, w, room = 0) => {
+		const r = w / W * .42, px = (x - y) * W / 2, py = (x + y - side) * H / 2;
+		if (near(x, y, rooms.walls, r + .5) || near(x, y, rooms.roads, r + .7) || distance(px, py, rooms.river)[0] < 40 + w * .3) return;
+		const inside = x > -r && y > -r && x < side + r && y < side + r && Math.min(x, side - x) + Math.min(y, side - y) > CORNER - r;
+		if (inside && (n !== 5 && n !== 3 || rooms.boxes.some(([bx, by, bw, bh]) => Math.abs(px - bx) < (w + bw) / 2 + 4 && py + w * .17 > by - bh && py + w * .17 - w * tall(n) < by + 6))) return;
+		if (Math.abs(px) > halfW + w / 2 || py < -halfH - 40 || py > halfH + w) return;
+		const inner = Math.max(0, Math.abs(px) - w / 2), edge = Math.min((side * W / 2 - inner) / 2, (side - CORNER) * H / 2);
+		if (!inside && edge > 0 && py > 0 && py + r * H / 2 - w * tall(n) < edge - 10) return;
+		if (out.some((o) => Math.hypot(o.x - x, o.y - y) < (r + o.w / W * .42) * .95 + room)) return;
+		out.push({
+			n,
+			x,
+			y,
+			w,
+			flip: (n === 3 || n === 5) && rnd() < .5
+		});
+	};
+	const any = (at) => {
+		const l = PIECES.filter((p) => p.at === at);
+		return l[Math.floor(rnd() * l.length)];
+	};
+	put(1, -1.7, side * .3 - 1.2, 330);
+	put(2, side * .3 - .6, -2.1, 330);
+	put(6, side + 1.5, side * .55, 150);
+	put(6, side * .1, side + 1.5, 150);
+	put(4, side + 1.1, side + 1.3, 175);
+	const reach = (halfW / (W / 2) + halfH / (H / 2)) / 2 + 2;
+	for (let i = 0; i < 1400; i++) {
+		const x = side / 2 + (rnd() * 2 - 1) * reach, y = side / 2 + (rnd() * 2 - 1) * reach;
+		const gap = Math.max(-x, -y, x - side, y - side), back = x + y < side * .7, roll = rnd();
+		const p = any(gap < .9 ? "low" : back && gap > 1.6 && roll < .45 ? "hill" : roll < .62 ? "tall" : roll < .7 ? "mid" : roll < .72 ? "mark" : "low");
+		put(p.n, x, y, p.w * (.8 + rnd() * .35), back ? 0 : rnd() * .9);
+	}
+	for (let i = 0; i < 700; i++) {
+		const n = rnd() < .4 ? 3 : 5;
+		put(n, rnd() * side, rnd() * side, (n === 3 ? 120 : 70) * (.8 + rnd() * .35), .5 + rnd());
+	}
+	return out.sort((a, b) => a.x + a.y - b.x - b.y);
+}
+// src/ui/paint.ts
+/** 빈 캔버스 */
+var sheet = (w, h) => {
+	const c = document.createElement("canvas");
+	c.width = Math.ceil(w);
+	c.height = Math.ceil(h);
+	return [c, c.getContext("2d")];
+};
+var cache = /* @__PURE__ */ new Map();
+var load$1 = (src) => {
+	let p = cache.get(src);
+	if (!p) {
+		p = new Promise((done) => {
+			const i = new Image();
+			i.onload = () => done(i);
+			i.onerror = () => {
+				cache.delete(src);
+				done(null);
+			};
+			i.src = src;
+		});
+		cache.set(src, p);
+	}
+	return p;
+};
+/** 그림에서 스스로 빛나는 곳만 남긴 것 */
+var lamps = /* @__PURE__ */ new Map();
+function lamp(i) {
+	let c = lamps.get(i.src);
+	if (!c) {
+		c = document.createElement("canvas");
+		c.width = i.naturalWidth;
+		c.height = i.naturalHeight;
+		lamps.set(i.src, c);
+		const q = c.getContext("2d");
+		q.drawImage(i, 0, 0);
+		const d = q.getImageData(0, 0, c.width, c.height);
+		emissive(d.data);
+		q.putImageData(d, 0, 0);
+	}
+	return c;
+}
+function stamp(k, x0, y0, x1, y1, paint) {
+	const [c, q] = sheet((x1 - x0 + 4) * k, (y1 - y0 + 4) * k);
+	q.setTransform(k, 0, 0, k, (2 - x0) * k, (2 - y0) * k);
+	paint(q);
+	return (to, x, y) => to.drawImage(c, x + x0 - 2, y + y0 - 2, c.width / k, c.height / k);
+}
+var grown = /* @__PURE__ */ new Map();
+/** 종족의 땅에 나는 덤불(L-시스템)과 풀(베지어 곡선) */
+function sprigs(race, k) {
+	const key = `${race}${k}`, old = grown.get(key);
+	if (old) return old;
+	const flora = FLORA[race] ?? FLORA.human, text = grow("X", { X: flora.rule }, 4), curve = (q, [x0, y0, cx, cy, x1, y1, wide], color) => {
+		q.strokeStyle = color;
+		q.lineWidth = wide;
+		q.beginPath();
+		q.moveTo(x0, y0);
+		q.quadraticCurveTo(cx, cy, x1, y1);
+		q.stroke();
+	};
+	const made = {
+		bushes: Array.from({ length: 6 }, (_, n) => {
+			const p = plant(text, flora.turn, 3.6 + n % 3 * .7, n + 1);
+			return stamp(k, -45, -p.tall - 8, 45, 8, (q) => {
+				q.lineCap = "round";
+				q.fillStyle = "rgba(10,14,10,.3)";
+				q.beginPath();
+				q.ellipse(6, 1, 20, 6, 0, 0, 7);
+				q.fill();
+				for (const l of p.lines) curve(q, l, `rgb(${flora.bark})`);
+				if (flora.leaf) p.leaves.forEach(([x, y], i) => {
+					const up = Math.max(0, Math.min(1, .35 - y / p.tall * .4 - x / 60 + i * 7 % 10 / 20));
+					q.fillStyle = `rgb(${flora.leaf.split(",").map((v) => Math.round(Number(v) * (.42 + up * .62)))})`;
+					q.beginPath();
+					q.ellipse(x, y, flora.size * .42, flora.size * .2, i * 2.4, 0, 7);
+					q.fill();
+				});
+			});
+		}),
+		tufts: Array.from({ length: 6 }, (_, n) => stamp(k, -10, -16, 10, 3, (q) => {
+			q.lineCap = "round";
+			for (let i = 0; i < 9; i++) {
+				const lean = (i - 4) * 1.5 + (n * 7 + i * 5) % 4 - 1.5, high = 7 + (n * 5 + i * 3) % 7;
+				curve(q, [
+					(i - 4) * .9,
+					0,
+					(i - 4) * .9,
+					-high * .7,
+					lean,
+					-high,
+					1.1
+				], `rgb(${flora.grass.split(",").map((v) => Math.round(Number(v) * (.55 + i * 4 % 9 * .05)))})`);
+			}
+		}))
+	};
+	grown.set(key, made);
+	return made;
+}
+/** 평평하게 그린 땅의 화소를 높이만큼 위로 옮긴다. 먼 줄부터 옮겨 앞 언덕이 뒤를 가리고, 벌어진 틈은 같은 화소로 메운다. hills: 한 칸이 cell px인 w x h의 높이, k: 1px의 화소 수, (l, t): 왼쪽 위의 좌표. 자리마다 얼마나 솟았는지(px) 재는 함수를 준다 */
+function heave(g, hills, w, h, cell, high, k, l, t) {
+	const { width, height } = g.canvas, image = g.getImageData(0, 0, width, height), dots = new Uint32Array(image.data.buffer), done = new Int32Array(width).fill(-1), line = new Float32Array(w + 1);
+	for (let y = 0; y < height; y++) {
+		const v = y / k / cell, j = Math.min(h - 1, Math.floor(v)), m = Math.min(h - 1, j + 1), b = v - j;
+		for (let i = 0; i <= w; i++) {
+			const x = Math.min(w - 1, i);
+			line[i] = (hills[j * w + x] * (1 - b) + hills[m * w + x] * b) * high * k;
+		}
+		for (let x = 0; x < width; x++) {
+			const u = x / k / cell, i = Math.min(w - 1, Math.floor(u)), up = line[i] + (line[i + 1] - line[i]) * (u - i), to = Math.max(0, Math.round(y - up));
+			if (to === y && done[x] === y - 1) {
+				done[x] = y;
+				continue;
+			}
+			const dot = dots[y * width + x];
+			for (let n = Math.min(to, done[x] + 1); n <= to; n++) dots[n * width + x] = dot;
+			done[x] = to;
+		}
+	}
+	g.putImageData(image, 0, 0);
+	return (x, y) => (hills[Math.max(0, Math.min(h - 1, Math.floor((y - t) / cell))) * w + Math.max(0, Math.min(w - 1, Math.floor((x - l) / cell)))] ?? 0) * high;
+}
+/** 높이 안개: 땅에서 멀어질수록 옅어지는 안개의 막을 줄마다 한 장씩 세운다. 물체와 번갈아 그리면 밑동만 잠기고 꼭대기는 솟는다. wet: 칸마다의 짙기, color: 칸마다의 색. j번째 줄의 막을 그리는 함수를 준다 */
+function veils(wet, w, h, cell, l, t, width, color) {
+	const ROWS = 9, [c, q] = sheet(w, h * ROWS), image = q.createImageData(w, h * ROWS);
+	for (let j = 0; j < h; j++) for (let x = 0; x < w; x++) {
+		const i = j * w + x, rgb = color(i).split(",").map(Number);
+		for (let n = 1; n < 8; n++) image.data.set([...rgb, wet[i] * Math.exp(-Math.max(0, 6 - n) / 2) * 34], ((j * ROWS + n) * w + x) * 4);
+	}
+	q.putImageData(image, 0, 0);
+	return (g, j) => g.drawImage(c, 0, j * ROWS, w, ROWS, l, t + j * cell - 7 * cell, width, ROWS * cell);
+}
+/** 부드러운 그림자: 윤곽(cast)을 오른쪽 아래로 눕혀 작은 캔버스에 모으고, 크게 늘려 끝이 번지게 깐다(lay). 더 작은 것이 더 넓게 번진다 */
+function shadows(l, t, width, height) {
+	const [c, sq] = sheet(width / 4, height / 4);
+	return {
+		sq,
+		cast: (x, y, paint) => {
+			sq.setTransform(.25, 0, -.125, -.06, (x - l) / 4, (y - t) / 4);
+			paint();
+		},
+		lay: (g) => {
+			sq.setTransform(1, 0, 0, 1, 0, 0);
+			sq.globalCompositeOperation = "source-in";
+			sq.fillStyle = "#0a0c10";
+			sq.fillRect(0, 0, c.width, c.height);
+			const [wide, wq] = sheet(width / 10, height / 10);
+			wq.imageSmoothingQuality = "high";
+			wq.drawImage(c, 0, 0, wide.width, wide.height);
+			for (const [i, a] of [[c, .24], [wide, .3]]) {
+				g.globalAlpha = a;
+				g.drawImage(i, l, t, width, height);
+			}
+			g.globalAlpha = 1;
+		}
+	};
+}
+/** 블룸: 빛나는 곳(hot)을 점점 작게 줄였다 늘려 겹쳐 둘레로 번지게 한다. d: hot의 한 화소가 몇 px인지 */
+function spread(hot, to, d) {
+	to.width = hot.width;
+	to.height = hot.height;
+	const g = to.getContext("2d");
+	g.globalCompositeOperation = "lighter";
+	g.imageSmoothingQuality = "high";
+	let from = hot;
+	for (const [n, a] of [
+		[8, .8],
+		[20, .9],
+		[40, .8]
+	]) {
+		const [c, q] = sheet(hot.width * d / n, hot.height * d / n);
+		q.imageSmoothingQuality = "high";
+		q.drawImage(from, 0, 0, c.width, c.height);
+		g.globalAlpha = a;
+		g.drawImage(c, 0, 0, to.width, to.height);
+		from = c;
+	}
+}
+// src/ui/Scenery.tsx
+/** 멀리 있는 것을 덮는 옅은 안개의 색 */
+var HAZE = {
+	human: "190,214,226",
+	elf: "178,212,190",
+	darkelf: "74,58,104",
+	dwarf: "196,208,220",
+	orc: "222,176,140",
+	beast: "236,206,150",
+	dragon: "170,150,150",
+	angel: "244,238,214",
+	demon: "110,34,22",
+	undead: "132,148,142"
+};
+/** 밟아 다져진 길과 마당의 색 */
+var ROAD = {
+	human: "214,190,150",
+	elf: "206,206,150",
+	darkelf: "150,122,196",
+	dwarf: "196,196,200",
+	orc: "176,96,62",
+	beast: "232,204,140",
+	dragon: "150,74,58",
+	angel: "255,250,236",
+	demon: "168,58,34",
+	undead: "156,168,156"
+};
+/** 종족마다의 하늘: [높은 하늘, 햇빛]. 하늘 사진(HDRI) 대신 색으로 둘러싼 빛을 낸다. 볕은 햇빛색을, 그늘은 하늘색을 받고, 지평선은 안개색(HAZE)이다 */
+var SKY = {
+	human: [[
+		74,
+		128,
+		190
+	], [
+		255,
+		240,
+		205
+	]],
+	elf: [[
+		70,
+		140,
+		150
+	], [
+		244,
+		250,
+		200
+	]],
+	darkelf: [[
+		26,
+		16,
+		58
+	], [
+		196,
+		160,
+		255
+	]],
+	dwarf: [[
+		96,
+		122,
+		156
+	], [
+		255,
+		236,
+		210
+	]],
+	orc: [[
+		150,
+		74,
+		52
+	], [
+		255,
+		206,
+		160
+	]],
+	beast: [[
+		104,
+		148,
+		190
+	], [
+		255,
+		228,
+		170
+	]],
+	dragon: [[
+		58,
+		40,
+		52
+	], [
+		255,
+		176,
+		130
+	]],
+	angel: [[
+		92,
+		150,
+		220
+	], [
+		255,
+		250,
+		225
+	]],
+	demon: [[
+		44,
+		10,
+		14
+	], [
+		255,
+		140,
+		90
+	]],
+	undead: [[
+		52,
+		66,
+		66
+	], [
+		214,
+		232,
+		214
+	]]
+};
+/** 땅의 거칠기. 대리석, 젖은 늪, 화산암과 수정 동굴은 매끈하고 흙과 풀은 거칠다 */
+var ROUGH = {
+	human: .9,
+	elf: .8,
+	darkelf: .5,
+	dwarf: .65,
+	orc: .95,
+	beast: .95,
+	dragon: .5,
+	angel: .4,
+	demon: .55,
+	undead: .5
+};
+var CELL$1 = 8, RISE$1 = 100;
+var W$2 = 96, H$2 = 48, side = 20;
+/** 건물이 화면에서 차지하는 자리 [가운데, 바닥, 폭, 높이]와 길. 마을 안의 바위와 풀은 여기를 비켜 선다 */
+var rooms = (plan) => ({
+	boxes: Object.entries(plan.spots).flatMap(([id, l]) => l.map((p) => {
+		const s = building(id).size;
+		return [
+			(p.x - p.y) * W$2 / 4,
+			(p.x + p.y + 2 * s - 40) * H$2 / 4,
+			s * W$2 / 2,
+			s * W$2 / 2
+		];
+	})),
+	roads: plan.roads.map((r) => r.map((n) => n / 2)),
+	walls: plan.walls.map((a, i) => {
+		const b = plan.walls[(i + 1) % plan.walls.length];
+		return [
+			a.x / 2,
+			a.y / 2,
+			b.x / 2,
+			b.y / 2
+		];
+	}),
+	river: plan.river
+});
+/** 숲과 바위까지 빛나는 종족. 나머지는 단풍이나 짚이 빛나 보이지 않게 건물의 불빛만 번진다 */
+var WILD = [
+	"demon",
+	"dragon",
+	"darkelf",
+	"orc",
+	"dwarf"
+];
+/** 이어 붙여 빛을 입힌 땅. 계산이 무거워 마지막 종족의 것을 남겨 두고 다시 쓴다 */
+var last = null;
+function soilOf(race, ground) {
+	if (last?.race === race) return last.m;
+	const n = ground.naturalWidth, m = document.createElement("canvas");
+	m.width = m.height = n * 2;
+	const q = m.getContext("2d");
+	for (const [x, y] of [
+		[1, 1],
+		[-1, 1],
+		[1, -1],
+		[-1, -1]
+	]) {
+		q.setTransform(x, 0, 0, y, x < 0 ? n * 2 : 0, y < 0 ? n * 2 : 0);
+		q.drawImage(ground, 0, 0);
+	}
+	const skin = q.getImageData(0, 0, n * 2, n * 2), d = skin.data, high = new Float32Array(n * n * 4), rough = new Float32Array(n * n * 4), base = ROUGH[race] ?? .9;
+	for (let i = 0; i < high.length; i++) high[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 765;
+	for (let i = 0; i < high.length; i++) {
+		const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], top = Math.max(r, g, b);
+		rough[i] = Math.min(1, base * (.7 + (top ? (top - Math.min(r, g, b)) / top : 1)));
+	}
+	lit(high, n * 2, n * 2, -.7, 0, 5, rough).forEach((s, i) => {
+		const f = 1 + s * .22;
+		for (let k = 0; k < 3; k++) d[i * 4 + k] = d[i * 4 + k] * f;
+	});
+	q.putImageData(skin, 0, 0);
+	last = {
+		race,
+		m
+	};
+	return m;
+}
+/** 규칙으로 만든 PBR 재질. 돌이나 기와를 줄마다 어긋나게 쌓아 색, 높이(노멀 맵), 거칠기, 틈의 어둠(AO)을 따로 만들고 빛을 계산해 입힌다. rough: 평균 거칠기(0~1), metal: 금속이면 반짝임이 제 색을 띤다 */
+function surface(color, wide, tall, rough, metal = false) {
+	const n = 192, c = document.createElement("canvas"), q = c.getContext("2d");
+	c.width = c.height = n;
+	const base = color.split(",").map(Number), skin = q.createImageData(n, n), high = /* @__PURE__ */ new Float32Array(36864), coarse = /* @__PURE__ */ new Float32Array(36864), tone = /* @__PURE__ */ new Float32Array(36864), dark = /* @__PURE__ */ new Float32Array(36864);
+	const rnd = (x, y) => {
+		let v = Math.imul(x + 7, 374761393) ^ Math.imul(y + 13, 668265263);
+		v = Math.imul(v ^ v >>> 13, 0x41c64e6d);
+		return ((v ^ v >>> 16) >>> 0) / 4294967296;
+	};
+	const stain = relief(color, n, n);
+	for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+		const i = y * n + x, row = Math.floor(y / tall), u = (x + row % 2 * wide / 2) % n, col = Math.floor(u / wide), edge = Math.min(u % wide, wide - u % wide, y % tall, tall - y % tall), one = rnd(col, row), grain = rnd(x + 900, y);
+		const round = Math.min(1, edge / 3);
+		high[i] = round * (.5 + one * .25) + grain * .09;
+		coarse[i] = Math.min(1, round < .4 ? 1 : rough * (.75 + one * .4) + grain * .06);
+		tone[i] = .86 + (one - .5) * .3 + (grain - .5) * .1 + stain[i] * .1;
+		dark[i] = .55 + .45 * round;
+	}
+	lit(high, n, n, -.5, -.55, 1.6, coarse).forEach((s, i) => {
+		const light = tone[i] * dark[i] * (1 + Math.min(s, .5) * .4), shine = Math.max(0, s - .15) * (1 - coarse[i]) * (metal ? 230 : 120);
+		base.forEach((v, k) => {
+			skin.data[i * 4 + k] = v * light * (metal ? .85 : 1) + shine * (metal ? v / 255 : 1);
+		});
+		skin.data[i * 4 + 3] = 255;
+	});
+	q.putImageData(skin, 0, 0);
+	return c;
+}
+/** width, height: 확대하기 전의 풍경 전체의 크기(px). casts: 그림자를 드리울 건물들 [그림, 가운데 x, 바닥 y, 폭, 높이]의 JSON. 글자로 받아야 값이 같을 때 다시 그리지 않는다. glow: 건물 위에 덮는 빛 번짐(블룸)의 캔버스 */
+var Scenery = import_react.memo(function Scenery({ race, age, level, seed, plan, casts, glow, width, height, zoom }) {
+	const ref = import_react.useRef(null);
+	const k = Math.min(zoom * Math.min(devicePixelRatio, 2), Math.sqrt(9e6 / (width * height)));
+	import_react.useEffect(() => {
+		let gone = false;
+		const homes = JSON.parse(casts);
+		Promise.all([Promise.all([load$1(`vg-${race}.jpg`), ...PIECES.map((p) => load$1(`v-${race}-${p.n}.webp`))]), Promise.all(homes.map((h) => load$1(h[0])))]).then(([[ground, ...art], faces]) => {
+			const c = ref.current;
+			if (gone || !c) return;
+			c.width = Math.round(width * k);
+			c.height = Math.round(height * k);
+			const g = c.getContext("2d");
+			g.setTransform(k, 0, 0, k, c.width / 2, c.height / 2);
+			const l = -width / 2, t = -height / 2;
+			if (ground) {
+				const n = ground.naturalWidth, m = soilOf(race, ground);
+				const p = g.createPattern(m, "repeat"), a = 192 / n;
+				p.setTransform(new DOMMatrix([
+					a,
+					a * H$2 / W$2,
+					-a,
+					a * H$2 / W$2,
+					0,
+					0
+				]));
+				g.fillStyle = p;
+				g.fillRect(l, t, width, height);
+			}
+			const [sky, sun] = SKY[race] ?? SKY.human, shade = sky.map((n) => n * .16);
+			const rw = Math.ceil(width / CELL$1), rh = Math.ceil(height / CELL$1), hills = terrain(seed, rw, rh, CELL$1, side, W$2, H$2, [plan.river, [...plan.walls, plan.walls[0]].map((p) => [(p.x - p.y) * W$2 / 4, (p.x + p.y - 40) * H$2 / 4])]), soil = document.createElement("canvas");
+			soil.width = rw;
+			soil.height = rh;
+			const sg = soil.getContext("2d"), px = sg.createImageData(rw, rh);
+			relief(seed, rw, rh, hills).forEach((n, i) => px.data.set(n > 0 ? [...sun, n * 90] : [...shade, -n * 105], i * 4));
+			sg.putImageData(px, 0, 0);
+			g.imageSmoothingQuality = "high";
+			g.drawImage(soil, l, t, width, height);
+			const road = ROAD[race] ?? ROAD.human, bare = road.split(",").map(Number);
+			hills.forEach((n, i) => px.data.set([...bare, Math.max(0, n - .35) * 150], i * 4));
+			sg.putImageData(px, 0, 0);
+			g.drawImage(soil, l, t, width, height);
+			for (const [x, y, rx, ry] of plan.yards) {
+				g.save();
+				g.translate((x - y) * W$2 / 4, (x + y - 40) * H$2 / 4);
+				g.scale(1, ry / rx);
+				const d = g.createRadialGradient(0, 0, rx * .35, 0, 0, rx);
+				d.addColorStop(0, `rgba(${road},.3)`);
+				d.addColorStop(1, `rgba(${road},0)`);
+				g.fillStyle = d;
+				g.beginPath();
+				g.arc(0, 0, rx, 0, 7);
+				g.fill();
+				g.restore();
+			}
+			g.save();
+			g.transform(W$2 / 4, H$2 / 4, -24, H$2 / 4, 0, -side * H$2 / 2);
+			g.lineCap = g.lineJoin = "round";
+			g.strokeStyle = `rgba(${road},.1)`;
+			for (const thick of [
+				3,
+				2.6,
+				2.2,
+				1.8,
+				1.4
+			]) for (const wide of [1, .6]) {
+				g.lineWidth = thick * wide;
+				g.beginPath();
+				for (const [x1, y1, x2, y2, w] of plan.roads) if (w === wide) {
+					g.moveTo(x1, y1);
+					g.lineTo(x2, y2);
+				}
+				g.stroke();
+			}
+			g.restore();
+			const rise = heave(g, hills, rw, rh, CELL$1, RISE$1, k, l, t);
+			g.save();
+			g.lineJoin = "round";
+			g.beginPath();
+			for (const [x, y] of plan.river) g.lineTo(x, y);
+			for (const [thick, a] of [
+				[86, .1],
+				[78, .14],
+				[70, .2]
+			]) {
+				g.lineWidth = thick;
+				g.strokeStyle = `rgba(28,20,12,${a})`;
+				g.stroke();
+			}
+			g.globalCompositeOperation = "destination-out";
+			for (const [thick, a] of [
+				[62, .35],
+				[58, .5],
+				[54, 1]
+			]) {
+				g.lineWidth = thick;
+				g.strokeStyle = `rgba(0,0,0,${a})`;
+				g.stroke();
+			}
+			g.restore();
+			const leafy = (i, flip) => {
+				const c = document.createElement("canvas"), w = c.width = i.naturalWidth, h = c.height = i.naturalHeight, q = c.getContext("2d"), x = flip ? w * .75 : w * .25;
+				q.drawImage(i, 0, 0);
+				q.globalCompositeOperation = "source-atop";
+				const d = q.createRadialGradient(x, h * .15, 0, x, h * .15, Math.max(w, h) * .75);
+				d.addColorStop(0, `rgba(${sun},.34)`);
+				d.addColorStop(1, `rgba(${sun},0)`);
+				q.fillStyle = d;
+				q.fillRect(0, 0, w, h);
+				return c;
+			};
+			const style = STYLES[race] ?? STYLES.human, tile = (i) => g.createPattern(i, "repeat");
+			const stuff = {
+				wall: tile(surface(style.wall, 32, 16, ROUGH[race] ?? .9)),
+				roof: tile(surface(style.roof, 12, 12, style.metal ? .3 : .65, style.metal)),
+				wood: tile(surface(style.stakes ? style.wall : "122,92,64", 12, 96, .95)),
+				trim: `rgb(${style.wall})`,
+				dark: "#120d0a"
+			};
+			const draw = (g, { at, light, stuff: kind }) => {
+				const a = at[0], b = at[1], d = at[3], fill = stuff[kind], ys = at.map((p) => p[1]), high = Math.min(...ys), low = Math.max(...ys);
+				g.beginPath();
+				for (const [x, y] of at) g.lineTo(x, y);
+				g.closePath();
+				if (typeof fill !== "string") {
+					const w = Math.hypot(b[0] - a[0], (b[1] - a[1]) * 2) || 1, h = Math.hypot(d[0] - a[0], d[1] - a[1]) || 1, k = .3;
+					fill.setTransform(new DOMMatrix([
+						(b[0] - a[0]) / w * k,
+						(b[1] - a[1]) / w * k,
+						(a[0] - d[0]) / h * k,
+						(a[1] - d[1]) / h * k,
+						d[0],
+						d[1]
+					]));
+				}
+				g.fillStyle = fill;
+				g.fill();
+				if (kind === "dark") return;
+				const e = g.createLinearGradient(0, high, 0, low + .1), dim = (1 - light) * .4;
+				e.addColorStop(0, `rgba(24,18,12,${dim})`);
+				e.addColorStop(1, `rgba(24,18,12,${dim + .2})`);
+				g.fillStyle = e;
+				g.fill();
+				if (light > .6) {
+					g.fillStyle = `rgba(${sun},${(light - .6) * .5})`;
+					g.fill();
+				}
+			};
+			g.save();
+			g.lineJoin = "round";
+			g.strokeStyle = "rgba(10,14,10,.13)";
+			g.beginPath();
+			for (const p of plan.walls) {
+				const x = (p.x - p.y) * W$2 / 4, y = (p.x + p.y - 40) * H$2 / 4;
+				g.lineTo(x + 2, y + 2);
+			}
+			g.closePath();
+			for (const w of [
+				30,
+				23,
+				16,
+				9
+			]) {
+				g.lineWidth = w;
+				g.stroke();
+			}
+			g.restore();
+			const { models, parts } = rampart(plan.walls, plan.gate, plan.bridge, race, age, level), blocks = models.map((faces) => {
+				const xs = faces.flatMap((f) => f.at.map((p) => p[0])), ys = faces.flatMap((f) => f.at.map((p) => p[1]));
+				return stamp(k, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), (q) => faces.forEach((f) => draw(q, f)));
+			});
+			const { bushes, tufts } = sprigs(race, k);
+			const green = sow(seed, side, width / 2, height / 2, W$2, H$2, rooms(plan), 6);
+			const veil = veils(mist(seed, rw, rh, CELL$1, side, W$2, H$2, hills, plan.river), rw, rh, CELL$1, l, t, width, () => HAZE[race] ?? HAZE.human);
+			let built = 0, sown = 0, hung = 0;
+			/** 마을 좌표의 깊이가 until보다 먼 성벽과 풀을 차례로 찍는다 */
+			const build = (until) => {
+				for (;;) {
+					const p = parts[built], q = green[sown], a = p ? p.x + p.y : 1e400, b = q ? (q.x + q.y) * 2 : 1e400;
+					const fogY = t + hung * CELL$1, d = hung < rh ? (fogY * 2 / H$2 + side) * 2 : 1e400;
+					if (Math.min(a, b, d) >= until) return;
+					if (d < Math.min(a, b)) {
+						veil(g, hung++);
+						continue;
+					}
+					const o = a <= b ? {
+						x: p.x / 2,
+						y: p.y / 2
+					} : q, x = (o.x - o.y) * W$2 / 2, low = (o.x + o.y - side) * H$2 / 2, y = low - rise(x, low);
+					if (a <= b) {
+						blocks[p.model](g, x, y);
+						built++;
+					} else {
+						(q.bush ? bushes : tufts)[q.kind](g, x, y);
+						sown++;
+					}
+				}
+			};
+			const tree = art[2], trees = tree && [leafy(tree, false), leafy(tree, true)];
+			const ratio = (n) => {
+				const i = art[n - 1];
+				return i ? i.naturalHeight / i.naturalWidth : 1;
+			};
+			const placed = scatter(seed, side, width / 2, height / 2, W$2, H$2, ratio, rooms(plan));
+			const { sq, cast, lay } = shadows(l, t, width, height);
+			homes.forEach(([, x, y, w, h], n) => {
+				const i = faces[n];
+				if (!i) return;
+				const s = Math.min(w / i.naturalWidth, h / i.naturalHeight);
+				cast(x, y - w * .12, () => sq.drawImage(i, -i.naturalWidth * s / 2, -i.naturalHeight * s, i.naturalWidth * s, i.naturalHeight * s));
+			});
+			for (const p of parts) if (p.x !== plan.bridge.x || p.y !== plan.bridge.y) {
+				const x = (p.x - p.y) * W$2 / 4, y = (p.x + p.y - 40) * H$2 / 4;
+				cast(x, y - rise(x, y), () => blocks[p.model](sq, 0, 0));
+			}
+			for (const o of placed) {
+				const i = art[o.n - 1], x = (o.x - o.y) * W$2 / 2, y = (o.x + o.y - side) * H$2 / 2;
+				if (i) cast(x, y - rise(x, y) + o.w * .06, () => sq.drawImage(i, -o.w / 2, -o.w * ratio(o.n), o.w, o.w * ratio(o.n)));
+			}
+			lay(g);
+			for (const o of placed) {
+				build((o.x + o.y) * 2);
+				const i = art[o.n - 1];
+				if (!i) continue;
+				const x = (o.x - o.y) * W$2 / 2, low = (o.x + o.y - side) * H$2 / 2, y = low - rise(x, low), h = o.w * ratio(o.n), base = y + o.w * .17;
+				g.save();
+				g.translate(x + o.w * .03, y + o.w * .05);
+				g.scale(1, .42);
+				const d = g.createRadialGradient(0, 0, o.w * .2, 0, 0, o.w * .5);
+				d.addColorStop(0, "rgba(10,14,10,.55)");
+				d.addColorStop(.45, "rgba(10,14,10,.26)");
+				d.addColorStop(.75, "rgba(10,14,10,.08)");
+				d.addColorStop(1, "rgba(10,14,10,0)");
+				g.fillStyle = d;
+				g.beginPath();
+				g.arc(0, 0, o.w * .5, 0, 7);
+				g.fill();
+				g.restore();
+				g.save();
+				g.translate(x, base - h);
+				if (o.flip) g.scale(-1, 1);
+				g.drawImage(o.n === 3 && trees ? trees[o.flip ? 1 : 0] : i, -o.w / 2, 0, o.w, h);
+				g.restore();
+			}
+			build(1e400);
+			const haze = HAZE[race] ?? HAZE.human, fog = g.createLinearGradient(0, t, 0, t + height * .42);
+			fog.addColorStop(0, `rgba(${haze},.72)`);
+			fog.addColorStop(1, `rgba(${haze},0)`);
+			g.fillStyle = fog;
+			g.fillRect(l, t, width, height);
+			const top = Math.max(120, height / 2 - side * H$2 / 2 - 90), air = g.createLinearGradient(0, t, 0, t + top);
+			air.addColorStop(0, `rgb(${sky})`);
+			air.addColorStop(.55, `rgba(${haze},.95)`);
+			air.addColorStop(1, `rgba(${haze},0)`);
+			g.fillStyle = air;
+			g.fillRect(l, t, width, top);
+			const ch = Math.ceil(top / 8), cloud = document.createElement("canvas");
+			cloud.width = rw;
+			cloud.height = ch;
+			const cg = cloud.getContext("2d"), cp = cg.createImageData(rw, ch);
+			relief(`${seed}sky`, rw, ch).forEach((n, i) => cp.data.set([...sun, Math.max(0, n) * 170 * (1 - i / rw / ch)], i * 4));
+			cg.putImageData(cp, 0, 0);
+			g.drawImage(cloud, l, t, width, top);
+			const bloom = glow.current;
+			if (!bloom) return;
+			const hot = document.createElement("canvas"), hq = hot.getContext("2d");
+			hot.width = Math.ceil(width / 2);
+			hot.height = Math.ceil(height / 2);
+			hq.setTransform(.5, 0, 0, .5, width / 4, height / 4);
+			if (WILD.includes(race)) for (const o of placed) {
+				const i = art[o.n - 1], x = (o.x - o.y) * W$2 / 2, y = (o.x + o.y - side) * H$2 / 2, h = o.w * ratio(o.n);
+				if (!i) continue;
+				hq.save();
+				hq.translate(x, y - rise(x, y) + o.w * .17 - h);
+				if (o.flip) hq.scale(-1, 1);
+				hq.drawImage(lamp(i), -o.w / 2, 0, o.w, h);
+				hq.restore();
+			}
+			if (race === "demon" || race === "dragon") {
+				hq.strokeStyle = "rgba(255,92,20,.3)";
+				hq.lineWidth = 46;
+				hq.lineJoin = "round";
+				hq.beginPath();
+				for (const [x, y] of plan.river) hq.lineTo(x, y);
+				hq.stroke();
+				hq.clearRect((plan.bridge.x - plan.bridge.y) * W$2 / 4 - 40, (plan.bridge.x + plan.bridge.y - 40) * H$2 / 4 - 70, 80, 130);
+			}
+			homes.forEach(([, x, y, w, h], n) => {
+				const i = faces[n];
+				if (!i) return;
+				const s = Math.min(w / i.naturalWidth, h / i.naturalHeight);
+				hq.drawImage(lamp(i), x - i.naturalWidth * s / 2, y - i.naturalHeight * s, i.naturalWidth * s, i.naturalHeight * s);
+			});
+			const light = race === "darkelf" ? "176,110,255" : race === "undead" ? "150,230,170" : "255,176,84";
+			for (const [, x, y, w] of homes) {
+				const d = hq.createRadialGradient(x, y - w * .2, 0, x, y - w * .2, w * .42);
+				d.addColorStop(0, `rgba(${light},.5)`);
+				d.addColorStop(.35, `rgba(${light},.2)`);
+				d.addColorStop(1, `rgba(${light},0)`);
+				hq.fillStyle = d;
+				hq.fillRect(x - w, y - w, w * 2, w * 2);
+			}
+			spread(hot, bloom, 2);
+		});
+		return () => {
+			gone = true;
+		};
+	}, [
+		race,
+		age,
+		level,
+		seed,
+		plan,
+		casts,
+		glow,
+		width,
+		height,
+		k
+	]);
+	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(River, {
+		race,
+		line: plan.river,
+		half: THICK,
+		grain: 3,
+		x: -width / 2,
+		y: -height / 2,
+		width,
+		height
+	}), /* @__PURE__ */ import_jsx_runtime.jsx("canvas", {
+		ref,
+		"aria-hidden": "true"
+	})] });
+});
+var THICK = 33;
+/** 흐르는 강. 땅 그림 밑에 깔린다. (x, y)부터 width x height까지의 땅에 보이는 만큼만 그린다. grain: 강물 한 칸의 크기(px). 1초에 15번만 그리고, 화면 밖이면 쉬며, 움직임 줄이기를 켠 기기에서는 멈춰 있다 */
+var River = import_react.memo(function River({ race, line, half, grain, x, y, width, height }) {
+	const ref = import_react.useRef(null), ys = line.map((p) => p[1]), from = Math.floor(Math.max(y, Math.min(...ys) - half) / grain) * grain, w = Math.ceil(width / grain), h = Math.ceil((Math.min(y + height, Math.max(...ys) + half) - from) / grain);
+	import_react.useEffect(() => {
+		const c = ref.current;
+		if (!c) return;
+		const g = c.getContext("2d");
+		c.width = w;
+		c.height = h;
+		const image = g.createImageData(w, h), out = new Uint32Array(image.data.buffer), flow = flowMap(line, half, w, h, grain, x, from), tile = ripple(), colors = palette(race), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+		let frame = 0, drawn = -1e400, seen = true;
+		const draw = (now) => {
+			if (seen && now - drawn > 62) {
+				drawn = now;
+				pour(flow, tile, colors, now / 1e3, out);
+				g.putImageData(image, 0, 0);
+			}
+			if (!still) frame = requestAnimationFrame(draw);
+		};
+		const eye = new IntersectionObserver(([e]) => {
+			seen = e.isIntersecting;
+		});
+		eye.observe(c);
+		frame = requestAnimationFrame(draw);
+		return () => {
+			cancelAnimationFrame(frame);
+			eye.disconnect();
+		};
+	}, [
+		race,
+		line,
+		half,
+		grain,
+		x,
+		from,
+		w,
+		h
+	]);
+	return h > 0 && /* @__PURE__ */ import_jsx_runtime.jsx("canvas", {
+		ref,
+		"aria-hidden": "true",
+		style: {
+			position: "absolute",
+			inset: "auto",
+			left: 0,
+			top: `${(from - y) / height * 100}%`,
+			width: `${w * grain / width * 100}%`,
+			height: `${h * grain / height * 100}%`
+		}
+	});
+});
+/** 공기에 떠다니는 것: [색, 크기(px), 가로로 흐르는 거리, 세로로 흐르는 거리(vh)]. 사람 꽃가루, 엘프 반딧불, 다크엘프 포자, 드워프 눈, 오크와 야수 흙먼지, 용과 악마 불티, 천사 빛 가루, 언데드 재 */
+var MOTES = {
+	human: [
+		"255,246,200",
+		4,
+		16,
+		-8
+	],
+	elf: [
+		"214,255,140",
+		6,
+		8,
+		-14
+	],
+	darkelf: [
+		"190,140,255",
+		6,
+		5,
+		-20
+	],
+	dwarf: [
+		"255,255,255",
+		5,
+		12,
+		36
+	],
+	orc: [
+		"236,176,120",
+		5,
+		34,
+		-4
+	],
+	beast: [
+		"250,220,150",
+		4,
+		30,
+		6
+	],
+	dragon: [
+		"255,140,60",
+		5,
+		10,
+		-36
+	],
+	angel: [
+		"255,244,190",
+		6,
+		4,
+		16
+	],
+	demon: [
+		"255,96,40",
+		5,
+		8,
+		-40
+	],
+	undead: [
+		"196,206,196",
+		4,
+		14,
+		22
+	]
+};
+/** 화면에 덮는 공기: 땅과 건물의 색조를 묶는 색보정, 왼쪽 위에서 드는 빛줄기, 떠다니는 입자. 투명도와 위치만 움직여 아이폰에서도 가볍다 */
+var Air = import_react.memo(function Air({ race }) {
+	const [color, size, dx, dy] = MOTES[race] ?? MOTES.human, [sky, sun] = SKY[race] ?? SKY.human;
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+		className: "air",
+		"aria-hidden": "true",
+		style: {
+			"--sun": sun.join(),
+			"--shade": sky.map((n) => Math.round(n * .35)).join(),
+			"--mote": color,
+			"--dx": `${dx}vw`,
+			"--dy": `${dy}vh`
+		},
+		children: [
+			/* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "tone" }),
+			/* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "rays" }),
+			Array.from({ length: 18 }, (_, i) => {
+				const far = .5 + i * 37 % 10 / 10;
+				return /* @__PURE__ */ import_jsx_runtime.jsx("i", { style: {
+					left: `${i * 61 % 100}%`,
+					top: `${i * 47 % 100}%`,
+					width: size * far,
+					height: size * far,
+					animationDuration: `${9 + i * 5 % 8}s`,
+					animationDelay: `${-i * 1.7}s`
+				} }, i);
+			})
+		]
+	});
+});
+// src/ui/Land.tsx
+var X$1 = 8, Y$1 = 12, TILE$1 = 100, FADE$1 = 15;
+var W$1 = 400, H$1 = 600, PAD = 80, CELL = 8, RISE = 54, GW = 560 / CELL, GH = 760 / CELL;
+var RIVER_HALF = 21;
+/** 그림의 밝기를 높이로 보고 노멀 맵과 거칠기로 빛을 입힌 땅 */
+var skins = /* @__PURE__ */ new Map();
+function skin(i) {
+	let c = skins.get(i.src);
+	if (c) return c;
+	const w = i.naturalWidth, h = i.naturalHeight;
+	let q;
+	[c, q] = sheet(w, h);
+	q.drawImage(i, 0, 0);
+	const image = q.getImageData(0, 0, w, h), d = image.data, high = new Float32Array(w * h), rough = new Float32Array(w * h);
+	for (let n = 0; n < high.length; n++) {
+		const r = d[n * 4], g = d[n * 4 + 1], b = d[n * 4 + 2], top = Math.max(r, g, b);
+		high[n] = (r + g + b) / 765;
+		rough[n] = Math.min(1, .6 + (top ? (top - Math.min(r, g, b)) / top : 1));
+	}
+	lit(high, w, h, -.5, -.5, 3.5, rough).forEach((s, n) => {
+		const f = 1 + s * .16;
+		for (let k = 0; k < 3; k++) d[n * 4 + k] = d[n * 4 + k] * f;
+	});
+	q.putImageData(image, 0, 0);
+	skins.set(i.src, c);
+	return c;
+}
+/** 칸마다의 짙기(0~1)로 만든 가리개 */
+var alpha = (f) => {
+	const [c, q] = sheet(GW, GH), px = q.createImageData(GW, GH);
+	for (let i = 0; i < 6650; i++) px.data[i * 4 + 3] = f(i) * 255;
+	q.putImageData(px, 0, 0);
+	return c;
+};
+/** 조각 하나를 그린다. turn: 차례를 기다린다. 오래 걸리는 일 사이마다 불러 화면에 틈을 준다. k: 1px의 화소 수 */
+async function paint$1(at, cx, cy, k, turn) {
+	const l = cx * W$1 - PAD, t = cy * H$1 - PAD, w = 560, h = 760, ox = l / CELL, oy = t / CELL;
+	const wx = noise("borderx", GW, GH, 34, 3, ox, oy), wy = noise("bordery", GW, GH, 34, 3, ox, oy), names = [], what = /* @__PURE__ */ new Uint8Array(6650);
+	for (let i = 0; i < what.length; i++) {
+		const x = (l + (i % GW + .5) * CELL) / X$1 + (wx[i] - .94) * 26, y = (t + (Math.floor(i / GW) + .5) * CELL) / Y$1 + (wy[i] - .94) * 26, name = x >= at.home.x && x < at.home.x + TILE$1 && y >= at.home.y && y < at.home.y + TILE$1 ? "home" : at.landAt(x, y);
+		let n = names.indexOf(name);
+		if (n < 0) n = names.push(name) - 1;
+		what[i] = n;
+	}
+	const blur = (n) => {
+		let a = Float32Array.from(what, (v) => v === n ? 1 : 0);
+		for (const [dx, dy] of [[1, 0], [0, 1]]) {
+			const b = new Float32Array(a.length);
+			for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+				let s = 0;
+				for (let o = -3; o <= 3; o++) s += a[Math.max(0, Math.min(94, y + dy * o)) * GW + Math.max(0, Math.min(69, x + dx * o))];
+				b[y * GW + x] = s / 7;
+			}
+			a = b;
+		}
+		return a;
+	};
+	const share = names.map((_, n) => blur(n)), mix = (i, f) => names.reduce((s, name, n) => s + share[n][i] * f(name === "home" ? "meadow" : name), 0);
+	const near = at.spots.filter(([x, y]) => x > l - 130 && x < l + w + 130 && y > t - 130 && y < t + h + 130), river = at.river.filter(([x], i) => (at.river[i + 1]?.[0] ?? x) > l - 200 && (at.river[i - 1]?.[0] ?? x) < l + w + 200);
+	let trees = groves(l - 60, t - 20, l + w + 60, t + h + 110, (x, y) => at.landAt(x / X$1, y / Y$1), near, river);
+	const files = [.../* @__PURE__ */ new Set([...names.map((n) => n === "home" ? "map.jpg" : `t-${n}.jpg`), ...trees.filter((o) => o.n).map((o) => `v-${WILDS[o.land].race}-${o.n}.webp`)])], got = new Map(await Promise.all(files.map(async (f) => [f, await load$1(f)])));
+	if (!await turn()) return null;
+	const [c, g] = sheet(w * k, h * k);
+	g.setTransform(k, 0, 0, k, -l * k, -t * k);
+	g.imageSmoothingQuality = "high";
+	names.forEach((name, n) => {
+		const i = got.get(name === "home" ? "map.jpg" : `t-${name}.jpg`);
+		if (!i) return;
+		const s = skin(i), [layer, q] = n ? sheet(w * k, h * k) : [c, g];
+		q.setTransform(k, 0, 0, k, -l * k, -t * k);
+		if (name === "home") q.drawImage(s, (at.home.x - FADE$1) * X$1, (at.home.y - FADE$1) * Y$1, 1040, 1560);
+		else {
+			const tiles = (q, off) => {
+				for (let r = Math.floor(t / 1200 - off); (r + off) * TILE$1 * Y$1 < t + h; r++) for (let o = Math.floor(l / 800 - off); (o + off) * TILE$1 * X$1 < l + w; o++) {
+					q.save();
+					q.translate((o + off + .5) * TILE$1 * X$1, (r + off + .5) * TILE$1 * Y$1);
+					q.scale(o % 2 ? -1 : 1, r % 2 ? -1 : 1);
+					q.drawImage(s, -400.5, -600.5, 801, 1201);
+					q.restore();
+				}
+			};
+			tiles(q, 0);
+			const [over, oq] = sheet(w * k, h * k);
+			oq.setTransform(k, 0, 0, k, -l * k, -t * k);
+			tiles(oq, .5);
+			oq.globalCompositeOperation = "destination-in";
+			oq.imageSmoothingQuality = "high";
+			oq.drawImage(alpha((i) => {
+				const x = ((l + (i % GW + .5) * CELL) / X$1 + (wx[i] - .94) * 30) / TILE$1, y = ((t + (Math.floor(i / GW) + .5) * CELL) / Y$1 + (wy[i] - .94) * 30) / TILE$1;
+				return 1.9 - Math.min(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y))) * 11;
+			}), l, t, w, h);
+			q.drawImage(over, l, t, w, h);
+		}
+		if (!n) return;
+		q.globalCompositeOperation = "destination-in";
+		q.imageSmoothingQuality = "high";
+		q.drawImage(alpha((i) => share[n][i] / (share.slice(0, n + 1).reduce((v, b) => v + b[i], 0) || 1)), l, t, w, h);
+		g.drawImage(layer, l, t, w, h);
+	});
+	const [, mq] = sheet(GW, GH);
+	mq.drawImage(c, 0, 0, GW, GH);
+	const dot = mq.getImageData(0, 0, GW, GH).data;
+	trees = trees.filter((o) => {
+		const i = (Math.max(0, Math.min(94, Math.floor((o.y - t) / CELL))) * GW + Math.max(0, Math.min(69, Math.floor((o.x - l) / CELL)))) * 4;
+		return dot[i + 2] < dot[i] * (o.land === "snow" || o.land === "ice" ? 1.45 : .9);
+	});
+	if (!await turn()) return null;
+	const bumps = noise("worldhill", GW, GH, 46, 3, ox, oy), gap = /* @__PURE__ */ new Float32Array(6650), hills = bumps.map((n, i) => {
+		const x = l + (i % GW + .5) * CELL, y = t + (Math.floor(i / GW) + .5) * CELL;
+		let d = near.reduce((m, s) => Math.min(m, Math.hypot(s[0] - x, (s[1] - y) * 1.2)), 1e400);
+		gap[i] = 1e400;
+		for (let n = 0; n + 1 < river.length; n++) {
+			const [ax, ay] = river[n], [bx, by] = river[n + 1];
+			if (Math.min(ax, bx) > x + 200 || Math.max(ax, bx) < x - 200) continue;
+			const dx = bx - ax, dy = by - ay, u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+			gap[i] = Math.min(gap[i], Math.hypot(x - ax - u * dx, y - ay - u * dy));
+		}
+		d = Math.max(0, Math.min(1, (Math.min(d, gap[i] + 20) - 55) / 110));
+		return Math.max(0, Math.min(1, (n - .8) * 1.9)) * d * d * (3 - 2 * d) * mix(i, (a) => WILDS[a].lift);
+	});
+	const [soil, sq] = sheet(GW, GH), px = sq.createImageData(GW, GH);
+	relief("world", GW, GH, hills, ox, oy).forEach((n, i) => px.data.set(n > 0 ? [
+		255,
+		244,
+		215,
+		n * 84
+	] : [
+		14,
+		20,
+		36,
+		-n * 84
+	], i * 4));
+	sq.putImageData(px, 0, 0);
+	g.drawImage(soil, l, t, w, h);
+	const rise = heave(g, hills, GW, GH, CELL, RISE, k, l, t);
+	if (river.some(([, y], i) => Math.min(y, river[i + 1]?.[1] ?? y) < t + h + 60 && Math.max(y, river[i + 1]?.[1] ?? y) > t - 60)) {
+		g.save();
+		g.lineJoin = "round";
+		g.beginPath();
+		for (const [x, y] of river) g.lineTo(x, y);
+		for (const [thick, a] of [
+			[58, .1],
+			[52, .14],
+			[46, .2]
+		]) {
+			g.lineWidth = thick;
+			g.strokeStyle = `rgba(28,20,12,${a})`;
+			g.stroke();
+		}
+		g.globalCompositeOperation = "destination-out";
+		for (const [thick, a] of [
+			[39, .35],
+			[36, .5],
+			[33, 1]
+		]) {
+			g.lineWidth = thick;
+			g.strokeStyle = `rgba(0,0,0,${a})`;
+			g.stroke();
+		}
+		g.restore();
+	}
+	if (!await turn()) return null;
+	const fire = names.indexOf("lava"), [hot, hq] = sheet(w / 2, h / 2);
+	if (fire >= 0) {
+		hq.drawImage(c, 0, 0, hot.width, hot.height);
+		const d = hq.getImageData(0, 0, hot.width, hot.height);
+		emissive(d.data, 165);
+		hq.putImageData(d, 0, 0);
+		hq.globalCompositeOperation = "destination-in";
+		hq.drawImage(alpha((i) => share[fire][i]), 0, 0, hot.width, hot.height);
+		hq.globalCompositeOperation = "source-over";
+	}
+	hq.setTransform(.5, 0, 0, .5, -l / 2, -t / 2);
+	const art = (o) => got.get(`v-${WILDS[o.land].race}-${o.n}.webp`), shade = shadows(l, t, w, h);
+	for (const o of trees) {
+		const i = art(o);
+		if (i) {
+			const high = o.w * i.naturalHeight / i.naturalWidth;
+			shade.cast(o.x, o.y - rise(o.x, o.y), () => shade.sq.drawImage(i, -o.w / 2, -high, o.w, high));
+		}
+	}
+	shade.lay(g);
+	const veil = veils(noise("worldfog", GW, GH, 50, 3, ox, oy).map((n, i) => Math.min(1, (Math.max(0, n - .8) * 1.5 + .3 * Math.exp(-gap[i] / 60)) * Math.exp(-hills[i] * 6) * mix(i, (a) => WILDS[a].wet))), GW, GH, CELL, l, t, w, (i) => {
+		const name = names[what[i]];
+		return HAZE[WILDS[name === "home" ? "meadow" : name].race];
+	});
+	let hung = 0;
+	const fog = (until) => {
+		while (hung < GH && t + hung * CELL < until) veil(g, hung++);
+	};
+	trees.forEach((o) => {
+		fog(o.y);
+		const y = o.y - rise(o.x, o.y), i = art(o);
+		if (!o.n) {
+			const n = Math.floor(o.x * 7 + o.y * 13), { bushes, tufts } = sprigs(WILDS[o.land].race, k);
+			(n % 7 ? tufts : bushes)[n % 6](g, o.x, y);
+			return;
+		}
+		if (!i) return;
+		const high = o.w * i.naturalHeight / i.naturalWidth, d = g.createRadialGradient(0, 0, o.w * .1, 0, 0, o.w * .45);
+		d.addColorStop(0, "rgba(10,14,10,.45)");
+		d.addColorStop(1, "rgba(10,14,10,0)");
+		g.save();
+		g.translate(o.x, y - o.w * .05);
+		g.scale(1, .42);
+		g.fillStyle = d;
+		g.beginPath();
+		g.arc(0, 0, o.w * .45, 0, 7);
+		g.fill();
+		g.restore();
+		for (const [q, img] of o.land === "lava" ? [[g, i], [hq, lamp(i)]] : [[g, i]]) {
+			q.save();
+			q.translate(o.x, y - high + o.w * .08);
+			if (o.flip) q.scale(-1, 1);
+			q.drawImage(img, -o.w / 2, 0, o.w, high);
+			q.restore();
+		}
+	});
+	fog(1e400);
+	const crop = (from, s) => {
+		const [out, q] = sheet(W$1 * s, H$1 * s);
+		q.drawImage(from, -80 * s, -80 * s);
+		return out;
+	}, out = [crop(c, k)];
+	if (fire >= 0) {
+		const [bloom] = sheet(1, 1);
+		spread(hot, bloom, 2);
+		const e = crop(bloom, .5);
+		e.className = "ember";
+		out.push(e);
+	}
+	return out;
+}
+var line = Promise.resolve();
+var done = /* @__PURE__ */ new Map(), ROOM = 14e6;
+var keep = (key, made) => {
+	done.set(key, made);
+	let sum = 0;
+	for (const [k, v] of [...done].reverse()) {
+		sum += v[0].width * v[0].height;
+		if (sum > ROOM && !v[0].isConnected) done.delete(k);
+	}
+};
+var Chunk = import_react.memo(function Chunk({ at, mark, cx, cy, k }) {
+	const ref = import_react.useRef(null), key = `${mark}|${cx},${cy},${k}`;
+	import_react.useEffect(() => {
+		let gone = false;
+		const show = (made) => ref.current.replaceChildren(...made), old = done.get(key);
+		if (old) {
+			done.delete(key);
+			done.set(key, old);
+			show(old);
+			return;
+		}
+		const turn = () => new Promise((go) => {
+			line = line.then(() => new Promise((next) => {
+				if (gone) {
+					go(false);
+					next();
+				} else setTimeout(() => {
+					go(!gone);
+					setTimeout(next);
+				});
+			}));
+		});
+		paint$1(at, cx, cy, k, turn).then((made) => {
+			if (made) {
+				keep(key, made);
+				if (!gone) show(made);
+			}
+		});
+		return () => {
+			gone = true;
+		};
+	}, [key]);
+	return /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+		ref,
+		className: "painted"
+	});
+});
+/** zoom에 맞춰 늘린 월드맵의 땅. fixed: 게임 내내 그대로인 자리. 강은 이것만 비켜 가므로 길이 바뀌지 않는다. edge: 세계 둘레의 여백(px), view: 보이는 곳 */
+function Land({ landAt, home, fixed, spots, width, height, zoom, edge, view }) {
+	const all = JSON.stringify([home, spots]), river = import_react.useMemo(() => riverLine(fixed, width * X$1, height * Y$1), [home.x, home.y]), at = import_react.useMemo(() => ({
+		landAt,
+		home,
+		spots,
+		river
+	}), [all, river]);
+	const w = W$1 * zoom, h = H$1 * zoom, k = zoom < .6 ? .75 : 1.25, out = [];
+	if (!view.width) return null;
+	for (let cy = Math.max(0, Math.floor((view.top - edge - h * .3) / h)); cy * H$1 < height * Y$1 && cy * h + edge < view.top + view.height + h * .3; cy++) for (let cx = Math.max(0, Math.floor((view.left - edge - w * .3) / w)); cx * W$1 < width * X$1 && cx * w + edge < view.left + view.width + w * .3; cx++) out.push([cx, cy]);
+	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [out.map(([cx, cy]) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+		className: "chunk",
+		style: {
+			left: edge + cx * w,
+			top: edge + cy * h,
+			width: w + .6,
+			height: h + .6
+		},
+		children: [/* @__PURE__ */ import_jsx_runtime.jsx(Water, {
+			at,
+			cx,
+			cy
+		}), /* @__PURE__ */ import_jsx_runtime.jsx(Chunk, {
+			at,
+			mark: JSON.stringify([
+				home.x,
+				home.y,
+				at.spots.filter(([x, y]) => Math.abs(x - (cx + .5) * W$1) < 400 && Math.abs(y - (cy + .5) * H$1) < 500)
+			]),
+			cx,
+			cy,
+			k
+		})]
+	}, `${cx},${cy}`)), /* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "rim" })] });
+}
+/** 이 조각을 지나는 강 */
+var Water = import_react.memo(function Water({ at, cx, cy }) {
+	const line = import_react.useMemo(() => at.river.filter((_, i, l) => (l[i + 1]?.[0] ?? 1e400) > cx * W$1 - 60 && (l[i - 1]?.[0] ?? -1e400) < (cx + 1) * W$1 + 60), [at, cx]), ys = line.map((p) => p[1]);
+	return Math.min(...ys) - RIVER_HALF < (cy + 1) * H$1 && Math.max(...ys) + RIVER_HALF > cy * H$1 && /* @__PURE__ */ import_jsx_runtime.jsx(River, {
+		race: "human",
+		line,
+		half: RIVER_HALF,
+		grain: 4,
+		x: cx * W$1,
+		y: cy * H$1,
+		width: W$1,
+		height: H$1
+	});
+});
 // src/ui/World.tsx
 var X = 8, Y = 12, TILE = 100, FADE = 15, EDGE = 60;
 /** 땅의 모양. 한 글자가 땅 그림 한 장이다. 월드맵을 넓히면 줄과 칸을 더한다 */
@@ -18020,8 +20193,8 @@ var LANDS = {
 /** 이 자리의 땅. 시작하는 땅은 늘 초원이다 */
 var landOf = (state, p) => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? "meadow" : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? "m"];
 var landAt = (state, id) => landOf(state, position(state, CONTENT, id));
-/** 성 이름표의 [바탕, 글자] 색. 동맹은 파랑, 속국은 보라, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
-var tone = (ally, favor, vassal = false) => vassal ? ["#6a3d9e", "#fff"] : ally ? ["#1f5fbf", "#fff"] : favor >= 100 ? ["#8fd6ff", "#10202c"] : [`color-mix(in srgb, #fff ${favor}%, #b3261e)`, favor < 25 ? "#fff" : "#2a1210"];
+/** 성 이름의 글자색. 동맹은 파랑, 속국은 보라, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
+var tone = (ally, favor, vassal = false) => vassal ? "#d3a6ff" : ally ? "#7fb4ff" : favor >= 100 ? "#8fe3ff" : `color-mix(in srgb, #fff ${favor}%, #ff6a5c)`;
 /** 영웅이 지금 있는 자리 */
 var heroSpot = (state, h) => h.cityId !== null ? position(state, CONTENT, h.cityId) : armyAt(state, CONTENT, Object.values(state.armies).find((a) => a.heroId === h.id));
 function heroDoing(state, h) {
@@ -18150,20 +20323,30 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 	});
 	const seen = (p, more = 90) => left(p.x) > view.left - more && left(p.x) < view.left + view.width + more && top(p.y) > view.top - more && top(p.y) < view.top + view.height + more;
 	const at = (id) => position(state, CONTENT, id);
+	const landXY = (x, y) => landOf(state, {
+		x,
+		y
+	}), px = (d) => {
+		const p = at(d.id);
+		return [p.x * X, p.y * Y];
+	}, fixed = [
+		...scenario(state, CONTENT).cities,
+		...realms,
+		...monsters
+	].map(px), spots = [...fixed, ...sites.filter((d) => !siteGone(state.sites[d.id])).map(px)];
 	const spot = (p) => ({
 		left: left(p.x),
 		top: top(p.y),
 		zIndex: Math.round(p.y) + 1
 	});
 	const shield = (id) => siege(state, CONTENT, id).shield ? "🛡️ " : "";
-	const button = (id, className, src, name, about, width = 62, [back, ink] = []) => {
+	const button = (id, className, src, name, about, width = 62, ink) => {
 		const p = at(id);
 		return seen(p) && /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 			className: `spot ${className}`,
 			style: {
 				...spot(p),
 				"--w": `${width}px`,
-				"--back": back,
 				"--ink": ink
 			},
 			"aria-label": `${name} ${about}`,
@@ -18196,7 +20379,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 		className: "worldbox",
 		children: [
 			/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-				className: `world${zoom < .5 ? " small" : ""}`,
+				className: `world${zoom < .5 ? " small" : ""}${night ? " night" : ""}`,
 				ref: box,
 				onScroll: look,
 				onPointerDown: (e) => {
@@ -18236,11 +20419,22 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 						tiles.map((t) => tile(`${t.key}s`, t.src, t.x, t.y, true)),
 						tile("home", "map.jpg", state.origin.x, state.origin.y, true),
 						night && /* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "dark" }),
+						/* @__PURE__ */ import_jsx_runtime.jsx(Land, {
+							landAt: landXY,
+							home: state.origin,
+							fixed,
+							spots,
+							width: size.width,
+							height: size.height,
+							zoom,
+							edge: EDGE,
+							view
+						}),
 						realms.filter((r) => !state.cities[r.id] && seen(at(r.id))).map((r) => {
 							const { ally, favor, vassal } = realmState(state, r.id);
 							return button(r.id, "city", castleArt(state, r.id), placeName(state, CONTENT, r.id), `${shield(r.id)}${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(" 시대", "")} Lv.${realmLevel(state, r)}${vassal ? " 속국" : ally ? state.league ? " 연합" : " 동맹" : ""}`, 72, tone(ally, favor, vassal));
 						}),
-						Object.values(state.cities).map((c) => button(c.id, `city ${c.ownerId === me ? "mine" : ""}`, castleArt(state, c.id), c.name, `${shield(c.id)}${c.ownerId === me ? "내 성" : "적"} · ${num(headcount(c.troops))}명`, 88, c.ownerId === me ? [] : tone(false, 0))),
+						Object.values(state.cities).map((c) => button(c.id, `city ${c.ownerId === me ? "mine" : ""}`, castleArt(state, c.id), c.name, `${shield(c.id)}${c.ownerId === me ? "내 성" : "적"} · ${num(headcount(c.troops))}명`, 88, c.ownerId === me ? void 0 : tone(false, 0))),
 						sites.map((d) => {
 							const x = state.sites[d.id], mine = ownerOf(state, d.id) === me;
 							return !siteGone(x) && button(d.id, mine ? "mine" : "site", art(siteKind(state, CONTENT, d.id).id, "", ""), placeName(state, CONTENT, d.id), `Lv.${x.level}${mine ? ` · 남은 ${short(siteLeft(state, CONTENT, x))}` : ""}`);
@@ -18516,6 +20710,16 @@ function Roster({ state, city, game }) {
 						state,
 						hero: h
 					}),
+					h.level < CONTENT.rules.heroMaxLevel ? /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+						"경험치 ",
+						num(h.xp),
+						"/",
+						num(xpNeeded(CONTENT, h.level))
+					] }), /* @__PURE__ */ import_jsx_runtime.jsx("progress", {
+						max: xpNeeded(CONTENT, h.level),
+						value: h.xp,
+						"aria-label": "경험치"
+					})] }) : /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "최고 레벨" }),
 					/* @__PURE__ */ import_jsx_runtime.jsx("small", {
 						className: h.cityId === null ? "away" : "ready",
 						children: heroDoing(state, h)
@@ -19428,561 +21632,6 @@ function Market({ state, city, game }) {
 		})
 	] });
 }
-// src/ui/scatter.ts
-/** 조각마다 그리는 폭(px)과 어울리는 자리. 그림은 v-<종족>-<번호>.webp. hill: 마을 뒤쪽의 큰 지형, tall: 나무, mid: 연못이나 들판, low: 바위와 풀, mark: 종족을 나타내는 것 */
-var PIECES = [
-	{
-		n: 1,
-		w: 330,
-		at: "hill"
-	},
-	{
-		n: 2,
-		w: 330,
-		at: "hill"
-	},
-	{
-		n: 3,
-		w: 170,
-		at: "tall"
-	},
-	{
-		n: 4,
-		w: 175,
-		at: "mid"
-	},
-	{
-		n: 5,
-		w: 92,
-		at: "low"
-	},
-	{
-		n: 6,
-		w: 150,
-		at: "mark"
-	}
-];
-/** 노멀 맵 조명: 높이(high)에서 칸마다 표면이 향하는 방향을 구해, (lx, ly) 쪽 위에서 오는 빛을 얼마나 받는지 잰다. 평평한 땅이 0이고 -1(그늘)에서 1(볕)까지다. 가장자리는 반대쪽과 이어진다.
-rough: 칸마다의 거칠기(0 매끈함, 1 거침). 있으면 매끈한 곳에서 빛 쪽으로 기운 면이 더 반짝인다 */
-function lit(high, w, h, lx, ly, steep, rough) {
-	const out = new Float32Array(w * h), lz = Math.sqrt(1 - lx * lx - ly * ly), half = Math.hypot(lx, ly, lz + 1), hz = (lz + 1) / half;
-	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-		const row = y * w, nx = (high[row + (x + w - 1) % w] - high[row + (x + 1) % w]) * steep, ny = (high[(y + h - 1) % h * w + x] - high[(y + 1) % h * w + x]) * steep;
-		const long = Math.hypot(nx, ny, 1), r = rough?.[row + x] ?? 1, sharp = 4 + 60 * (1 - r) ** 2;
-		const shine = r < 1 ? (1 - r) * (Math.max(0, (nx * lx + ny * ly + lz + 1) / long / half) ** sharp - hz ** sharp) : 0;
-		out[row + x] = Math.max(-1, Math.min(1, ((nx * lx + ny * ly + lz) / long - lz) / (1 - lz) + shine));
-	}
-	return out;
-}
-/** 절차적 노이즈로 만든 땅의 굴곡을 왼쪽 위에서 비춘 명암. w x h칸이고 -1(그늘)에서 1(볕)까지다. 화면이 세로로 절반 눕혀져 있어 세로로 두 배 촘촘하다. 같은 도시는 늘 같은 땅이다 */
-function relief(seed, w, h) {
-	let s = 11;
-	for (const c of seed) s = Math.imul(s, 31) + c.charCodeAt(0) | 0;
-	const at = (x, y, o) => {
-		let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(o + s, 0x4bf19f61);
-		n = Math.imul(n ^ n >>> 13, 0x41c64e6d);
-		return ((n ^ n >>> 16) >>> 0) / 4294967296;
-	};
-	const ease = (t) => t * t * (3 - 2 * t), high = new Float32Array(w * h);
-	for (let o = 0, wave = 56, part = 1; o < 4; o++, wave /= 2, part *= .5) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-		const u = x / wave, v = y * 2 / wave, i = Math.floor(u), j = Math.floor(v), a = ease(u - i), b = ease(v - j);
-		high[y * w + x] += part * ((at(i, j, o) * (1 - a) + at(i + 1, j, o) * a) * (1 - b) + (at(i, j + 1, o) * (1 - a) + at(i + 1, j + 1, o) * a) * b);
-	}
-	const out = lit(high, w, h, -.55, -.55, 9), far = 7;
-	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-		let sum = 0;
-		for (const [dx, dy] of [
-			[far, 0],
-			[-7, 0],
-			[0, 3],
-			[0, -3]
-		]) sum += high[Math.max(0, Math.min(h - 1, y + dy)) * w + Math.max(0, Math.min(w - 1, x + dx))];
-		out[y * w + x] = Math.max(-1, out[y * w + x] - Math.max(0, sum / 4 - high[y * w + x]) * 2.5);
-	}
-	return out;
-}
-var CORNER = 2.3;
-/** 조각을 세울 자리(마을 한 변이 side인 좌표). W, H: 거리 1의 화면 크기. 마을을 덮지 않고 서로 겹치지 않는다. 같은 도시는 늘 같은 모습이다. tall: 조각마다 폭에 대한 높이 */
-function scatter(seed, side, halfW, halfH, W, H, tall, rooms) {
-	let s = 7;
-	for (const c of seed) s = (s * 31 + c.charCodeAt(0)) % 0x7fffffff;
-	const rnd = () => (s = s * 48271 % 0x7fffffff) / 0x7fffffff, out = [];
-	const put = (n, x, y, w, room = 0) => {
-		const r = w / W * .42, px = (x - y) * W / 2, py = (x + y - side) * H / 2;
-		const inside = x > -r && y > -r && x < side + r && y < side + r && Math.min(x, side - x) + Math.min(y, side - y) > CORNER - r;
-		if (inside && (n !== 5 && n !== 3 || rooms.boxes.some(([bx, by, bw, bh]) => Math.abs(px - bx) < (w + bw) / 2 + 4 && py + w * .17 > by - bh && py + w * .17 - w * tall(n) < by + 6) || rooms.roads.some(([ax, ay, bx, by]) => {
-			const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-			return Math.hypot(x - ax - t * dx, y - ay - t * dy) < r + .7;
-		}))) return;
-		if (Math.abs(px) > halfW + w / 2 || py < -halfH - 40 || py > halfH + w) return;
-		const inner = Math.max(0, Math.abs(px) - w / 2), edge = Math.min((side * W / 2 - inner) / 2, (side - CORNER) * H / 2);
-		if (!inside && edge > 0 && py > 0 && py + r * H / 2 - w * tall(n) < edge - 10) return;
-		if (out.some((o) => Math.hypot(o.x - x, o.y - y) < (r + o.w / W * .42) * .95 + room)) return;
-		out.push({
-			n,
-			x,
-			y,
-			w,
-			flip: (n === 3 || n === 5) && rnd() < .5
-		});
-	};
-	const any = (at) => {
-		const l = PIECES.filter((p) => p.at === at);
-		return l[Math.floor(rnd() * l.length)];
-	};
-	put(1, -1.7, side * .3 - 1.2, 330);
-	put(2, side * .3 - .6, -2.1, 330);
-	put(6, side + 1.5, side * .55, 150);
-	put(6, side * .1, side + 1.5, 150);
-	put(4, side + 1.1, side + 1.3, 175);
-	const reach = (halfW / (W / 2) + halfH / (H / 2)) / 2 + 2;
-	for (let i = 0; i < 1400; i++) {
-		const x = side / 2 + (rnd() * 2 - 1) * reach, y = side / 2 + (rnd() * 2 - 1) * reach;
-		const gap = Math.max(-x, -y, x - side, y - side), back = x + y < side * .7, roll = rnd();
-		const p = any(gap < .9 ? "low" : back && gap > 1.6 && roll < .45 ? "hill" : roll < .62 ? "tall" : roll < .7 ? "mid" : roll < .72 ? "mark" : "low");
-		put(p.n, x, y, p.w * (.8 + rnd() * .35), back ? 0 : rnd() * .9);
-	}
-	for (let i = 0; i < 700; i++) {
-		const n = rnd() < .4 ? 3 : 5;
-		put(n, rnd() * side, rnd() * side, (n === 3 ? 120 : 70) * (.8 + rnd() * .35), .5 + rnd());
-	}
-	return out.sort((a, b) => a.x + a.y - b.x - b.y);
-}
-// src/ui/Scenery.tsx
-/** 멀리 있는 것을 덮는 옅은 안개의 색 */
-var HAZE = {
-	human: "190,214,226",
-	elf: "178,212,190",
-	darkelf: "74,58,104",
-	dwarf: "196,208,220",
-	orc: "222,176,140",
-	beast: "236,206,150",
-	dragon: "170,150,150",
-	angel: "244,238,214",
-	demon: "110,34,22",
-	undead: "132,148,142"
-};
-/** 밟아 다져진 길과 마당의 색 */
-var ROAD = {
-	human: "214,190,150",
-	elf: "206,206,150",
-	darkelf: "150,122,196",
-	dwarf: "196,196,200",
-	orc: "176,96,62",
-	beast: "232,204,140",
-	dragon: "150,74,58",
-	angel: "255,250,236",
-	demon: "168,58,34",
-	undead: "156,168,156"
-};
-/** 종족마다의 하늘: [높은 하늘, 햇빛]. 하늘 사진(HDRI) 대신 색으로 둘러싼 빛을 낸다. 볕은 햇빛색을, 그늘은 하늘색을 받고, 지평선은 안개색(HAZE)이다 */
-var SKY = {
-	human: [[
-		74,
-		128,
-		190
-	], [
-		255,
-		240,
-		205
-	]],
-	elf: [[
-		70,
-		140,
-		150
-	], [
-		244,
-		250,
-		200
-	]],
-	darkelf: [[
-		26,
-		16,
-		58
-	], [
-		196,
-		160,
-		255
-	]],
-	dwarf: [[
-		96,
-		122,
-		156
-	], [
-		255,
-		236,
-		210
-	]],
-	orc: [[
-		150,
-		74,
-		52
-	], [
-		255,
-		206,
-		160
-	]],
-	beast: [[
-		104,
-		148,
-		190
-	], [
-		255,
-		228,
-		170
-	]],
-	dragon: [[
-		58,
-		40,
-		52
-	], [
-		255,
-		176,
-		130
-	]],
-	angel: [[
-		92,
-		150,
-		220
-	], [
-		255,
-		250,
-		225
-	]],
-	demon: [[
-		44,
-		10,
-		14
-	], [
-		255,
-		140,
-		90
-	]],
-	undead: [[
-		52,
-		66,
-		66
-	], [
-		214,
-		232,
-		214
-	]]
-};
-/** 땅의 거칠기. 대리석, 젖은 늪, 화산암과 수정 동굴은 매끈하고 흙과 풀은 거칠다 */
-var ROUGH = {
-	human: .9,
-	elf: .8,
-	darkelf: .5,
-	dwarf: .65,
-	orc: .95,
-	beast: .95,
-	dragon: .5,
-	angel: .4,
-	demon: .55,
-	undead: .5
-};
-var cache = /* @__PURE__ */ new Map();
-var load$1 = (src) => {
-	let p = cache.get(src);
-	if (!p) {
-		p = new Promise((done) => {
-			const i = new Image();
-			i.onload = () => done(i);
-			i.onerror = () => {
-				cache.delete(src);
-				done(null);
-			};
-			i.src = src;
-		});
-		cache.set(src, p);
-	}
-	return p;
-};
-var W$1 = 96, H$1 = 48, side = 20;
-/** 건물이 화면에서 차지하는 자리 [가운데, 바닥, 폭, 높이]와 길. 마을 안의 바위와 풀은 여기를 비켜 선다 */
-var rooms = (plan) => ({
-	boxes: Object.entries(plan.spots).flatMap(([id, l]) => l.map((p) => {
-		const s = building(id).size;
-		return [
-			(p.x - p.y) * W$1 / 4,
-			(p.x + p.y + 2 * s - 40) * H$1 / 4,
-			s * W$1 / 2,
-			s * W$1 / 2
-		];
-	})),
-	roads: plan.roads.map((r) => r.map((n) => n / 2))
-});
-/** 이어 붙여 빛을 입힌 땅. 계산이 무거워 마지막 종족의 것을 남겨 두고 다시 쓴다 */
-var last = null;
-function soilOf(race, ground) {
-	if (last?.race === race) return last.m;
-	const n = ground.naturalWidth, m = document.createElement("canvas");
-	m.width = m.height = n * 2;
-	const q = m.getContext("2d");
-	for (const [x, y] of [
-		[1, 1],
-		[-1, 1],
-		[1, -1],
-		[-1, -1]
-	]) {
-		q.setTransform(x, 0, 0, y, x < 0 ? n * 2 : 0, y < 0 ? n * 2 : 0);
-		q.drawImage(ground, 0, 0);
-	}
-	const skin = q.getImageData(0, 0, n * 2, n * 2), d = skin.data, high = new Float32Array(n * n * 4), rough = new Float32Array(n * n * 4), base = ROUGH[race] ?? .9;
-	for (let i = 0; i < high.length; i++) high[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 765;
-	for (let i = 0; i < high.length; i++) {
-		const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], top = Math.max(r, g, b);
-		rough[i] = Math.min(1, base * (.7 + (top ? (top - Math.min(r, g, b)) / top : 1)));
-	}
-	lit(high, n * 2, n * 2, -.7, 0, 5, rough).forEach((s, i) => {
-		const f = 1 + s * .22;
-		for (let k = 0; k < 3; k++) d[i * 4 + k] = d[i * 4 + k] * f;
-	});
-	q.putImageData(skin, 0, 0);
-	last = {
-		race,
-		m
-	};
-	return m;
-}
-/** width, height: 확대하기 전의 풍경 전체의 크기(px) */
-var Scenery = import_react.memo(function Scenery({ race, seed, plan, width, height, zoom }) {
-	const ref = import_react.useRef(null);
-	const k = Math.min(zoom * Math.min(devicePixelRatio, 2), Math.sqrt(9e6 / (width * height)));
-	import_react.useEffect(() => {
-		let gone = false;
-		Promise.all([load$1(`vg-${race}.jpg`), ...PIECES.map((p) => load$1(`v-${race}-${p.n}.webp`))]).then(([ground, ...art]) => {
-			const c = ref.current;
-			if (gone || !c) return;
-			c.width = Math.round(width * k);
-			c.height = Math.round(height * k);
-			const g = c.getContext("2d");
-			g.setTransform(k, 0, 0, k, c.width / 2, c.height / 2);
-			const l = -width / 2, t = -height / 2;
-			if (ground) {
-				const n = ground.naturalWidth, m = soilOf(race, ground);
-				const p = g.createPattern(m, "repeat"), a = 192 / n;
-				p.setTransform(new DOMMatrix([
-					a,
-					a * H$1 / W$1,
-					-a,
-					a * H$1 / W$1,
-					0,
-					0
-				]));
-				g.fillStyle = p;
-				g.fillRect(l, t, width, height);
-			}
-			const [sky, sun] = SKY[race] ?? SKY.human, shade = sky.map((n) => n * .16);
-			const rw = Math.ceil(width / 8), rh = Math.ceil(height / 8), soil = document.createElement("canvas");
-			soil.width = rw;
-			soil.height = rh;
-			const sg = soil.getContext("2d"), px = sg.createImageData(rw, rh);
-			relief(seed, rw, rh).forEach((n, i) => px.data.set(n > 0 ? [...sun, n * 90] : [...shade, -n * 105], i * 4));
-			sg.putImageData(px, 0, 0);
-			g.imageSmoothingQuality = "high";
-			g.drawImage(soil, l, t, width, height);
-			const road = ROAD[race] ?? ROAD.human;
-			for (const [x, y, rx, ry] of plan.yards) {
-				g.save();
-				g.translate((x - y) * W$1 / 4, (x + y - 40) * H$1 / 4);
-				g.scale(1, ry / rx);
-				const d = g.createRadialGradient(0, 0, rx * .35, 0, 0, rx);
-				d.addColorStop(0, `rgba(${road},.3)`);
-				d.addColorStop(1, `rgba(${road},0)`);
-				g.fillStyle = d;
-				g.beginPath();
-				g.arc(0, 0, rx, 0, 7);
-				g.fill();
-				g.restore();
-			}
-			g.save();
-			g.transform(W$1 / 4, H$1 / 4, -24, H$1 / 4, 0, -side * H$1 / 2);
-			g.lineCap = g.lineJoin = "round";
-			g.strokeStyle = `rgba(${road},.1)`;
-			for (const thick of [
-				3,
-				2.6,
-				2.2,
-				1.8,
-				1.4
-			]) for (const wide of [1, .6]) {
-				g.lineWidth = thick * wide;
-				g.beginPath();
-				for (const [x1, y1, x2, y2, w] of plan.roads) if (w === wide) {
-					g.moveTo(x1, y1);
-					g.lineTo(x2, y2);
-				}
-				g.stroke();
-			}
-			g.restore();
-			const leafy = (i, flip) => {
-				const c = document.createElement("canvas"), w = c.width = i.naturalWidth, h = c.height = i.naturalHeight, q = c.getContext("2d"), x = flip ? w * .75 : w * .25;
-				q.drawImage(i, 0, 0);
-				q.globalCompositeOperation = "source-atop";
-				const d = q.createRadialGradient(x, h * .15, 0, x, h * .15, Math.max(w, h) * .75);
-				d.addColorStop(0, `rgba(${sun},.34)`);
-				d.addColorStop(1, `rgba(${sun},0)`);
-				q.fillStyle = d;
-				q.fillRect(0, 0, w, h);
-				return c;
-			};
-			const tree = art[2], trees = tree && [leafy(tree, false), leafy(tree, true)];
-			const ratio = (n) => {
-				const i = art[n - 1];
-				return i ? i.naturalHeight / i.naturalWidth : 1;
-			};
-			for (const o of scatter(seed, side, width / 2, height / 2, W$1, H$1, ratio, rooms(plan))) {
-				const i = art[o.n - 1];
-				if (!i) continue;
-				const x = (o.x - o.y) * W$1 / 2, y = (o.x + o.y - side) * H$1 / 2, h = o.w * ratio(o.n), base = y + o.w * .17;
-				g.save();
-				g.translate(x + o.w * .14, y + o.w * .05);
-				g.scale(1, .42);
-				const d = g.createRadialGradient(0, 0, o.w * .2, 0, 0, o.w * .58);
-				d.addColorStop(0, "rgba(10,14,10,.55)");
-				d.addColorStop(.45, "rgba(10,14,10,.26)");
-				d.addColorStop(.75, "rgba(10,14,10,.08)");
-				d.addColorStop(1, "rgba(10,14,10,0)");
-				g.fillStyle = d;
-				g.beginPath();
-				g.arc(0, 0, o.w * .58, 0, 7);
-				g.fill();
-				g.restore();
-				g.save();
-				g.translate(x, base - h);
-				if (o.flip) g.scale(-1, 1);
-				g.drawImage(o.n === 3 && trees ? trees[o.flip ? 1 : 0] : i, -o.w / 2, 0, o.w, h);
-				g.restore();
-			}
-			const haze = HAZE[race] ?? HAZE.human, fog = g.createLinearGradient(0, t, 0, t + height * .42);
-			fog.addColorStop(0, `rgba(${haze},.72)`);
-			fog.addColorStop(1, `rgba(${haze},0)`);
-			g.fillStyle = fog;
-			g.fillRect(l, t, width, height);
-			const top = Math.max(120, height / 2 - side * H$1 / 2 - 90), air = g.createLinearGradient(0, t, 0, t + top);
-			air.addColorStop(0, `rgb(${sky})`);
-			air.addColorStop(.55, `rgba(${haze},.95)`);
-			air.addColorStop(1, `rgba(${haze},0)`);
-			g.fillStyle = air;
-			g.fillRect(l, t, width, top);
-			const ch = Math.ceil(top / 8), cloud = document.createElement("canvas");
-			cloud.width = rw;
-			cloud.height = ch;
-			const cg = cloud.getContext("2d"), cp = cg.createImageData(rw, ch);
-			relief(`${seed}sky`, rw, ch).forEach((n, i) => cp.data.set([...sun, Math.max(0, n) * 170 * (1 - i / rw / ch)], i * 4));
-			cg.putImageData(cp, 0, 0);
-			g.drawImage(cloud, l, t, width, top);
-		});
-		return () => {
-			gone = true;
-		};
-	}, [
-		race,
-		seed,
-		plan,
-		width,
-		height,
-		k
-	]);
-	return /* @__PURE__ */ import_jsx_runtime.jsx("canvas", {
-		ref,
-		"aria-hidden": "true"
-	});
-});
-/** 공기에 떠다니는 것: [색, 크기(px), 가로로 흐르는 거리, 세로로 흐르는 거리(vh)]. 사람 꽃가루, 엘프 반딧불, 다크엘프 포자, 드워프 눈, 오크와 야수 흙먼지, 용과 악마 불티, 천사 빛 가루, 언데드 재 */
-var MOTES = {
-	human: [
-		"255,246,200",
-		4,
-		16,
-		-8
-	],
-	elf: [
-		"214,255,140",
-		6,
-		8,
-		-14
-	],
-	darkelf: [
-		"190,140,255",
-		6,
-		5,
-		-20
-	],
-	dwarf: [
-		"255,255,255",
-		5,
-		12,
-		36
-	],
-	orc: [
-		"236,176,120",
-		5,
-		34,
-		-4
-	],
-	beast: [
-		"250,220,150",
-		4,
-		30,
-		6
-	],
-	dragon: [
-		"255,140,60",
-		5,
-		10,
-		-36
-	],
-	angel: [
-		"255,244,190",
-		6,
-		4,
-		16
-	],
-	demon: [
-		"255,96,40",
-		5,
-		8,
-		-40
-	],
-	undead: [
-		"196,206,196",
-		4,
-		14,
-		22
-	]
-};
-/** 화면에 덮는 공기: 땅과 건물의 색조를 묶는 색보정, 왼쪽 위에서 드는 빛줄기, 떠다니는 입자. 투명도와 위치만 움직여 아이폰에서도 가볍다 */
-var Air = import_react.memo(function Air({ race }) {
-	const [color, size, dx, dy] = MOTES[race] ?? MOTES.human, [sky, sun] = SKY[race] ?? SKY.human;
-	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-		className: "air",
-		"aria-hidden": "true",
-		style: {
-			"--sun": sun.join(),
-			"--shade": sky.map((n) => Math.round(n * .35)).join(),
-			"--mote": color,
-			"--dx": `${dx}vw`,
-			"--dy": `${dy}vh`
-		},
-		children: [
-			/* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "tone" }),
-			/* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "rays" }),
-			Array.from({ length: 18 }, (_, i) => {
-				const far = .5 + i * 37 % 10 / 10;
-				return /* @__PURE__ */ import_jsx_runtime.jsx("i", { style: {
-					left: `${i * 61 % 100}%`,
-					top: `${i * 47 % 100}%`,
-					width: size * far,
-					height: size * far,
-					animationDuration: `${9 + i * 5 % 8}s`,
-					animationDelay: `${-i * 1.7}s`
-				} }, i);
-			})
-		]
-	});
-});
 // src/ui/Village.tsx
 var W = 48, H = 24;
 /** 도시마다 마을의 좌우가 다르다 */
@@ -19991,7 +21640,7 @@ var mirrored = (id) => [...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 2 === 
 function Village({ state, city, game, focus }) {
 	const [open, setOpen] = import_react.useState(null);
 	const [zoom, setZoom] = import_react.useState(.8);
-	const box = import_react.useRef(null), race = state.factions[city.ownerId].raceId, age = cityAge(state, CONTENT, city).id, tasks = cityTasks(state, city.id, "build");
+	const box = import_react.useRef(null), glow = import_react.useRef(null), race = state.factions[city.ownerId].raceId, age = cityAge(state, CONTENT, city).id, tasks = cityTasks(state, city.id, "build");
 	const [view, setView] = import_react.useState({
 		w: 0,
 		h: 0
@@ -20090,119 +21739,111 @@ function Village({ state, city, game, focus }) {
 							width: width * zoom,
 							height: height * zoom
 						},
-						children: [view.w > 0 && /* @__PURE__ */ import_jsx_runtime.jsx(Scenery, {
-							race,
-							seed: city.id,
-							plan,
-							width,
-							height,
-							zoom
-						}), /* @__PURE__ */ import_jsx_runtime.jsxs("svg", {
-							viewBox: `${-width / 2} ${-height / 2} ${width} ${height}`,
-							children: [
-								/* @__PURE__ */ import_jsx_runtime.jsxs("defs", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("radialGradient", {
-									id: "shade",
-									children: [
-										/* @__PURE__ */ import_jsx_runtime.jsx("stop", {
-											offset: ".3",
-											stopOpacity: ".6"
-										}),
-										/* @__PURE__ */ import_jsx_runtime.jsx("stop", {
-											offset: ".6",
-											stopOpacity: ".36"
-										}),
-										/* @__PURE__ */ import_jsx_runtime.jsx("stop", {
-											offset: ".82",
-											stopOpacity: ".12"
-										}),
-										/* @__PURE__ */ import_jsx_runtime.jsx("stop", {
+						children: [
+							view.w > 0 && /* @__PURE__ */ import_jsx_runtime.jsx(Scenery, {
+								race,
+								age,
+								level: levelOf(city, "town"),
+								seed: city.id,
+								plan,
+								glow,
+								casts: JSON.stringify(spots.flatMap(({ def, b, x, y }) => b ? [[
+									art(b.level ? b.defId : "build", race, age),
+									left(x, y),
+									top(x, y) + H * def.size - 2,
+									W * def.size * .95,
+									W * def.size * 1.14
+								]] : [])),
+								width,
+								height,
+								zoom
+							}),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("svg", {
+								viewBox: `${-width / 2} ${-height / 2} ${width} ${height}`,
+								children: [
+									/* @__PURE__ */ import_jsx_runtime.jsx("defs", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("radialGradient", {
+										id: "touch",
+										children: [/* @__PURE__ */ import_jsx_runtime.jsx("stop", {
+											offset: ".72",
+											stopOpacity: ".7"
+										}), /* @__PURE__ */ import_jsx_runtime.jsx("stop", {
 											offset: "1",
 											stopOpacity: "0"
-										})
-									]
-								}), /* @__PURE__ */ import_jsx_runtime.jsxs("radialGradient", {
-									id: "touch",
-									children: [/* @__PURE__ */ import_jsx_runtime.jsx("stop", {
-										offset: ".72",
-										stopOpacity: ".7"
-									}), /* @__PURE__ */ import_jsx_runtime.jsx("stop", {
-										offset: "1",
-										stopOpacity: "0"
-									})]
-								})] }),
-								(ROUGH[race] ?? 1) < .6 && spots.map(({ key, def, b, x, y }) => {
-									const line = top(x, y) + H * def.size - 5;
-									return b && b.level > 0 && /* @__PURE__ */ import_jsx_runtime.jsx("g", {
-										opacity: .3 - ROUGH[race] * .3,
-										transform: `matrix(1 0 0 -.55 0 ${line * 1.55})`,
-										children: picture(b.defId, def.size, x, y)
-									}, key);
-								}),
-								spots.map(({ key, def, plot, id, b, look, x, y }) => {
-									const s = def.size, cx = left(x, y), cy = top(x, y) + H * s / 2;
-									return /* @__PURE__ */ import_jsx_runtime.jsxs("g", { children: [
-										b ? /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx("ellipse", {
-											className: "shadow",
-											fill: "url(#shade)",
-											cx: cx + 10 * s,
-											cy: cy + 4 * s,
-											rx: W * s * .68,
-											ry: H * s * .56
-										}), /* @__PURE__ */ import_jsx_runtime.jsx("ellipse", {
-											className: "shadow",
-											fill: "url(#touch)",
-											cx,
-											cy: cy + H * s * .24,
-											rx: W * s * .54,
-											ry: H * s * .34
-										})] }) : /* @__PURE__ */ import_jsx_runtime.jsx("ellipse", {
-											className: `plot ${look}`,
-											cx,
-											cy,
-											rx: W * s * .42,
-											ry: H * s * .42
-										}),
-										b ? picture(b.level ? b.defId : "build", s, x, y) : picture(def.id, s, x, y, "unbuilt"),
-										/* @__PURE__ */ import_jsx_runtime.jsx("polygon", {
-											className: "hit",
-											points: floor(x, y, s, 11 * s),
-											...press(b ? `${def.name} 레벨 ${b.level}` : `${def.name} ${look === "can" ? "짓기" : look === "shut" ? "조건 부족" : "아직 지을 수 없음"}`, () => touch(def, plot, id))
-										})
-									] }, key);
-								}),
-								spots.map(({ key, def, id, b, look, x, y }) => {
-									const task = tasks.find((t) => t.at === id), cx = left(x, y), base = top(x, y) + H * def.size;
-									if (b) return /* @__PURE__ */ import_jsx_runtime.jsx("text", {
-										x: cx,
-										y: base - 2,
-										className: "label",
-										children: task ? task.finishAt === null ? "대기" : duration(task.finishAt - state.tick) : `${upgradeBlock(state, CONTENT, city, id) ? "" : "▲ "}${b.level}`
-									}, key);
-									return /* @__PURE__ */ import_jsx_runtime.jsxs("g", {
-										className: `sign ${look}`,
-										children: [
-											/* @__PURE__ */ import_jsx_runtime.jsx("circle", {
+										})]
+									}) }),
+									(ROUGH[race] ?? 1) < .6 && spots.map(({ key, def, b, x, y }) => {
+										const line = top(x, y) + H * def.size - 5;
+										return b && b.level > 0 && /* @__PURE__ */ import_jsx_runtime.jsx("g", {
+											opacity: .3 - ROUGH[race] * .3,
+											transform: `matrix(1 0 0 -.55 0 ${line * 1.55})`,
+											children: picture(b.defId, def.size, x, y)
+										}, key);
+									}),
+									spots.map(({ key, def, plot, id, b, look, x, y }) => {
+										const s = def.size, cx = left(x, y), cy = top(x, y) + H * s / 2;
+										return /* @__PURE__ */ import_jsx_runtime.jsxs("g", { children: [
+											b ? /* @__PURE__ */ import_jsx_runtime.jsx("ellipse", {
+												className: "shadow",
+												fill: "url(#touch)",
 												cx,
-												cy: base - H * def.size / 2 - 6,
-												r: 15
+												cy: cy + H * s * .24,
+												rx: W * s * .54,
+												ry: H * s * .34
+											}) : /* @__PURE__ */ import_jsx_runtime.jsx("ellipse", {
+												className: `plot ${look}`,
+												cx,
+												cy,
+												rx: W * s * .42,
+												ry: H * s * .42
 											}),
-											/* @__PURE__ */ import_jsx_runtime.jsx("text", {
-												x: cx,
-												y: base - H * def.size / 2,
-												className: "label",
-												children: look === "shut" ? "🔒" : "+"
-											}),
-											/* @__PURE__ */ import_jsx_runtime.jsx("text", {
-												x: cx,
-												y: base + 2,
-												className: "label name",
-												children: def.name
+											b ? picture(b.level ? b.defId : "build", s, x, y) : picture(def.id, s, x, y, "unbuilt"),
+											/* @__PURE__ */ import_jsx_runtime.jsx("polygon", {
+												className: "hit",
+												points: floor(x, y, s, 11 * s),
+												...press(b ? `${def.name} 레벨 ${b.level}` : `${def.name} ${look === "can" ? "짓기" : look === "shut" ? "조건 부족" : "아직 지을 수 없음"}`, () => touch(def, plot, id))
 											})
-										]
-									}, key);
-								})
-							]
-						})]
+										] }, key);
+									}),
+									spots.map(({ key, def, id, b, look, x, y }) => {
+										const task = tasks.find((t) => t.at === id), cx = left(x, y), base = top(x, y) + H * def.size;
+										if (b) return /* @__PURE__ */ import_jsx_runtime.jsx("text", {
+											x: cx,
+											y: base - 2,
+											className: "label",
+											children: task ? task.finishAt === null ? "대기" : duration(task.finishAt - state.tick) : `${upgradeBlock(state, CONTENT, city, id) ? "" : "▲ "}${b.level}`
+										}, key);
+										return /* @__PURE__ */ import_jsx_runtime.jsxs("g", {
+											className: `sign ${look}`,
+											children: [
+												/* @__PURE__ */ import_jsx_runtime.jsx("circle", {
+													cx,
+													cy: base - H * def.size / 2 - 6,
+													r: 15
+												}),
+												/* @__PURE__ */ import_jsx_runtime.jsx("text", {
+													x: cx,
+													y: base - H * def.size / 2,
+													className: "label",
+													children: look === "shut" ? "🔒" : "+"
+												}),
+												/* @__PURE__ */ import_jsx_runtime.jsx("text", {
+													x: cx,
+													y: base + 2,
+													className: "label name",
+													children: def.name
+												})
+											]
+										}, key);
+									})
+								]
+							}),
+							isNight(state, CONTENT) && /* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "dusk" }),
+							/* @__PURE__ */ import_jsx_runtime.jsx("canvas", {
+								ref: glow,
+								className: "glow",
+								"aria-hidden": "true"
+							})
+						]
 					})
 				}),
 				/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
@@ -20396,7 +22037,7 @@ function City({ state, city, game }) {
 			state,
 			city
 		})),
-		tab === "build" && page("건설", true, /* @__PURE__ */ import_jsx_runtime.jsx(Build, {
+		tab === "build" && page("건설", false, /* @__PURE__ */ import_jsx_runtime.jsx(Build, {
 			state,
 			city,
 			game,
@@ -20476,6 +22117,62 @@ function Money({ state, city }) {
 		].filter(Boolean).join(" · "))), row("people", "👥", "인구", people, room, `+${num(people >= room ? 0 : stats.popGrow ?? 0)}/시간`)]
 	});
 }
+/** 중앙성의 지금 레벨과, 다음 레벨로 올리는 조건 */
+function Town({ state, city, game }) {
+	const [at, b] = Object.entries(city.buildings).find(([, b]) => b.defId === "town"), def = CONTENT.buildings.find((d) => d.id === "town"), next = def.levels[b.level];
+	const task = cityTasks(state, city.id, "build").find((t) => t.at === at), block = upgradeBlock(state, CONTENT, city, at);
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("section", {
+		className: "town",
+		children: [/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src: art("town", state.factions[city.ownerId].raceId, cityAge(state, CONTENT, city).id) }), /* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
+			/* @__PURE__ */ import_jsx_runtime.jsxs("b", { children: [
+				def.name,
+				" Lv.",
+				b.level
+			] }),
+			/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
+			/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "레벨을 올리면 다른 건물을 더 높이 올리고 더 많이 지을 수 있습니다." })
+		] })] }), task ? /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+			className: "can",
+			children: [
+				"Lv.",
+				task.level,
+				"로 올리는 중 · ",
+				task.finishAt === null ? "순서 대기" : `${duration(task.finishAt - state.tick)} 남음`
+			]
+		}) : next ? /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
+			/* @__PURE__ */ import_jsx_runtime.jsxs("h3", { children: [
+				"Lv.",
+				b.level + 1,
+				"로 올리는 조건"
+			] }),
+			/* @__PURE__ */ import_jsx_runtime.jsx(Needs, {
+				state,
+				city,
+				step: next,
+				kind: "build"
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+				className: "primary",
+				disabled: !!block,
+				onClick: () => game.command({
+					type: "upgrade",
+					cityId: city.id,
+					at
+				}),
+				children: [
+					"Lv.",
+					b.level + 1,
+					"로 올리기"
+				]
+			}),
+			block && /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+				className: "short",
+				role: "status",
+				children: block
+			})
+		] }) : /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: "최고 레벨입니다." })]
+	});
+}
 /** 지을 수 있는 건물. 회색: 레벨이나 시대 같은 조건이 부족함, 붉은색: 자원만 부족함, 제 색: 지을 수 있음 */
 function Build({ state, city, game, onBuilt }) {
 	const [open, setOpen] = import_react.useState(null);
@@ -20490,6 +22187,11 @@ function Build({ state, city, game, onBuilt }) {
 		plot: openPlots(CONTENT, city, id)[0] ?? 0
 	});
 	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
+		/* @__PURE__ */ import_jsx_runtime.jsx(Town, {
+			state,
+			city,
+			game
+		}),
 		/* @__PURE__ */ import_jsx_runtime.jsxs("section", {
 			className: "queue",
 			children: [/* @__PURE__ */ import_jsx_runtime.jsx(Slots, {
