@@ -326,7 +326,7 @@ export function checkState(s: any, content: Content): string[] {
   const lead: any = isObj(s.league) && typeof s.league.cityId === 'string' && Object.hasOwn(cities, s.league.cityId) ? cities[s.league.cityId] : null;
   if (s.league !== null && !(lead?.ownerId === s.playerFactionId && typeof (s.league as any).name === 'string' && (s.league as any).name)) errors.push('연합의 내용이 잘못됐습니다');
   const isMonster = (id: unknown) => scenario.monsters.some(m => m.id === id);
-  const isLook = (x: any) => isObj(x) && typeof x.name === 'string' && !!x.name && (x.sex === 'm' || x.sex === 'f') && content.classes.some(c => c.id === x.classId) && isInt(x.level) && (x.level as number) > 0;
+  const isLook = (x: any) => isObj(x) && typeof x.name === 'string' && !!x.name && (x.sex === 'm' || x.sex === 'f') && content.classes.some(c => c.id === x.classId) && isInt(x.level) && (x.level as number) > 0 && (x.face === undefined || (isInt(x.face) && x.face < content.rules.faces));
   if (!isObj(s.foes) || !Object.entries<any>(s.foes).every(([id, f]) => isLook(f) && f.id === id && numbered('f', id) && isRealm(f.realmId) && (isRealm(f.toId) || isMonster(f.toId) || Object.hasOwn(cities, f.toId) || Object.hasOwn(sites, f.toId)) && f.toId !== f.realmId && amounts(f.troops, isUnit)
     && isInt(f.departAt) && isInt(f.arriveAt) && f.arriveAt > f.departAt && (f.goneAt === null || (isInt(f.goneAt) && f.goneAt >= f.departAt)))) return [...errors, '들판의 부대가 잘못됐습니다'];
   if (!isObj(s.pleas) || !Object.entries<any>(s.pleas).every(([id, p]) => isObj(p) && p.id === id && numbered('p', id) && isRealm(p.realmId) && isInt(p.until) && ['asked', 'taken', 'done', 'failed'].includes(p.state as string)

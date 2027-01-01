@@ -5,12 +5,14 @@ import type { HeroState } from '../core/hero.ts';
 import { realmAge, realmLevel, realmState } from '../core/realm.ts';
 import { armyAt, foeHome, friendly, garrison, headcount, isNight, lordFace, ownerOf, placeName, position, respawnIn, resting, scenario, scoutAt, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
-import { Land, TILE, X, Y } from './Land.tsx';
+import { survey } from './ground.ts';
+import { Land } from './Land.tsx';
 import { ageName, art, castleArt, duration, num, Pic, short } from './parts.tsx';
 
 export type Point = { x: number; y: number };
-const FADE = 15, EDGE = 60; // 이웃한 땅과 섞이는 거리, 세계 둘레의 여백(px)
-/** 땅의 모양. 한 글자가 땅 그림 한 장이다. 월드맵을 넓히면 줄과 칸을 더한다 */
+const X = 18, Y = 27, TILE = 100; // 거리 1의 화면 크기(px. 행군 시간과는 상관없다), 시작하는 땅과 땅 한 칸의 거리
+const EDGE = 60; // 세계 둘레의 여백(px)
+/** 땅의 모양. 한 글자가 땅 한 칸(TILE)이다. 월드맵을 넓히면 줄과 칸을 더한다 */
 const LAND = ['iiissffff', 'iissmmfww', 'ssmmmffww', 'smmmmmcdd', 'fffmmccdd', 'fwwmmcdll', 'wwwfmclll'];
 const GROUND: Record<string, string> = { s: 'snow', i: 'ice', f: 'forest', m: 'meadow', c: 'canyon', d: 'desert', w: 'swamp', l: 'lava' };
 export const LANDS: Record<string, string> = { snow: '설원', ice: '빙하 지대', forest: '숲', meadow: '초원', canyon: '협곡', desert: '사막', swamp: '늪지대', lava: '용암 지대' };
@@ -97,20 +99,14 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
 
   const seen = (p: Point, more = 90) => left(p.x) > view.left - more && left(p.x) < view.left + view.width + more && top(p.y) > view.top - more && top(p.y) < view.top + view.height + more;
   const at = (id: string) => position(state, CONTENT, id);
-  const landXY = (x: number, y: number) => landOf(state, { x, y }), px = (d: { id: string }): [number, number] => { const p = at(d.id); return [p.x * X, p.y * Y]; }, fixed = [...scenario(state, CONTENT).cities, ...realms, ...monsters].map(px), spots = [...fixed, ...sites.filter(d => !siteGone(state.sites[d.id]!)).map(px)];
+  const landXY = (x: number, y: number) => landOf(state, { x, y }), px = (d: { id: string }): [number, number] => { const p = at(d.id); return [p.x * X, p.y * Y]; }, still = [...scenario(state, CONTENT).cities, ...realms, ...monsters].map(px), spots = [...still, ...sites.filter(d => !siteGone(state.sites[d.id]!)).map(px)];
+  const places = () => [...still, ...sites.map(px), ...size.cells.map((p): [number, number] => [p.x * X, p.y * Y])]; // 다 캔 광산은 빈 칸으로 옮겨 가므로 빈 칸도 물에 잠기지 않게 한다
   const spot = (p: Point) => ({ left: left(p.x), top: top(p.y), zIndex: Math.round(p.y) + 1 });
   const shield = (id: string) => siege(state, CONTENT, id).shield ? '🛡️ ' : '';
   const button = (id: string, className: string, src: string, name: string, about: string, width = 62, ink?: string, ride?: ReactNode) => {
     const p = at(id);
     return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px`, '--ink': ink } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}>{ride}<Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
   };
-  const paper = (src: string) => `${night ? 'linear-gradient(#080e3480, #080e3480), ' : ''}url(${src})`;
-  const tile = (key: string, src: string, x: number, y: number, soft: boolean) => {
-    const o = soft ? FADE : 0;
-    return <div key={key} className={soft ? 'land soft' : 'land'} style={{ left: left(x - o), top: top(y - o), width: (TILE + 2 * o) * ax + 1, height: (TILE + 2 * o) * ay + 1, backgroundImage: paper(src) }} />;
-  };
-  const tiles = LAND.flatMap((row, r) => [...row].map((c, i) => ({ key: `${r},${i}`, src: `g-${GROUND[c]!}.jpg`, x: i * TILE, y: r * TILE })))
-    .filter(t => left(t.x + TILE + FADE) > view.left - 40 && left(t.x - FADE) < view.left + view.width + 40 && top(t.y + TILE + FADE) > view.top - 40 && top(t.y - FADE) < view.top + view.height + 40);
 
   return (
     <div className="worldbox">
@@ -120,9 +116,7 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
         onClick={e => { if (!drag.current?.moved && !(e.target as Element).closest('button')) onClear(); }}
         onPointerMove={e => { const d = drag.current; if (!d || !e.buttons) return; if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true; if (d.moved) box.current!.scrollTo({ left: d.left + d.x - e.clientX, top: d.top + d.y - e.clientY, behavior: 'instant' }); }}>
         <div className="ground2" style={{ width: size.width * ax + EDGE * 2, height: size.height * ay + EDGE * 2 }}>
-          {tiles.map(t => tile(t.key, t.src, t.x, t.y, false))}
-          {tiles.map(t => tile(`${t.key}s`, t.src, t.x, t.y, true))}
-          <Land landAt={landXY} home={state.origin} fixed={fixed} spots={spots} width={size.width} height={size.height} zoom={zoom} edge={EDGE} view={view} />
+          <Land box={box} id={`${state.origin.x},${state.origin.y}`} make={() => survey(places(), size.width * X, size.height * Y)} landAt={(x, y) => landXY(x / X, y / Y)} spots={spots} width={size.width * X} height={size.height * Y} scale={zoom} left={EDGE} top={EDGE} night={night} />
           <svg className="routes" aria-hidden="true">{heroes.map(h => {
             const a = h.cityId === null ? Object.values(state.armies).find(a => a.heroId === h.id) : undefined, p = a && armyAt(state, CONTENT, a), q = a && at(a.toId);
             return a && p && q && !a.camped && a.arriveAt > state.tick && <Route key={h.id} a={{ x: left(p.x), y: top(p.y) }} b={{ x: left(q.x), y: top(q.y) }} back={a.toId === a.homeId} seen={(x, y) => x > view.left - 60 && x < view.left + view.width + 60 && y > view.top - 60 && y < view.top + view.height + 60} />;

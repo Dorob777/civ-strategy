@@ -65,7 +65,7 @@ export interface Incident { id: string; until: number; done: { choice: number; w
 export const ANNALS = ['take', 'vassal', 'free', 'lost', 'ally', 'broke', 'league', 'boss', 'age'] as const;
 export interface Annal { tick: number; kind: typeof ANNALS[number]; a: string }
 /** 전투 장면에 나올 영웅의 모습 */
-export interface Look { name: string; raceId: string; sex: 'm' | 'f'; classId: string; level: number }
+export interface Look { name: string; raceId: string; sex: 'm' | 'f'; classId: string; level: number; face?: number }
 /** 플레이어가 본 전투 기록. defend: 내 성을 지킨 싸움. title: 상대나 장소의 이름. heroes: 우리 영웅들. rival: 상대 영웅. rounds: 라운드마다 남은 [우리, 상대]. xp: 영웅마다 얻은 경험치. levels: 오른 레벨의 합. health: 상대에게 남은 체력(%). items: 주운 장비. wounded: 부상병으로 살아남아 병원에 간 우리 병사. wall: 성이 졌을 때 남은 내구도. 0이면 함락됐다 */
 export interface Report {
   id: string; tick: number; ownerId: string; heroId: string; heroName: string; placeId: string; won: boolean; defend: boolean; title: string; heroes: Look[]; rival: Look | null;
@@ -949,13 +949,13 @@ function report(state: GameState, r: Omit<Report, 'id' | 'tick'>) {
   state.reports.splice(REPORTS_MAX);
 }
 
-const look = ({ name, raceId, sex, classId, level }: Look): Look => ({ name, raceId, sex, classId, level });
+const look = ({ name, raceId, sex, classId, level, face = 0 }: Look): Look => ({ name, raceId, sex, classId, level, face });
 /** 다른 성을 지키는 장수의 얼굴. 성마다 늘 같다 */
 export const lordFace = (content: Content, realmId: string): number => Math.floor(luckAt(realmId, 4) * content.rules.faces);
 /** 다른 성을 지키는 장수의 모습. 성마다 늘 같다 */
-function lord(state: GameState, content: Content, def: RealmDef): Look {
+function lord(state: GameState, content: Content, def: RealmDef): Required<Look> {
   const race = content.races.find(r => r.id === def.raceId)!, sex = luckAt(def.id, 1) < 0.5 ? 'm' : 'f', pick = <T>(list: T[], mark: number) => list[Math.floor(luckAt(def.id, mark) * list.length)]!;
-  return { name: pick(race.names[sex], 2), raceId: race.id, sex, classId: pick(race.classes, 3), level: realmLevel(state, def) };
+  return { name: pick(race.names[sex], 2), raceId: race.id, sex, classId: pick(race.classes, 3), level: realmLevel(state, def), face: lordFace(content, def.id) };
 }
 
 /** 들판에 나온 영웅을 이겼을 때 얻는 것: 레벨이 가장 가까운 몬스터의 두 배 */
@@ -1010,7 +1010,7 @@ function seize(state: GameState, content: Content, foe: FoeState, site: SiteStat
     if (state.reports[0]!.won) return;
     bleed(state, content, from, sent, foe.troops);
   } else report(state, {
-    ownerId: state.playerFactionId, heroId: '', heroName: '', placeId: site.id, won: false, defend: true, title: placeName(state, content, site.id), heroes: [], rival: look({ ...foe, raceId: from.raceId }),
+    ownerId: state.playerFactionId, heroId: '', heroName: '', placeId: site.id, won: false, defend: true, title: placeName(state, content, site.id), heroes: [], rival: look({ ...foe, raceId: from.raceId, face: lordFace(content, foe.realmId) }),
     sent: {}, left: {}, enemy: sent, enemyLeft: sent, rounds: [], xp: 0, levels: 0, loot: {}, health: 100, items: [], wounded: 0, wall: null,
   });
   release(state, content, site);
@@ -1042,7 +1042,7 @@ function raid(state: GameState, content: Content, foe: FoeState) {
     state.sieges[mine.id]!.lost = wall.max - 1;
   }
   report(state, {
-    ownerId: mine.ownerId!, heroId: guard?.id ?? '', heroName: crew(guards), placeId: mine.id, won: !b.won, defend: true, title, heroes: guards.map(look), rival: look({ ...foe, raceId: from.raceId }),
+    ownerId: mine.ownerId!, heroId: guard?.id ?? '', heroName: crew(guards), placeId: mine.id, won: !b.won, defend: true, title, heroes: guards.map(look), rival: look({ ...foe, raceId: from.raceId, face: lordFace(content, foe.realmId) }),
     sent, left: { ...b.defender }, enemy: foe.troops, enemyLeft: { ...b.attacker }, rounds: b.rounds.map(([a, d]): [number, number] => [d, a]), xp, levels, loot, health: Math.ceil(headcount(b.attacker) / headcount(foe.troops) * 100), items: [], wounded: fallen ? 0 : admit(state, content, mine, sent, b.defender), wall,
   });
   if (fallen) lose(state, content, mine, foe, b.attacker);
@@ -1169,7 +1169,7 @@ function hunt(state: GameState, content: Content, group: ArmyState[], prey: Mons
   const sent: Amounts = {}, first = parties[0]!.hero;
   for (const a of group) add(sent, a.troops);
   report(state, {
-    ownerId: first.ownerId, heroId: first.id, heroName: crew(parties.map(p => p.hero)), placeId: !foe ? place : group[0]!.camped ? foe.toId : foe.realmId, won: b.won, defend: false, title: site ? placeName(state, content, place) : prey.name, heroes: parties.map(p => look(p.hero)), rival: foe ? look({ ...foe, raceId: foeHome(state, content, foe).raceId }) : null,
+    ownerId: first.ownerId, heroId: first.id, heroName: crew(parties.map(p => p.hero)), placeId: !foe ? place : group[0]!.camped ? foe.toId : foe.realmId, won: b.won, defend: false, title: site ? placeName(state, content, place) : prey.name, heroes: parties.map(p => look(p.hero)), rival: foe ? look({ ...foe, raceId: foeHome(state, content, foe).raceId, face: lordFace(content, foe.realmId) }) : null,
     sent, left, enemy, enemyLeft: { ...b.defender }, rounds: b.rounds, xp: b.won ? prey.xp : 0, levels, loot, health: Math.ceil(b.health * 100), items, wounded, wall: null,
   });
 }
@@ -1257,7 +1257,7 @@ function found(state: GameState, content: Content, army: ArmyState, def: RealmDe
 }
 /** 함락한 성을 지키던 영웅 가운데 사로잡은 이들. 레벨이 높은 성일수록 여럿이 지킨다. 첫째는 전투에 나온 장수다 */
 function capturedHeroes(state: GameState, content: Content, def: RealmDef): Recruit[] {
-  const boss = { ...lord(state, content, def), face: lordFace(content, def.id) }, level = Math.min(content.rules.heroMaxLevel, boss.level), list: Recruit[] = [];
+  const boss = lord(state, content, def), level = Math.min(content.rules.heroMaxLevel, boss.level), list: Recruit[] = [];
   for (let i = 0; i < realmHeroes(level); i++) {
     const [roll, next] = nextRandom(state.rng);
     state.rng = next;

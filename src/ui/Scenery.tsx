@@ -1,11 +1,9 @@
-/* 마을의 땅과 둘레의 풍경. 종족마다 다른 땅 위에 산, 숲, 바위 조각을 건물과 같은 각도로 세우고, 먼 것부터 차례로 그린다 */
+/* 마을의 길, 성벽, 그림자와 하늘. 땅과 물과 나무는 Land가 밑에 깐다 */
 import { memo, useEffect, useRef, type RefObject } from 'react';
 import { VILLAGE, type Layout } from '../content/village.ts';
-import { flowMap, palette, pour, ripple } from './flow.ts';
-import { heave, lamp, load, shadows, spread, sprigs, KINDS, stamp, veils } from './paint.ts';
-import { lit, mist, PIECES, relief, scatter, sow, terrain } from './scatter.ts';
+import { lamp, load, shadows, spread, stamp } from './paint.ts';
+import { relief } from './scatter.ts';
 import { rampart, STYLES, type Face, type Stuff } from './model.ts';
-import { building } from './parts.tsx';
 
 /** 멀리 있는 것을 덮는 옅은 안개의 색 */
 export const HAZE: Record<string, string> = { human: '190,214,226', elf: '178,212,190', darkelf: '74,58,104', dwarf: '196,208,220', orc: '222,176,140', beast: '236,206,150', dragon: '170,150,150', angel: '244,238,214', demon: '110,34,22', undead: '132,148,142' };
@@ -18,38 +16,7 @@ const SKY: Record<string, [number[], number[]]> = { human: [[74, 128, 190], [255
 /** 땅의 거칠기. 대리석, 젖은 늪, 화산암과 수정 동굴은 매끈하고 흙과 풀은 거칠다 */
 export const ROUGH: Record<string, number> = { human: 0.9, elf: 0.8, darkelf: 0.5, dwarf: 0.65, orc: 0.95, beast: 0.95, dragon: 0.5, angel: 0.4, demon: 0.55, undead: 0.5 };
 
-const CELL = 8, RISE = 100; // 땅을 재는 칸의 크기와 가장 높은 언덕의 높이(px)
-
-const W = 96, H = 48, side = VILLAGE / 2; // 풍경은 마을 좌표의 두 배 크기로 잰다
-
-/** 건물이 화면에서 차지하는 자리 [가운데, 바닥, 폭, 높이]와 길. 마을 안의 바위와 풀은 여기를 비켜 선다 */
-export const rooms = (plan: Layout) => ({
-  boxes: Object.entries(plan.spots).flatMap(([id, l]) => l.map(p => { const s = building(id).size; return [(p.x - p.y) * W / 4, (p.x + p.y + 2 * s - VILLAGE) * H / 4, s * W / 2, s * W / 2] as const; })),
-  roads: plan.roads.map(r => r.map(n => n / 2)),
-  walls: plan.walls.map((a, i) => { const b = plan.walls[(i + 1) % plan.walls.length]!; return [a.x / 2, a.y / 2, b.x / 2, b.y / 2]; }),
-  river: plan.river,
-});
-
-/** 숲과 바위까지 빛나는 종족. 나머지는 단풍이나 짚이 빛나 보이지 않게 건물의 불빛만 번진다 */
-const WILD = ['demon', 'dragon', 'darkelf', 'orc', 'dwarf'];
-
-/** 이어 붙여 빛을 입힌 땅. 계산이 무거워 마지막 종족의 것을 남겨 두고 다시 쓴다 */
-let last: { race: string; m: HTMLCanvasElement } | null = null;
-function soilOf(race: string, ground: HTMLImageElement): HTMLCanvasElement {
-  if (last?.race === race) return last.m;
-  const n = ground.naturalWidth, m = document.createElement('canvas'); m.width = m.height = n * 2;
-  const q = m.getContext('2d')!;
-  for (const [x, y] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) { q.setTransform(x, 0, 0, y, x < 0 ? n * 2 : 0, y < 0 ? n * 2 : 0); q.drawImage(ground, 0, 0); }
-  // 바닥 그림의 밝기를 높이로 보고 노멀 맵 조명을 입혀 흙과 풀의 결을 살린다. 눕힌 그림에서 화면의 왼쪽 위는 그림의 왼쪽이다
-  const skin = q.getImageData(0, 0, n * 2, n * 2), d = skin.data, high = new Float32Array(n * n * 4), rough = new Float32Array(n * n * 4), base = ROUGH[race] ?? 0.9;
-  for (let i = 0; i < high.length; i++) high[i] = (d[i * 4]! + d[i * 4 + 1]! + d[i * 4 + 2]!) / 765;
-  // 색이 옅은 곳은 돌이나 물, 짙은 곳은 흙이나 풀로 보고 거칠기를 달리한다
-  for (let i = 0; i < high.length; i++) { const r = d[i * 4]!, g = d[i * 4 + 1]!, b = d[i * 4 + 2]!, top = Math.max(r, g, b); rough[i] = Math.min(1, base * (0.7 + (top ? (top - Math.min(r, g, b)) / top : 1))); }
-  lit(high, n * 2, n * 2, -0.7, 0, 5, rough).forEach((s, i) => { const f = 1 + s * 0.22; for (let k = 0; k < 3; k++) d[i * 4 + k] = d[i * 4 + k]! * f; });
-  q.putImageData(skin, 0, 0);
-  last = { race, m };
-  return m;
-}
+const CELL = 8, W = 96, H = 48, side = VILLAGE / 2; // 구름을 재는 칸의 크기(px). 풍경은 마을 좌표의 두 배 크기로 잰다
 
 /** 블렌더로 돌, 기와, 나무판을 쌓아 구운 흑백 재질(x-*.jpg)에 종족의 색을 입힌다. metal: 금속이면 밝은 곳이 더 반짝인다 */
 function surface(color: string, skin: HTMLImageElement | null, metal = false): HTMLCanvasElement {
@@ -70,30 +37,14 @@ export const Scenery = memo(function Scenery({ race, age, level, seed, plan, cas
   useEffect(() => {
     let gone = false;
     const homes = JSON.parse(casts) as [string, number, number, number, number][];
-    void Promise.all([Promise.all([load(`vg-${race}.jpg`), ...PIECES.map(p => load(`v-${race}-${p.n}.webp`))]), Promise.all(homes.map(h => load(h[0]))), Promise.all(['wall', 'roof', 'wood'].map(x => load(`x-${x}.jpg`)))]).then(([[ground, ...art], faces, [stone, tiles, planks]]) => {
+    void Promise.all([Promise.all(homes.map(h => load(h[0]))), Promise.all(['wall', 'roof', 'wood'].map(x => load(`x-${x}.jpg`)))]).then(([faces, [stone, tiles, planks]]) => {
       const c = ref.current;
       if (gone || !c) return;
       c.width = Math.round(width * k); c.height = Math.round(height * k);
       const g = c.getContext('2d')!;
       g.setTransform(k, 0, 0, k, c.width / 2, c.height / 2); // 원점은 마을 한가운데
       const l = -width / 2, t = -height / 2;
-      if (ground) {
-        // 뒤집어 이어 붙여 이음매를 없애고, 건물과 같은 각도로 눕힌다
-        const n = ground.naturalWidth, m = soilOf(race, ground);
-        const p = g.createPattern(m, 'repeat')!, a = W * 2 / n; // 그림 한 장이 거리 4
-        p.setTransform(new DOMMatrix([a, a * H / W, -a, a * H / W, 0, 0]));
-        g.fillStyle = p; g.fillRect(l, t, width, height);
-      }
-      const [sky, sun] = SKY[race] ?? SKY.human!, shade = sky.map(n => n * 0.16);
-      // 땅의 굴곡. 한 칸씩 재고 부드럽게 늘린다
-      const rw = Math.ceil(width / CELL), rh = Math.ceil(height / CELL), hills = terrain(seed, rw, rh, CELL, side, W, H, [plan.river, [...plan.walls, plan.walls[0]!].map(p => [(p.x - p.y) * W / 4, (p.x + p.y - VILLAGE) * H / 4])]), soil = document.createElement('canvas'); soil.width = rw; soil.height = rh;
-      const sg = soil.getContext('2d')!, px = sg.createImageData(rw, rh);
-      relief(seed, rw, rh, hills).forEach((n, i) => px.data.set(n > 0 ? [...sun, n * 90] : [...shade, -n * 105], i * 4));
-      sg.putImageData(px, 0, 0); g.imageSmoothingQuality = 'high'; g.drawImage(soil, l, t, width, height);
-      const road = ROAD[race] ?? ROAD.human!, bare = road.split(',').map(Number);
-      // 높은 곳은 풀이 벗겨져 흙과 돌이 드러난다
-      hills.forEach((n, i) => px.data.set([...bare, Math.max(0, n - 0.35) * 150], i * 4));
-      sg.putImageData(px, 0, 0); g.drawImage(soil, l, t, width, height);
+      const [sky, sun] = SKY[race] ?? SKY.human!, road = ROAD[race] ?? ROAD.human!, rw = Math.ceil(width / CELL);
       // 같은 건물이 모인 구역의 마당
       for (const [x, y, rx, ry] of plan.yards) {
         g.save(); g.translate((x - y) * W / 4, (x + y - VILLAGE) * H / 4); g.scale(1, ry / rx);
@@ -105,20 +56,6 @@ export const Scenery = memo(function Scenery({ race, age, level, seed, plan, cas
       g.save(); g.transform(W / 4, H / 4, -W / 4, H / 4, 0, -side * H / 2); g.lineCap = g.lineJoin = 'round'; g.strokeStyle = `rgba(${road},.1)`;
       for (const thick of [3, 2.6, 2.2, 1.8, 1.4]) for (const wide of [1, 0.6]) { g.lineWidth = thick * wide; g.beginPath(); for (const [x1, y1, x2, y2, w] of plan.roads) if (w === wide) { g.moveTo(x1, y1); g.lineTo(x2, y2); } g.stroke(); }
       g.restore();
-      const rise = heave(g, hills, rw, rh, CELL, RISE, k, l, t);
-      // 강바닥을 오려 내어 밑에 깔린 River가 비치게 한다. 물가는 젖은 흙빛이다
-      g.save(); g.lineJoin = 'round'; g.beginPath(); for (const [x, y] of plan.river) g.lineTo(x, y);
-      for (const [thick, a] of [[86, 0.1], [78, 0.14], [70, 0.2]] as const) { g.lineWidth = thick; g.strokeStyle = `rgba(28,20,12,${a})`; g.stroke(); }
-      g.globalCompositeOperation = 'destination-out'; for (const [thick, a] of [[62, 0.35], [58, 0.5], [54, 1]] as const) { g.lineWidth = thick; g.strokeStyle = `rgba(0,0,0,${a})`; g.stroke(); } g.restore();
-      // 나뭇잎에 스민 볕(서브서피스 스캐터링). 좌우를 뒤집은 나무도 볕은 화면의 왼쪽 위에서 든다
-      const leafy = (i: HTMLImageElement, flip: boolean) => {
-        const c = document.createElement('canvas'), w = c.width = i.naturalWidth, h = c.height = i.naturalHeight, q = c.getContext('2d')!, x = flip ? w * 0.75 : w * 0.25;
-        q.drawImage(i, 0, 0); q.globalCompositeOperation = 'source-atop';
-        const d = q.createRadialGradient(x, h * 0.15, 0, x, h * 0.15, Math.max(w, h) * 0.75);
-        d.addColorStop(0, `rgba(${sun},.34)`); d.addColorStop(1, `rgba(${sun},0)`);
-        q.fillStyle = d; q.fillRect(0, 0, w, h);
-        return c;
-      };
       // 규칙으로 만든 성벽. 면마다 재질을 기울여 입히고 받는 빛만큼 밝힌다
       const style = STYLES[race] ?? STYLES.human!, tile = (i: HTMLCanvasElement) => g.createPattern(i, 'repeat')!;
       const stuff: Record<Stuff, CanvasPattern | string> = { wall: tile(surface(style.wall, stone!)), roof: tile(surface(style.roof, tiles!, style.metal)), wood: tile(surface(style.stakes ? style.wall : '122,92,64', planks!)), trim: `rgb(${style.wall})`, dark: '#120d0a' };
@@ -143,41 +80,13 @@ export const Scenery = memo(function Scenery({ race, age, level, seed, plan, cas
         const xs = faces.flatMap(f => f.at.map(p => p[0])), ys = faces.flatMap(f => f.at.map(p => p[1]));
         return stamp(k, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), q => faces.forEach(f => draw(q, f)));
       });
-      const { bushes, tufts } = sprigs(race, k);
-      const green = sow(seed, side, width / 2, height / 2, W, H, rooms(plan), KINDS);
-      const veil = veils(mist(seed, rw, rh, CELL, side, W, H, hills, plan.river), rw, rh, CELL, l, t, width, () => HAZE[race] ?? HAZE.human!);
-      let built = 0, sown = 0, hung = 0;
-      /** 마을 좌표의 깊이가 until보다 먼 성벽과 풀을 차례로 찍는다 */
-      const build = (until: number) => {
-        for (;;) {
-          const p = parts[built], q = green[sown], a = p ? p.x + p.y : Infinity, b = q ? (q.x + q.y) * 2 : Infinity;
-          const fogY = t + hung * CELL, d = hung < rh ? (fogY * 2 / H + side) * 2 : Infinity;
-          if (Math.min(a, b, d) >= until) return;
-          if (d < Math.min(a, b)) { veil(g, hung++); continue; }
-          const o = a <= b ? { x: p!.x / 2, y: p!.y / 2 } : q!, x = (o.x - o.y) * W / 2, low = (o.x + o.y - side) * H / 2, y = low - rise(x, low);
-          if (a <= b) { blocks[p!.model]!(g, x, y); built++; } else { (q!.bush ? bushes : tufts)[q!.kind]!(g, x, y); sown++; }
-        }
-      };
-      const tree = art[2], trees = tree && [leafy(tree, false), leafy(tree, true)];
-      const ratio = (n: number) => { const i = art[n - 1]; return i ? i.naturalHeight / i.naturalWidth : 1; };
-      const placed = scatter(seed, side, width / 2, height / 2, W, H, ratio, rooms(plan));
       // 부드러운 그림자: 건물, 성벽, 나무의 윤곽대로 드리운다
       const { sq, cast, lay } = shadows(l, t, width, height);
       homes.forEach(([, x, y, w, h], n) => { const i = faces[n]; if (!i) return; const s = Math.min(w / i.naturalWidth, h / i.naturalHeight); cast(x, y - w * 0.12, () => sq.drawImage(i, -i.naturalWidth * s / 2, -i.naturalHeight * s, i.naturalWidth * s, i.naturalHeight * s)); });
-      for (const p of parts) if (p.x !== plan.bridge.x || p.y !== plan.bridge.y) { const x = (p.x - p.y) * W / 4, y = (p.x + p.y - VILLAGE) * H / 4; cast(x, y - rise(x, y), () => blocks[p.model]!(sq, 0, 0)); }
-      for (const o of placed) { const i = art[o.n - 1], x = (o.x - o.y) * W / 2, y = (o.x + o.y - side) * H / 2; if (i) cast(x, y - rise(x, y) + o.w * 0.06, () => sq.drawImage(i, -o.w / 2, -o.w * ratio(o.n), o.w, o.w * ratio(o.n))); }
+      for (const p of parts) if (p.x !== plan.bridge.x || p.y !== plan.bridge.y) { const x = (p.x - p.y) * W / 4, y = (p.x + p.y - VILLAGE) * H / 4; cast(x, y, () => blocks[p.model]!(sq, 0, 0)); }
       lay(g);
-      for (const o of placed) {
-        build((o.x + o.y) * 2);
-        const i = art[o.n - 1]; if (!i) continue;
-        const x = (o.x - o.y) * W / 2, low = (o.x + o.y - side) * H / 2, y = low - rise(x, low), h = o.w * ratio(o.n), base = y + o.w * 0.17;
-        g.save(); g.translate(x + o.w * 0.03, y + o.w * 0.05); g.scale(1, 0.42);
-        const d = g.createRadialGradient(0, 0, o.w * 0.2, 0, 0, o.w * 0.5);
-        d.addColorStop(0, 'rgba(10,14,10,.55)'); d.addColorStop(0.45, 'rgba(10,14,10,.26)'); d.addColorStop(0.75, 'rgba(10,14,10,.08)'); d.addColorStop(1, 'rgba(10,14,10,0)');
-        g.fillStyle = d; g.beginPath(); g.arc(0, 0, o.w * 0.5, 0, 7); g.fill(); g.restore();
-        g.save(); g.translate(x, base - h); if (o.flip) g.scale(-1, 1); g.drawImage(o.n === 3 && trees ? trees[o.flip ? 1 : 0]! : i, -o.w / 2, 0, o.w, h); g.restore();
-      }
-      build(Infinity);
+      // 먼 성벽부터 차례로 찍는다
+      for (const p of parts) blocks[p.model]!(g, (p.x - p.y) * W / 4, (p.x + p.y - VILLAGE) * H / 4);
       const haze = HAZE[race] ?? HAZE.human!, fog = g.createLinearGradient(0, t, 0, t + height * 0.42);
       fog.addColorStop(0, `rgba(${haze},.72)`); fog.addColorStop(1, `rgba(${haze},0)`);
       g.fillStyle = fog; g.fillRect(l, t, width, height);
@@ -193,7 +102,6 @@ export const Scenery = memo(function Scenery({ race, age, level, seed, plan, cas
       const bloom = glow.current; if (!bloom) return;
       const hot = document.createElement('canvas'), hq = hot.getContext('2d')!; hot.width = Math.ceil(width / 2); hot.height = Math.ceil(height / 2);
       hq.setTransform(0.5, 0, 0, 0.5, width / 4, height / 4);
-      if (WILD.includes(race)) for (const o of placed) { const i = art[o.n - 1], x = (o.x - o.y) * W / 2, y = (o.x + o.y - side) * H / 2, h = o.w * ratio(o.n); if (!i) continue; hq.save(); hq.translate(x, y - rise(x, y) + o.w * 0.17 - h); if (o.flip) hq.scale(-1, 1); hq.drawImage(lamp(i), -o.w / 2, 0, o.w, h); hq.restore(); }
       if (race === 'demon' || race === 'dragon') { hq.strokeStyle = 'rgba(255,92,20,.3)'; hq.lineWidth = 46; hq.lineJoin = 'round'; hq.beginPath(); for (const [x, y] of plan.river) hq.lineTo(x, y); hq.stroke(); hq.clearRect((plan.bridge.x - plan.bridge.y) * W / 4 - 40, (plan.bridge.x + plan.bridge.y - VILLAGE) * H / 4 - 70, 80, 130); }
       homes.forEach(([, x, y, w, h], n) => { const i = faces[n]; if (!i) return; const s = Math.min(w / i.naturalWidth, h / i.naturalHeight); hq.drawImage(lamp(i), x - i.naturalWidth * s / 2, y - i.naturalHeight * s, i.naturalWidth * s, i.naturalHeight * s); });
       // 문과 창으로 새어 나오는 불빛
@@ -203,27 +111,7 @@ export const Scenery = memo(function Scenery({ race, age, level, seed, plan, cas
     });
     return () => { gone = true; };
   }, [race, age, level, seed, plan, casts, glow, width, height, k]);
-  return <><River race={race} line={plan.river} half={THICK} grain={3} x={-width / 2} y={-height / 2} width={width} height={height} /><canvas ref={ref} aria-hidden="true" /></>;
-});
-
-const THICK = 33; // 강폭의 절반(px)
-/** 흐르는 강. 땅 그림 밑에 깔린다. (x, y)부터 width x height까지의 땅에 보이는 만큼만 그린다. grain: 강물 한 칸의 크기(px). 1초에 15번만 그리고, 화면 밖이면 쉬며, 움직임 줄이기를 켠 기기에서는 멈춰 있다 */
-export const River = memo(function River({ race, line, half, grain, x, y, width, height }: { race: string; line: number[][]; half: number; grain: number; x: number; y: number; width: number; height: number }) {
-  const ref = useRef<HTMLCanvasElement>(null), ys = line.map(p => p[1]!), from = Math.floor(Math.max(y, Math.min(...ys) - half) / grain) * grain, w = Math.ceil(width / grain), h = Math.ceil((Math.min(y + height, Math.max(...ys) + half) - from) / grain);
-  useEffect(() => {
-    const c = ref.current; if (!c) return;
-    const g = c.getContext('2d')!; c.width = w; c.height = h;
-    const image = g.createImageData(w, h), out = new Uint32Array(image.data.buffer), flow = flowMap(line, half, w, h, grain, x, from), tile = ripple(), colors = palette(race), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let frame = 0, drawn = -Infinity, seen = true;
-    const draw = (now: number) => {
-      if (seen && now - drawn > 62) { drawn = now; pour(flow, tile, colors, now / 1000, out); g.putImageData(image, 0, 0); }
-      if (!still) frame = requestAnimationFrame(draw);
-    };
-    const eye = new IntersectionObserver(([e]) => { seen = e!.isIntersecting; }); eye.observe(c);
-    frame = requestAnimationFrame(draw);
-    return () => { cancelAnimationFrame(frame); eye.disconnect(); };
-  }, [race, line, half, grain, x, from, w, h]);
-  return h > 0 && <canvas ref={ref} aria-hidden="true" style={{ position: 'absolute', inset: 'auto', left: 0, top: `${(from - y) / height * 100}%`, width: `${w * grain / width * 100}%`, height: `${h * grain / height * 100}%` }} />;
+  return <canvas ref={ref} aria-hidden="true" />;
 });
 
 /** 공기에 떠다니는 것: [색, 크기(px), 가로로 흐르는 거리, 세로로 흐르는 거리(vh)]. 사람 꽃가루, 엘프 반딧불, 다크엘프 포자, 드워프 눈, 오크와 야수 흙먼지, 용과 악마 불티, 천사 빛 가루, 언데드 재 */

@@ -100,37 +100,3 @@ export function rampart(walls: { x: number; y: number }[], gate: { x: number; y:
   return { models, parts };
 }
 
-/** L-시스템: 글자마다 정한 규칙으로 문장을 되풀이해 늘린다. F는 뻗고, +와 -는 돌고, [ ]는 가지를 치고 돌아온다. X는 끝눈이다 */
-export function grow(axiom: string, rules: Record<string, string>, times: number): string {
-  for (let i = 0; i < times; i++) axiom = [...axiom].map(c => rules[c] ?? c).join('');
-  return axiom;
-}
-/** 식물 하나의 모양. lines: 베지어 곡선 가지 [x0, y0, 당기는 점 x, y, x1, y1, 굵기], leaves: 잎이 달리는 끝. 원점은 뿌리이고 위쪽이 -y다 */
-export interface Plant { lines: number[][]; leaves: Dot[]; tall: number }
-/** 문장을 따라 그리며 식물을 키운다. seed가 다르면 꺾이는 각도와 길이가 달라진다 */
-export function plant(text: string, turn: number, step: number, seed: number): Plant {
-  let s = seed * 7919 + 17; const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647 - 0.5;
-  let x = 0, y = 0, a = 0, depth = 0, tall = 0; const back: number[][] = [], out: Plant = { lines: [], leaves: [], tall: 0 };
-  for (const c of text) {
-    if (c === 'F') {
-      const long = step * (1 + rnd() * 0.6), b = a + rnd() * 0.35, cx = x + Math.sin(a) * long * 0.5, cy = y - Math.cos(a) * long * 0.5, nx = cx + Math.sin(b) * long * 0.5, ny = cy - Math.cos(b) * long * 0.5;
-      out.lines.push([x, y, cx, cy, nx, ny, Math.max(0.5, 3.2 * 0.62 ** depth)]); [x, y, a] = [nx, ny, b]; tall = Math.max(tall, -y);
-    } else if (c === '+' || c === '-') a += (c === '+' ? 1 : -1) * turn * (1 + rnd() * 0.5);
-    else if (c === '[') { back.push([x, y, a]); depth++; } else if (c === ']') { [x, y, a] = back.pop() as [number, number, number]; depth--; } else if (c === 'X') out.leaves.push([x, y]);
-  }
-  out.tall = tall;
-  return out;
-}
-/** 종족마다의 덤불과 풀. rule: 끝눈 X가 자라는 모양, leaf: 잎의 색(없으면 마른 가지), size: 잎의 크기(px), bark: 가지, grass: 풀의 색 */
-export const FLORA: Record<string, { rule: string; turn: number; leaf: string | null; size: number; bark: string; grass: string }> = {
-  human: { rule: 'F[+X][-X]FX', turn: 0.5, leaf: '112,134,58', size: 5, bark: '92,72,48', grass: '104,128,54' },
-  elf: { rule: 'F[+X]F[-X]+X', turn: 0.45, leaf: '122,158,62', size: 5, bark: '104,88,58', grass: '112,140,58' },
-  darkelf: { rule: 'F[-X][+X]F-X', turn: 0.6, leaf: '126,82,186', size: 4, bark: '58,46,74', grass: '98,76,138' },
-  dwarf: { rule: 'F[+X][-X]F[+X][-X]X', turn: 1.15, leaf: '78,98,76', size: 3.4, bark: '84,70,58', grass: '128,130,116' },
-  orc: { rule: 'F[+X]F[-X]-X', turn: 0.7, leaf: null, size: 0, bark: '108,82,62', grass: '158,110,66' },
-  beast: { rule: 'F[+X][-X]FX', turn: 0.62, leaf: '196,118,46', size: 5, bark: '98,70,44', grass: '186,154,82' },
-  dragon: { rule: 'F[-X]F[+X]-X', turn: 0.75, leaf: '122,66,56', size: 3, bark: '78,62,60', grass: '110,76,68' },
-  angel: { rule: 'F[+X][-X]FX', turn: 0.4, leaf: '222,190,104', size: 4.4, bark: '178,162,134', grass: '200,184,126' },
-  demon: { rule: 'F[+X]F[-X]+X', turn: 0.8, leaf: '232,92,30', size: 1.8, bark: '52,34,32', grass: '112,46,30' },
-  undead: { rule: 'F[-X]F[+X]+X', turn: 0.72, leaf: null, size: 0, bark: '116,116,104', grass: '112,118,98' },
-};

@@ -1,8 +1,4 @@
-/* 마을 둘레의 풍경 조각을 어디에 세울지 정한다 */
-import { distance } from './flow.ts';
-
-/** 조각마다 그리는 폭(px)과 어울리는 자리. 그림은 v-<종족>-<번호>.webp. hill: 마을 뒤쪽의 큰 지형, tall: 나무, mid: 연못이나 들판, low: 바위와 풀, mark: 종족을 나타내는 것 */
-export const PIECES = [{ n: 1, w: 330, at: 'hill' }, { n: 2, w: 330, at: 'hill' }, { n: 3, w: 170, at: 'tall' }, { n: 4, w: 175, at: 'mid' }, { n: 5, w: 92, at: 'low' }, { n: 6, w: 150, at: 'mark' }] as const;
+/* 높이에서 빛과 그늘을 구하는 셈들 */
 
 /** 노멀 맵 조명: 높이(high)에서 칸마다 표면이 향하는 방향을 구해, (lx, ly) 쪽 위에서 오는 빛을 얼마나 받는지 잰다. 평평한 땅이 0이고 -1(그늘)에서 1(볕)까지다. 가장자리는 반대쪽과 이어진다.
     rough: 칸마다의 거칠기(0 매끈함, 1 거침). 있으면 매끈한 곳에서 빛 쪽으로 기운 면이 더 반짝인다 */
@@ -36,26 +32,6 @@ export function noise(seed: string, w: number, h: number, size: number, times: n
   }
   return high;
 }
-/** 노이즈 지형: 마을 둘레 땅의 높이. w x h칸(한 칸 cell px)이고 0에서 1까지다. 건물이 서는 마을 안은 평평하고, 마을에서 멀수록 솟는다. 들어 올린 땅 밑이 비지 않게 화면 맨 아래는 다시 평평해진다. side, W, H는 scatter와 같다. flat: 강과 성벽이 지나는 줄들. 그 둘레는 평평하다 */
-export function terrain(seed: string, w: number, h: number, cell: number, side: number, W: number, H: number, flat: number[][][] = []): Float32Array {
-  const out = noise(`${seed}hill`, w, h, 34, 3);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const a = (x - w / 2) * cell * 2 / W, b = (y - h / 2) * cell * 2 / H + side, u = (a + b) / 2, v = (b - a) / 2, away = Math.max(0, Math.min(1, (Math.max(-u, -v, u - side, v - side) - 0.2) / 2.2)), i = y * w + x;
-    out[i] = Math.max(0, Math.min(1, (out[i]! - 0.55) * 1.5)) * away * away * (3 - 2 * away) * Math.min(1, (h - 1 - y) * cell / 200);
-    if (out[i] && flat.length) { const n = Math.max(0, Math.min(1, (Math.min(...flat.map(l => distance((x - w / 2) * cell, (y - h / 2) * cell, l)[0])) - 50) / 200)); out[i]! *= n * n * (3 - 2 * n); }
-  }
-  return out;
-}
-
-/** 높이 안개의 짙기(0~1). 낮은 골짜기와 강가에 고이고 언덕 위로 갈수록 옅다. 건물이 잘 보이게 마을 안은 거의 걷는다. hills는 terrain의 결과이고 나머지는 terrain과 같다 */
-export function mist(seed: string, w: number, h: number, cell: number, side: number, W: number, H: number, hills: Float32Array, river: number[][]): Float32Array {
-  const out = noise(`${seed}fog`, w, h, 44, 3);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const px = (x - w / 2) * cell, py = (y - h / 2) * cell, a = px * 2 / W, b = py * 2 / H + side, u = (a + b) / 2, v = (b - a) / 2, out1 = Math.max(0.06, Math.min(1, 0.4 + Math.max(-u, -v, u - side, v - side) / 2)), i = y * w + x;
-    out[i] = Math.min(1, (Math.max(0, out[i]! - 0.62) * 1.5 + 0.5 * Math.exp(-distance(px, py, river)[0] / 70)) * out1 * Math.exp(-hills[i]! * 6));
-  }
-  return out;
-}
 
 /** 땅의 굴곡을 왼쪽 위에서 비춘 명암. w x h칸이고 -1(그늘)에서 1(볕)까지다. hills: 함께 비출 지형의 높이 */
 export function relief(seed: string, w: number, h: number, hills?: Float32Array, ox = 0, oy = 0): Float32Array {
@@ -71,57 +47,3 @@ export function relief(seed: string, w: number, h: number, hills?: Float32Array,
   return out;
 }
 
-/** flip: 같은 나무와 바위가 되풀이돼 보이지 않게 좌우를 뒤집는다 */
-export interface Placed { n: number; x: number; y: number; w: number; flip: boolean }
-/** 마을의 건물과 길. Scenery.tsx의 rooms가 만든다 */
-export interface Rooms { boxes: (readonly [number, number, number, number])[]; roads: number[][]; walls: number[][]; river: number[][] }
-/** (x, y)가 선분들(lines) 가운데 하나에서 gap보다 가까운지 */
-const near = (x: number, y: number, lines: number[][], gap: number) => lines.some(([ax, ay, bx, by]) => { const dx = bx! - ax!, dy = by! - ay!, t = Math.max(0, Math.min(1, ((x - ax!) * dx + (y - ay!) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - ax! - t * dx, y - ay! - t * dy) < gap; });
-/** 덤불(bush)과 풀을 심을 자리. 길, 성벽, 건물을 비켜 여러 포기가 모여 난다. kind: 여러 모양 가운데 몇 번째인지. 먼 것부터 차례로 준다 */
-export function sow(seed: string, side: number, halfW: number, halfH: number, W: number, H: number, rooms: Rooms, kinds: number): { x: number; y: number; bush: boolean; kind: number }[] {
-  let s = 23; for (const c of seed) s = (s * 31 + c.charCodeAt(0)) % 2147483647;
-  const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647, out: ReturnType<typeof sow> = [];
-  for (let i = 0; i < 420; i++) {
-    const cx = (rnd() * 2 - 1) * halfW, cy = (rnd() * 2 - 1) * halfH, bush = i % 4 === 0;
-    for (let n = bush ? 1 : 3 + Math.floor(rnd() * 5); n; n--) {
-      const px = cx + (rnd() - 0.5) * 70, py = cy + (rnd() - 0.5) * 36, x = (px * 2 / W + py * 2 / H + side) / 2, y = (py * 2 / H + side - px * 2 / W) / 2;
-      if (near(x, y, rooms.roads, 0.75) || near(x, y, rooms.walls, 0.7) || distance(px, py, rooms.river)[0] < 44 || rooms.boxes.some(([bx, by, bw]) => Math.abs(px - bx) < bw / 2 + 12 && py < by + 12 && py > by - bw / 2 - 8)) continue;
-      out.push({ x, y, bush, kind: Math.floor(rnd() * kinds) });
-    }
-  }
-  return out.sort((a, b) => a.x + a.y - b.x - b.y);
-}
-const CORNER = 2.3; // 마을의 네 모서리는 비어 있어, 이만큼 잘라 낸 자리에도 풍경이 들어온다
-
-/** 조각을 세울 자리(마을 한 변이 side인 좌표). W, H: 거리 1의 화면 크기. 마을을 덮지 않고 서로 겹치지 않는다. 같은 도시는 늘 같은 모습이다. tall: 조각마다 폭에 대한 높이 */
-export function scatter(seed: string, side: number, halfW: number, halfH: number, W: number, H: number, tall: (n: number) => number, rooms: Rooms): Placed[] {
-  let s = 7; for (const c of seed) s = (s * 31 + c.charCodeAt(0)) % 2147483647;
-  const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647, out: Placed[] = [];
-  const put = (n: number, x: number, y: number, w: number, room = 0) => {
-    const r = w / W * 0.42, px = (x - y) * W / 2, py = (x + y - side) * H / 2; // 마을 가운데에서 잰 화면 자리
-    // 마을 안에는 건물과 길을 비켜 작은 것만 선다
-    if (near(x, y, rooms.walls, r + 0.5) || near(x, y, rooms.roads, r + 0.7) || distance(px, py, rooms.river)[0] < 40 + w * 0.3) return;
-    const inside = x > -r && y > -r && x < side + r && y < side + r && Math.min(x, side - x) + Math.min(y, side - y) > CORNER - r;
-    if (inside && (n !== 5 && n !== 3 || rooms.boxes.some(([bx, by, bw, bh]) => Math.abs(px - bx) < (w + bw) / 2 + 4 && py + w * 0.17 > by - bh && py + w * 0.17 - w * tall(n) < by + 6))) return;
-    if (Math.abs(px) > halfW + w / 2 || py < -halfH - 40 || py > halfH + w) return;
-    // 앞쪽에 서는 것은 꼭대기가 마을을 가리지 않아야 한다
-    const inner = Math.max(0, Math.abs(px) - w / 2), edge = Math.min((side * W / 2 - inner) / 2, (side - CORNER) * H / 2);
-    if (!inside && edge > 0 && py > 0 && py + r * H / 2 - w * tall(n) < edge - 10) return;
-    if (out.some(o => Math.hypot(o.x - x, o.y - y) < (r + o.w / W * 0.42) * 0.95 + room)) return;
-    out.push({ n, x, y, w, flip: (n === 3 || n === 5) && rnd() < 0.5 });
-  };
-  const any = (at: string) => { const l = PIECES.filter(p => p.at === at); return l[Math.floor(rnd() * l.length)]!; };
-  // 뒤쪽 두 변을 따라 큰 지형을 먼저 세우고, 종족의 상징은 눈에 띄는 가까운 자리에 둔다
-  put(1, -1.7, side * 0.3 - 1.2, 330); put(2, side * 0.3 - 0.6, -2.1, 330);
-  put(6, side + 1.5, side * 0.55, 150); put(6, side * 0.1, side + 1.5, 150); put(4, side + 1.1, side + 1.3, 175);
-  const reach = (halfW / (W / 2) + halfH / (H / 2)) / 2 + 2;
-  for (let i = 0; i < 1400; i++) {
-    const x = side / 2 + (rnd() * 2 - 1) * reach, y = side / 2 + (rnd() * 2 - 1) * reach;
-    const gap = Math.max(-x, -y, x - side, y - side), back = x + y < side * 0.7, roll = rnd();
-    const p = any(gap < 0.9 ? 'low' : back && gap > 1.6 && roll < 0.45 ? 'hill' : roll < 0.62 ? 'tall' : roll < 0.7 ? 'mid' : roll < 0.72 ? 'mark' : 'low');
-    put(p.n, x, y, p.w * (0.8 + rnd() * 0.35), back ? 0 : rnd() * 0.9); // 앞쪽은 듬성듬성 세워 땅이 보이게 한다
-  }
-  // 마을 안의 빈터에 나무와 바위를 조금 세워 땅이 비어 보이지 않게 한다
-  for (let i = 0; i < 700; i++) { const n = rnd() < 0.4 ? 3 : 5; put(n, rnd() * side, rnd() * side, (n === 3 ? 120 : 70) * (0.8 + rnd() * 0.35), 0.5 + rnd()); }
-  return out.sort((a, b) => a.x + a.y - b.x - b.y);
-}

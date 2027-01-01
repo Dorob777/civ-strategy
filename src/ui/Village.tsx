@@ -1,19 +1,24 @@
 /* 도시 화면: 건물마다 정해진 자리가 있는 마을. 빈자리를 누르면 짓고, 건물을 누르면 쓰거나 올린다 */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { layout, VILLAGE } from '../content/village.ts';
 import type { BuildingDef } from '../core/content.ts';
 import { buildBlock, cityAge, cityTasks, isNight, levelOf, meets, openPlots, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
 import { Folk } from './Folk.tsx';
+import { yard } from './ground.ts';
 import { Tavern } from './Heroes.tsx';
 import { Shop, Smithy } from './Items.tsx';
+import { Land } from './Land.tsx';
 import { Market } from './Market.tsx';
 import { Air, ROUGH, Scenery } from './Scenery.tsx';
 import { Hospital, Train } from './Train.tsx';
 import { art, building, duration, Needs, Sheet, statName, statValue } from './parts.tsx';
 
 const W = 48, H = 24; // 마을의 거리 1이 화면에서 차지하는 폭과 높이(px)
+/** 종족마다 성을 둘러싼 땅. 월드맵의 땅과 같은 그림을 쓴다 */
+const SOIL: Record<string, string> = { human: 'meadow', elf: 'forest', darkelf: 'forest', dwarf: 'snow', orc: 'canyon', beast: 'desert', dragon: 'lava', angel: 'meadow', demon: 'lava', undead: 'swamp' };
+const WIDE = 3200, HIGH = 2400, BIG = 1.5; // 둘레 땅의 크기(땅의 좌표), 월드맵보다 가까이 보는 만큼 크게 그리는 배수
 /** 도시마다 마을의 좌우가 다르다 */
 const mirrored = (id: string) => [...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 2 === 1;
 
@@ -87,6 +92,9 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
     if (def.id === 'shop' && city.buildings[id]!.level) game.command({ type: 'browse', cityId: city.id });
     setOpen({ at: id });
   };
+  // 나무와 물이 비켜 설 자리: 건물의 바닥, 길, 성벽
+  const on = (x: number, y: number): [number, number] => [x / BIG + WIDE / 2, y / BIG + HIGH / 2], wall = [...plan.walls, plan.walls[0]!], line = (ax: number, ay: number, bx: number, by: number) => { const n = Math.ceil(Math.hypot(left(bx, by) - left(ax, ay), top(bx, by) - top(ax, ay)) / 60); return Array.from({ length: n + 1 }, (_, i) => on(left(ax + (bx - ax) * i / n, ay + (by - ay) * i / n), top(ax + (bx - ax) * i / n, ay + (by - ay) * i / n))); };
+  const dry = useMemo(() => [...Object.entries(plan.spots).flatMap(([id, l]) => { const s = building(id).size; return l.flatMap(p => [-0.35, 0, 0.35].map(o => on(left(p.x, p.y) + o * W * s, top(p.x, p.y) + H * s * 0.8))); }), ...plan.roads.flatMap(([ax, ay, bx, by]) => line(ax, ay, bx, by)), ...plan.walls.flatMap((a, i) => line(a.x, a.y, wall[i + 1]!.x, wall[i + 1]!.y))], [plan]);
   const night = isNight(state, CONTENT), casts = JSON.stringify(spots.flatMap(({ def, b, x, y }) => b ? [[art(b.level ? b.defId : 'build', race, age), left(x, y), top(x, y) + H * def.size - 2, W * def.size * 0.95, W * def.size * 1.14]] : []));
   // 공사하는 건물의 앞 양쪽과 일터의 앞 왼쪽에 일하는 사람이 선다. 밤에는 공사장만 일한다
   const jobs = JSON.stringify(spots.flatMap(({ def, id, b, x, y }) => {
@@ -101,6 +109,7 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
         <Air race={race} />
         <div className="ground" ref={box}>
           <div className="around" style={{ width: width * zoom, height: height * zoom }}>
+          <Land box={box} id={`${race}${turn}`} make={() => yard(plan.river.map(([x, y]) => on(x, y)), 21, dry, WIDE, HIGH, [VILLAGE * W / 2 / BIG, VILLAGE * H / 2 / BIG + 120])} landAt={() => SOIL[race] ?? 'meadow'} spots={dry} width={WIDE} height={HIGH} scale={zoom * BIG} left={(width / 2 - WIDE / 2 * BIG) * zoom} top={(height / 2 - HIGH / 2 * BIG) * zoom} night={night} town />
           {view.w > 0 && <Scenery race={race} age={age} level={levelOf(city, 'town')} seed={city.id} plan={plan} glow={glow} casts={casts} width={width} height={height} zoom={zoom} />}
           <svg viewBox={`${-width / 2} ${-height / 2} ${width} ${height}`}>
             <defs><radialGradient id="touch"><stop offset=".72" stopOpacity=".7" /><stop offset="1" stopOpacity="0" /></radialGradient></defs>
