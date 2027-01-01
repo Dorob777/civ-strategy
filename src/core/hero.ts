@@ -2,8 +2,8 @@
 import { nextRandom } from './battle.ts';
 import { STATS, type Amounts, type ClassDef, type Content, type Growth, type RoleDef, type RoleStat, type Stat } from './content.ts';
 
-/** 선술집에 와 있는 영웅. grade: 1~5. base: 레벨 1의 능력치 */
-export interface Recruit { id: string; raceId: string; sex: 'm' | 'f'; name: string; roleId: string; classId: string; grade: number; base: Record<Stat, number>; level: number; xp: number }
+/** 선술집에 와 있는 영웅. grade: 1~5. face: 얼굴 그림의 번호. 이름과 따로 뽑는다. base: 레벨 1의 능력치 */
+export interface Recruit { id: string; raceId: string; sex: 'm' | 'f'; name: string; face: number; roleId: string; classId: string; grade: number; base: Record<Stat, number>; level: number; xp: number }
 /** cityId가 null이면 부대를 이끌고 있다 */
 export interface HeroState extends Recruit { ownerId: string; cityId: string | null }
 
@@ -46,13 +46,13 @@ export function startHeroes(content: Content, raceId: string): Recruit[] {
   const make = (roleId: string, classId: string, sex: 'm' | 'f'): Recruit => {
     const { stats } = content.classes.find(c => c.id === classId)!;
     const base = Object.fromEntries(STATS.map(s => [s, Math.round(content.grades[grade - 1]!.points * stats[s] / 100)])) as Record<Stat, number>;
-    return { id: `${raceId}-${roleId}`, raceId, sex, name: race.names[sex][0]!, roleId, classId, grade, base, level: 1, xp: 0 };
+    return { id: `${raceId}-${roleId}`, raceId, sex, name: race.names[sex][0]!, face: 0, roleId, classId, grade, base, level: 1, xp: 0 };
   };
   return [make('attack', race.classes[0]!, 'm'), make('finance', race.classes.at(-1)!, 'f')];
 }
 
-/** 선술집에 온 영웅 한 명. 같은 유형과 직업이어도 능력치가 다르다. taken: 되도록 피할 이름. like: 정해진 모습 */
-export function recruit(content: Content, raceId: string, luck: number, id: string, taken: string[], rng: number, like: Partial<Pick<Recruit, 'name' | 'sex' | 'classId' | 'level'>> = {}): [Recruit, rng: number] {
+/** 선술집에 온 영웅 한 명. 같은 유형과 직업이어도 능력치가 다르다. taken: 이름과 얼굴이 되도록 겹치지 않게 할 영웅들. like: 정해진 모습 */
+export function recruit(content: Content, raceId: string, luck: number, id: string, taken: Pick<Recruit, 'raceId' | 'sex' | 'name' | 'face'>[], rng: number, like: Partial<Pick<Recruit, 'name' | 'sex' | 'classId' | 'level' | 'face'>> = {}): [Recruit, rng: number] {
   const random = () => { const [v, next] = nextRandom(rng); rng = next; return v; };
   const pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]!;
   const race = content.races.find(r => r.id === raceId)!;
@@ -66,6 +66,7 @@ export function recruit(content: Content, raceId: string, luck: number, id: stri
   const shares = STATS.map(s => stats[s] * (0.75 + random() * 0.5)), sum = shares.reduce((a, b) => a + b, 0);
   const points = content.grades[grade - 1]!.points * (0.9 + random() * 0.2);
   const base = Object.fromEntries(STATS.map((s, i) => [s, Math.max(1, Math.round(points * shares[i]! / sum))])) as Record<Stat, number>;
-  const names = race.names[sex], free = names.filter(n => !taken.includes(n));
-  return [{ id, raceId, sex, name: like.name ?? pick(free.length ? free : names), roleId, classId, grade, base, level: like.level ?? 1, xp: 0 }, rng];
+  const names = race.names[sex], free = names.filter(n => !taken.some(h => h.name === n));
+  const faces = Array.from({ length: content.rules.faces }, (_, i) => i), fresh = faces.filter(i => !taken.some(h => h.raceId === raceId && h.sex === sex && h.face === i));
+  return [{ id, raceId, sex, name: like.name ?? pick(free.length ? free : names), face: like.face ?? pick(fresh.length ? fresh : faces), roleId, classId, grade, base, level: like.level ?? 1, xp: 0 }, rng];
 }

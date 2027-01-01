@@ -34,7 +34,7 @@ export function bloc(state: GameState, id: string): string[] {
 export const REALM_MAX = 30;
 /** 시간이 갈수록 천천히 오른다. pace가 1이면 하루에 2, 나흘에 4, 열엿새에 8 */
 export const realmLevel = (state: GameState, def: RealmDef): number => Math.min(REALM_MAX, def.level + Math.floor(def.pace * Math.sqrt(state.tick / 21600)) + (Object.hasOwn(state.world.rise, def.id) ? state.world.rise[def.id]! : 0));
-export const realmState = (state: GameState, id: string): RealmState => Object.hasOwn(state.realms, id) ? state.realms[id]! : { name: null, favor: 0, ally: false, word: null, giftAt: 0, hurt: null, vassal: false, why: [] };
+export const realmState = (state: Pick<GameState, 'realms'>, id: string): RealmState => Object.hasOwn(state.realms, id) ? state.realms[id]! : { name: null, favor: 0, ally: false, word: null, giftAt: 0, hurt: null, vassal: false, why: [] };
 /** 레벨에 맞는 시대. 10마다 하나씩 오른다 */
 export const realmAge = (content: Content, level: number): string => { const ages = content.ages.toSorted((a, b) => a.order - b.order); return ages[Math.min(ages.length - 1, Math.floor((level - 1) / 10))]!.id; };
 

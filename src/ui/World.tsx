@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { CONTENT } from '../content/index.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmAge, realmLevel, realmState } from '../core/realm.ts';
-import { armyAt, foeHome, friendly, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, scoutAt, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
+import { armyAt, foeHome, friendly, headcount, isNight, lordFace, ownerOf, placeName, position, respawnIn, resting, scenario, scoutAt, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
 import { homeMap, Land, TILE, X, Y } from './Land.tsx';
 import { ageName, art, castleArt, duration, num, Pic, short } from './parts.tsx';
@@ -124,11 +124,11 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           })}
           {Object.values(state.foes).filter(f => f.goneAt === null).map(f => {
             const def = foeHome(state, CONTENT, f), raid = state.cities[f.toId]?.ownerId === me;
-            return button(f.id, `foe${friendly(state, f.realmId) ? ' ally' : ''}`, `h-${def.raceId}-${f.sex}.webp`, f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46);
+            return button(f.id, `foe${friendly(state, f.realmId) ? ' ally' : ''}`, face({ raceId: def.raceId, sex: f.sex, face: lordFace(CONTENT, f.realmId) }), f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46);
           })}
-          {realms.filter(r => state.scouts[r.id]).map(r => {
-            const p = scoutAt(state, CONTENT, r), x = state.scouts[r.id]!, there = x.at <= state.tick;
-            return seen(p) && <button key={`s${r.id}`} className={`scout${there ? ' there' : ''}${p.left ? ' left' : ''}`} style={{ left: left(p.x) + (there ? (p.left ? 58 : -58) : 0), top: top(p.y) }} aria-label={`정찰병, ${placeName(state, CONTENT, r.id)}`} onClick={() => { if (!drag.current?.moved) onOpen(r.id); }}><i style={{ backgroundImage: `url(p-${state.factions[me]!.raceId}.webp)` }} /><small>{there ? '지켜보는 중' : `정찰 ${duration(x.at - state.tick)}`}</small></button>;
+          {realms.filter(r => (state.scouts[r.id]?.back ?? 0) > state.tick).map(r => {
+            const p = scoutAt(state, CONTENT, r), x = state.scouts[r.id]!, home = x.at <= state.tick;
+            return seen(p) && <button key={`s${r.id}`} className={`scout${p.left ? ' left' : ''}`} style={{ left: left(p.x), top: top(p.y) }} aria-label={`정찰병, ${placeName(state, CONTENT, r.id)}`} onClick={() => { if (!drag.current?.moved) onOpen(r.id); }}><i style={{ backgroundImage: `url(p-${state.factions[me]!.raceId}.webp)` }} /><small>{home ? `복귀 ${duration(x.back - state.tick)}` : `정찰 ${duration(x.at - state.tick)}`}</small></button>;
           })}
           {heroes.map(h => {
             const p = heroSpot(state, h), up = flash[h.id];

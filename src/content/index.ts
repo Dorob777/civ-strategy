@@ -1,6 +1,6 @@
 /* 게임 자료. 이름과 도시 배치는 모두 임시다(결정 필요 D17). ID는 배포한 뒤에 바꾸거나 지우지 않는다.
    성장 속도는 node tools/pace.ts로 잰다 */
-import { NAMES } from './names.ts';
+import { GREATS, NAMES } from './names.ts';
 import { BOSS_TITLES, firstLand, START, WORLD } from './world.ts';
 import type { AgeDef, Amounts, BuildingDef, ClassDef, Content, GradeDef, RaceDef, ItemKindDef, Requirement, SiteDef, TechDef } from '../core/content.ts';
 import { events } from './events.ts';
@@ -147,7 +147,7 @@ const TROOPS: Record<string, [names: string, stars: string]> = {
 const UNIT_IDS = ['clubman', 'slinger', 'bronze-spearman', 'bronze-archer', 'chariot', 'ram', 'iron-swordsman', 'longbowman', 'light-cavalry', 'catapult'];
 // 이름과 수치는 임시다. 자기 종족의 병종과 영웅을 함께 쓸 때의 전투력이 평균의 ±7%를 넘지 않게 맞췄다. 바꾸면 node tools/balance.ts로 잰다
 const effects = (list: Amounts) => Object.entries(list).map(([stat, value]) => ({ stat, value }));
-const race = (id: string, name: string, icon: string, about: string, more: Amounts, classes: string[], m: string, f: string): RaceDef => ({ sun: ['human', 'elf', 'dwarf', 'dragon', 'angel'].includes(id) ? 'day' : 'night', id, name, icon, about, effects: [...effects(more), ...TROOPS[id]![1].split(' ').map(u => ({ stat: `unit:${u}`, value: STAR }))], troops: Object.fromEntries(TROOPS[id]![0].split(', ').map((n, i) => [UNIT_IDS[i]!, n])), classes, names: { m: m.split(' '), f: f.split(' ') } });
+const race = (id: string, name: string, icon: string, about: string, more: Amounts, classes: string[], m: string, f: string): RaceDef => ({ sun: ['human', 'elf', 'dwarf', 'dragon', 'angel'].includes(id) ? 'day' : 'night', id, name, icon, about, effects: [...effects(more), ...TROOPS[id]![1].split(' ').map(u => ({ stat: `unit:${u}`, value: STAR }))], troops: Object.fromEntries(TROOPS[id]![0].split(', ').map((n, i) => [UNIT_IDS[i]!, n])), classes, names: { m: `${m} ${GREATS[id]![0]}`.split(' '), f: `${f} ${GREATS[id]![1]}`.split(' ') } });
 const races: RaceDef[] = [
   race('human', '인간', '🧑', '빨리 짓고 빨리 배웁니다. 약점이 없습니다.', { buildSpeed: 20, researchSpeed: 20, attack: 4, defense: 4 }, ['sword', 'spear', 'crossbow', 'mage'], '카엘 로웬 다리안 에드릭 토빈 가레스', '미라 엘렌 로잘린 이소벨 케이트 브리엔'),
   race('elf', '엘프', '🧝', '숲을 다루고 활을 잘 쏩니다.', { 'back:attack': 19, 'boost:wood': 25, 'front:defense': -11 }, ['bow', 'blade', 'spear', 'mage'], '실린 타엘론 에란디르 파엘 루시온 아르웰', '페어나 네리엘 실비아 이스라 엘라린 미리엔'),
@@ -215,9 +215,9 @@ export const CONTENT: Content = {
   rules: {
     buildQueue: 3, refundStarted: 0.5, startPopulation: 80,
     village: VILLAGE,
-    researchQueue: 3, trainQueue: 2, slotPrices: { build: [3000, 15000].map(gold => ({ gold })), research: [1000, 3000, 8000, 20000, 45000, 90000, 180000].map(gold => ({ gold })) }, castleLevel: 1, castleAge: 10, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 0.5, heroesPerCity: 5, tavernOffers: 5, tavernSeconds: 4 * 3600, rerollFree: 3, rerollGold: 100, marketSeconds: 6 * 3600, marketSwing: 20, marketFee: 20,
+    researchQueue: 3, trainQueue: 2, slotPrices: { build: [3000, 15000].map(gold => ({ gold })), research: [1000, 3000, 8000, 20000, 45000, 90000, 180000].map(gold => ({ gold })) }, castleLevel: 1, castleAge: 10, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 0.5, faces: 6, heroesPerCity: 5, tavernOffers: 5, tavernSeconds: 4 * 3600, rerollFree: 3, rerollGold: 100, marketSeconds: 6 * 3600, marketSwing: 20, marketFee: 20,
     foreignSpeed: 60, pleaChance: 20, pleaMax: 3, pleaWait: 12 * 3600, pleaSeconds: { hunt: 2 * 3600, avenge: 6 * 3600 }, pleaFavor: { trade: 15, hunt: 20, avenge: 25, ransom: 30 }, pleaRefuse: 5, pleaFail: 10, tradeFavor: 10, tradeSeconds: 1800, proposeFavor: 30, offerFavor: 50, refuseFavor: 30, offerChance: 10, breakFavor: 30, breakChance: 3, fadeSeconds: 4 * 3600, allyMax: 20, leagueMin: 5, leagueShare: 15, leagueAid: 0.3, leagueAidMax: 5, vassalShare: 25, vassalAid: 0.3, vassalAidMax: 3, vassalFavor: 30, siteBack: 3600, siteCells: 40, upkeepCity: 2, upkeepFar: 50, upkeepMax: 30, eventChance: 15, realmHeal: 2 * 3600,
-    foeChance: 30, foeMax: 4, foeSeconds: 2 * 3600, foeRaid: 30, foeTown: 4, foeShare: 0.5, raidLoss: 15, wallBase: 100, wallLevel: 10, wallHit: 40, wallHeal: 5, shieldSeconds: 15 * 60, lossShare: 0.5, captiveChance: 50, woundShare: 0.5, healCost: 0.3, healTime: 0.5, scoutGold: 10, scoutSpeed: 90, scoutSeconds: 2 * 3600,
+    foeChance: 30, foeMax: 4, foeSeconds: 2 * 3600, foeRaid: 30, foeTown: 4, foeShare: 0.5, raidLoss: 15, wallBase: 100, wallLevel: 10, wallHit: 40, wallHeal: 5, shieldSeconds: 15 * 60, lossShare: 0.5, captiveChance: 50, woundShare: 0.5, healCost: 0.3, healTime: 0.5, scoutGold: 10, scoutSpeed: 90, scoutSeconds: 2 * 3600, scoutMax: 3,
     realmWars: 2, realmWarChance: 25, realmPactChance: 40, realmPactMax: 60, realmRise: 3, daySeconds: 30 * 60, sunBonus: 16, restFrom: 23, restTo: 7,
     rallyMax: 10, bagMax: 100, shopOffers: 6, sellRate: 0.2, enhanceBonus: 5, enhanceSure: 10, enhanceOdds: [80, 70, 60, 50, 45, 40, 35, 30, 25, 20],
   },

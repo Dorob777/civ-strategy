@@ -54,18 +54,16 @@ test('화면이 자주 그려지든 끊기든 같은 시간이면 상태가 같�
 });
 test('명령은 실패하면 상태를 바꾸지 않는다', () => {
   const s = fresh(), before = structuredClone(s);
-  for (const [actor, cityId, name] of [['player', 'far', '내 성'], ['player', 'nope', '내 성'], ['player', '__proto__', '내 성'], ['player', 'home', '   '], ['player', 'home', '가'.repeat(13)]] as const)
-    assert.equal(execute(s, CONTENT, actor, { type: 'renameCity', cityId, name }).ok, false);
+  for (const [cityId, at] of [['far', 'town'], ['nope', 'town'], ['__proto__', 'town'], ['home', 'nope'], ['home', '__proto__']] as const)
+    assert.equal(execute(s, CONTENT, 'player', { type: 'upgrade', cityId, at }).ok, false);
   assert.deepEqual(s, before);
-  assert.equal(execute(s, CONTENT, 'player', { type: 'renameCity', cityId: 'home', name: ' 새벽성 ' }).ok, true);
-  assert.equal(s.cities.home!.name, '새벽성');
 });
 
 test('저장하고 다시 열면 상태가 같다', () => {
   let now = 0;
   const store = memory(), g = createGame(CONTENT, store, () => now, () => 7);
   now = 5000;
-  g.command({ type: 'renameCity', cityId: 'home', name: '새벽성' });
+  assert.deepEqual(g.command({ type: 'upgrade', cityId: 'home', at: 'town' }), { ok: true });
   assert.equal(g.state!.tick, 5);
   assert.deepEqual(open(store).state, g.state);
 });

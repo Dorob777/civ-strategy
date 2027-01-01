@@ -6,7 +6,7 @@ import { baseCap, classOf, gradeOf, heroPower, recruit, roleStat, type HeroState
 import { enhanceStep, gearSum, itemGrade, itemOdds, kindOf, rollItem, sellPrice, type Item, type OwnedItem } from './item.ts';
 import { bloc, freshWorld, mood, realmAge, realmHero, realmIncome, realmLevel, realmState, realmTroops, type News, type RealmState, type Why, type WorldState } from './realm.ts';
 
-export const SCHEMA = 14;
+export const SCHEMA = 15;
 
 /** techs: 배운 연구의 ID */
 export interface FactionState { id: string; raceId: string; ageId: string; techs: string[] }
@@ -98,20 +98,19 @@ export interface GameState {
   fallen: string[]; // 함락한 뒤 직접 다스릴지 속국으로 삼을지 아직 정하지 않은 성. 정하기 전에는 내 성이다
   annals: Annal[]; // 최근 것이 앞. ANNALS_MAX개까지
   foes: Record<string, FoeState>;
-  scouts: Record<string, { at: number; until: number }>; // 정찰하는 다른 성마다. at에 정찰병이 닿고, 그때부터 until까지 그 성의 병력이 보인다
+  scouts: Record<string, { from: string; at: number; back: number; until: number }>; // 정찰하는 다른 성마다. from의 정찰병이 at에 닿아 확인하고 back에 돌아온다. at부터 until까지 그 성의 병력이 보인다
   sieges: Record<string, Siege>; // 성마다. 공격받은 적이 없으면 없다
   slain: Record<string, number>; // 쓰러진 몬스터 → 다시 나타나는 시각
   reports: Report[]; // 최근 것이 앞. REPORTS_MAX개까지
 }
 
 export type Command =
-  | { type: 'renameCity'; cityId: string; name: string }
   | { type: 'build'; cityId: string; buildingId: string; plot: number }
   | { type: 'upgrade'; cityId: string; at: string } // 있는 건물을 올린다
   | { type: 'slot'; cityId: string; kind: Slot } // 건설이나 연구를 동시에 하나 더 할 수 있게 한다
   | { type: 'train'; cityId: string; unitId: string; count: number }
   | { type: 'heal'; cityId: string; troops: Amounts }
-  | { type: 'scout'; realmId: string } // 가장 가까운 내 성에서 정찰병을 보낸다
+  | { type: 'scout'; realmId: string } // 정찰병이 남은 가장 가까운 내 성에서 보낸다
   | { type: 'research'; cityId: string; techId: string }
   | { type: 'advance'; cityId: string; kind: 'nation' | 'age' }
   | { type: 'hire'; cityId: string; heroId: string }
@@ -125,7 +124,6 @@ export type Command =
   | { type: 'sell'; cityId: string; itemId: string }
   | { type: 'equip'; cityId: string; itemId: string; heroId: string | null } // heroId가 null이면 벗긴다
   | { type: 'enhance'; cityId: string; itemId: string }
-  | { type: 'nameRealm'; realmId: string; name: string }
   | { type: 'trade'; cityId: string; realmId: string; give: string; take: string }
   | { type: 'plea'; pleaId: string; accept: boolean } // 요청에 답한다. 끝난 요청에는 어느 쪽이든 확인했다는 뜻이다
   | { type: 'event'; choice: number } // 돌발 사건에서 고른다. 끝난 사건에는 확인했다는 뜻이다
@@ -156,7 +154,9 @@ export function newGame(content: Content, scenarioId: string, seed: number, race
   const s = content.scenarios.find(x => x.id === scenarioId);
   if (!s) throw new Error(`없는 시나리오: ${scenarioId}`);
   const usual = s.factions.find(f => f.id === s.playerFactionId)!.raceId, race = raceId ?? usual;
-  const [right, rng] = nextRandom(seed), [down] = nextRandom(rng), room = (n: number, v: number) => Math.floor(v * (n - s.world!.size + 1));
+  const [right, rng] = nextRandom(seed), [down, next] = nextRandom(rng), room = (n: number, v: number) => Math.floor(v * (n - s.world!.size + 1));
+  // 내 성의 이름은 세계의 도시 가운데 하나다. 그 이름이던 다른 성은 내 성의 본래 이름을 쓴다
+  const home = s.cities.find(c => c.ownerId === s.playerFactionId), twin = s.realms[Math.floor(nextRandom(next)[0] * (s.realms.length + 1))];
   return {
     schemaVersion: SCHEMA,
     contentVersion: content.version,
@@ -169,7 +169,7 @@ export function newGame(content: Content, scenarioId: string, seed: number, race
     origin: s.world ? { x: room(s.world.width, right), y: room(s.world.height, down) } : { x: 0, y: 0 },
     factions: Object.fromEntries(s.factions.map(f => [f.id, { id: f.id, raceId: f.id === s.playerFactionId ? race : f.raceId === race ? usual : f.raceId, ageId: f.ageId, techs: [] }])),
     cities: Object.fromEntries(s.cities.map(c => [c.id, {
-      id: c.id, name: c.name, ownerId: c.ownerId, ageId: c.ageId,
+      id: c.id, name: c === home && twin ? twin.name : c.name, ownerId: c.ownerId, ageId: c.ageId,
         slots: startSlots(content),
       buildings: settle(content, Object.fromEntries(content.buildings.map(b => [b.id, b.startLevel]))),
       resources: Object.fromEntries(content.resources.map(r => [r.id, r.start])),
@@ -196,7 +196,7 @@ export function newGame(content: Content, scenarioId: string, seed: number, race
     foes: {},
     scouts: {},
     sieges: {},
-    realms: {},
+    realms: home && twin ? { [twin.id]: { ...realmState({ realms: {} }, twin.id), name: home.name } } : {},
     world: freshWorld(),
     league: null,
     reports: [],
@@ -501,28 +501,31 @@ function admit(state: GameState, content: Content, city: CityState, before: Amou
   return saved;
 }
 
-/** 이 성의 병력을 볼 수 있는지. 다른 성은 동맹이나 속국이거나 정찰병이 지켜보는 동안에만 보인다 */
+/** 이 성의 병력을 볼 수 있는지. 다른 성은 동맹이나 속국이거나 정찰병이 확인한 뒤 얼마 동안만 보인다 */
 export function seen(state: GameState, content: Content, id: string): boolean {
   const x = own(state.scouts, id);
   return !realm(state, content, id) || friendly(state, id) || (!!x && x.at <= state.tick && x.until > state.tick);
 }
-/** 정찰병이 떠나는 곳: 가장 가까운 내 성 */
-const scoutFrom = (state: GameState, content: Content, to: Spot): Spot => { const far = (p: Spot) => Math.hypot(p.x - to.x, p.y - to.y); return Object.values(state.cities).filter(c => c.ownerId === state.playerFactionId).map(c => position(state, content, c.id)).reduce((a, b) => far(b) < far(a) ? b : a); };
-/** 이 성으로 보낸 정찰병이 지금 있는 자리와 바라보는 쪽. 닿은 뒤에는 그 성에 머문다 */
+/** 이 내 성에 남아 있는 정찰병의 수 */
+export const scoutsLeft = (state: GameState, content: Content, cityId: string): number => content.rules.scoutMax - Object.values(state.scouts).filter(x => x.from === cityId && x.back > state.tick).length;
+/** 이 성으로 보낸 정찰병이 지금 있는 자리와 바라보는 쪽. 닿으면 바로 돌아선다 */
 export function scoutAt(state: GameState, content: Content, def: RealmDef): Spot & { left: boolean } {
-  const to = position(state, content, def.id), from = scoutFrom(state, content, to), part = 1 - Math.max(0, Math.min(1, (state.scouts[def.id]!.at - state.tick) / scoutStep(state, content, def).time));
-  return { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, left: to.x < from.x };
+  const x = state.scouts[def.id]!, to = position(state, content, def.id), from = position(state, content, x.from), part = Math.max(0, 1 - Math.abs(state.tick - x.at) / (x.back - x.at));
+  return { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, left: to.x < from.x === state.tick < x.at };
 }
-/** 정찰의 값과, 가장 가까운 내 성에서 닿을 때까지의 시간(초) */
-export function scoutStep(state: GameState, content: Content, def: RealmDef): { cost: Amounts; time: number } {
-  const to = position(state, content, def.id), from = scoutFrom(state, content, to), far = Math.hypot(from.x - to.x, from.y - to.y);
-  return { cost: { gold: content.rules.scoutGold * realmLevel(state, def) }, time: Math.max(1, Math.ceil(far * 60 / content.rules.scoutSpeed)) };
+/** 정찰의 값, 보내는 내 성(정찰병이 남은 가장 가까운 성, 모두 나갔으면 가장 가까운 성), 닿을 때까지의 시간(초). 돌아오는 시간도 같다 */
+export function scoutStep(state: GameState, content: Content, def: RealmDef): { cost: Amounts; from: string; time: number } {
+  const to = position(state, content, def.id), mine = Object.values(state.cities).filter(c => c.ownerId === state.playerFactionId).map(c => { const p = position(state, content, c.id); return { id: c.id, far: Math.hypot(p.x - to.x, p.y - to.y) }; }).sort((a, b) => a.far - b.far);
+  const from = mine.find(c => scoutsLeft(state, content, c.id) > 0) ?? mine[0]!;
+  return { cost: { gold: content.rules.scoutGold * realmLevel(state, def) }, from: from.id, time: Math.max(1, Math.ceil(from.far * 60 / content.rules.scoutSpeed)) };
 }
 /** 지금 정찰할 수 없는 이유. 할 수 있으면 null */
 export function scoutBlock(state: GameState, content: Content, def: RealmDef): string | null {
   if (seen(state, content, def.id)) return '이미 병력을 볼 수 있습니다';
-  if (own(state.scouts, def.id)) return '정찰병이 가고 있습니다';
-  return shortage(state, content, Object.values(state.cities).find(c => c.ownerId === state.playerFactionId)!, scoutStep(state, content, def).cost);
+  if (own(state.scouts, def.id)) return '정찰병이 아직 돌아오지 않았습니다';
+  const { cost, from } = scoutStep(state, content, def);
+  if (scoutsLeft(state, content, from) < 1) return `정찰병이 모두 나가 있습니다. 성마다 ${content.rules.scoutMax}곳까지 동시에 정찰합니다`;
+  return shortage(state, content, Object.values(state.cities).find(c => c.ownerId === state.playerFactionId)!, cost);
 }
 
 /** 이 성과 한 번에 바꾸는 자원과 양. 모두 값이 같다. 금화 1은 다른 자원 4와 같고, 센 성일수록 크게 거래한다 */
@@ -785,7 +788,7 @@ function fight(state: GameState, content: Content, [units, a, d]: ReturnType<typ
 /** 우연히 찾는 자원은 이 간격마다 본다 */
 const FIND = 600;
 /** 상태의 난수를 쓰지 않는다. 한꺼번에 보내든 1초씩 보내든 같은 것을 찾아야 한다 */
-const luckAt = (id: string, mark: number): number => nextRandom([...id].reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, mark))[0];
+export const luckAt = (id: string, mark: number): number => nextRandom([...id].reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, mark))[0];
 /** 지금부터 seconds초 동안의 생산. 그동안 건물과 영웅이 바뀌지 않아야 한다 */
 function produce(state: GameState, content: Content, city: CityState, seconds: number) {
   const stats = cityStats(state, content, city);
@@ -942,6 +945,8 @@ function report(state: GameState, r: Omit<Report, 'id' | 'tick'>) {
 }
 
 const look = ({ name, raceId, sex, classId, level }: Look): Look => ({ name, raceId, sex, classId, level });
+/** 다른 성을 지키는 장수의 얼굴. 성마다 늘 같다 */
+export const lordFace = (content: Content, realmId: string): number => Math.floor(luckAt(realmId, 4) * content.rules.faces);
 /** 다른 성을 지키는 장수의 모습. 성마다 늘 같다 */
 function lord(state: GameState, content: Content, def: RealmDef): Look {
   const race = content.races.find(r => r.id === def.raceId)!, sex = luckAt(def.id, 1) < 0.5 ? 'm' : 'f', pick = <T>(list: T[], mark: number) => list[Math.floor(luckAt(def.id, mark) * list.length)]!;
@@ -1230,12 +1235,12 @@ function found(state: GameState, content: Content, army: ArmyState, def: RealmDe
 }
 /** 함락한 성을 지키던 영웅 가운데 사로잡은 이들. 레벨이 높은 성일수록 여럿이 지킨다. 첫째는 전투에 나온 장수다 */
 function capturedHeroes(state: GameState, content: Content, def: RealmDef): Recruit[] {
-  const boss = lord(state, content, def), level = Math.min(content.rules.heroMaxLevel, boss.level), list: Recruit[] = [];
+  const boss = { ...lord(state, content, def), face: lordFace(content, def.id) }, level = Math.min(content.rules.heroMaxLevel, boss.level), list: Recruit[] = [];
   for (let i = 0; i < realmHeroes(level); i++) {
     const [roll, next] = nextRandom(state.rng);
     state.rng = next;
     if (roll * 100 >= content.rules.captiveChance) continue;
-    const [hero, rng] = recruit(content, def.raceId, level / 3, `h${state.nextId++}`, [...list, ...Object.values(state.heroes), boss].map(h => h.name), state.rng, i ? { level } : { name: boss.name, sex: boss.sex, classId: boss.classId, level });
+    const [hero, rng] = recruit(content, def.raceId, level / 3, `h${state.nextId++}`, [...list, ...Object.values(state.heroes), boss], state.rng, i ? { level } : { name: boss.name, face: boss.face, sex: boss.sex, classId: boss.classId, level });
     state.rng = rng;
     list.push(hero);
   }
@@ -1258,7 +1263,7 @@ function visit(state: GameState, content: Content) {
 function guests(state: GameState, content: Content, city: CityState): Recruit[] {
   const luck = cityStats(state, content, city).heroLuck ?? 0, offers: Recruit[] = [];
   while (offers.length < content.rules.tavernOffers) {
-    const taken = [...offers, ...Object.values(state.heroes)].map(h => h.name);
+    const taken = [...offers, ...Object.values(state.heroes)];
     const [hero, rng] = recruit(content, state.factions[city.ownerId!]!.raceId, luck, `h${state.nextId++}`, taken, state.rng);
     state.rng = rng;
     offers.push(hero);
@@ -1431,7 +1436,7 @@ function advance(state: GameState, content: Content, seconds: number) {
     if (f.goneAt === null && f.arriveAt <= state.tick) raid(state, content, f);
     if (f.goneAt !== null && !Object.values(state.armies).some(a => a.toId === f.id)) delete state.foes[f.id];
   }
-  for (const [id, x] of Object.entries(state.scouts)) if (x.until <= state.tick) delete state.scouts[id];
+  for (const [id, x] of Object.entries(state.scouts)) if (Math.max(x.until, x.back) <= state.tick) delete state.scouts[id];
   sift(state, content);
   if (state.event && !state.event.done && state.event.until <= state.tick) state.event = null;
 }
@@ -1531,18 +1536,14 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
   const away = (x: OwnedItem) => x.heroId !== null && state.heroes[x.heroId]!.cityId === null;
 
   switch (cmd.type) {
-    case 'league':
-    case 'nameRealm':
-    case 'renameCity': {
+    case 'league': {
       const name = cmd.name.trim();
       if (!name) return fail('이름을 입력해 주세요');
       if ([...name].length > NAME_MAX) return fail(`이름은 ${NAME_MAX}자까지 쓸 수 있습니다`);
-      if (cmd.type === 'league') {
-        const block = actorId !== state.playerFactionId ? '창설할 수 없습니다' : leagueBlock(state, content);
-        if (block) return fail(block);
-        if (!state.league) note(state, 'league', name);
-        state.league = { name, cityId: city.id };
-      } else if (cmd.type === 'nameRealm') state.realms[other!.id] = { ...realmState(state, other!.id), name }; else city.name = name;
+      const block = actorId !== state.playerFactionId ? '창설할 수 없습니다' : leagueBlock(state, content);
+      if (block) return fail(block);
+      if (!state.league) note(state, 'league', name);
+      state.league = { name, cityId: city.id };
       return { ok: true };
     }
     case 'build': {
@@ -1597,9 +1598,9 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
     case 'scout': {
       const block = scoutBlock(state, content, other!);
       if (block) return fail(block);
-      const { cost, time } = scoutStep(state, content, other!), at = state.tick + time;
+      const { cost, from, time } = scoutStep(state, content, other!), at = state.tick + time;
       pay(state, city, cost);
-      state.scouts[other!.id] = { at, until: at + content.rules.scoutSeconds };
+      state.scouts[other!.id] = { from, at, back: at + time, until: at + content.rules.scoutSeconds };
       return { ok: true };
     }
     case 'march': {

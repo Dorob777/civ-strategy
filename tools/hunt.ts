@@ -15,7 +15,7 @@ export function party(n: number, level: number, grade: number, toId: string, { s
   if (studied) s.factions.player!.techs = CONTENT.techs.filter(x => x.series).map(x => x.id);
   return [s, Array.from({ length: n }, (_, i): March => {
     const c = classes[i % classes.length]!, id = `h${i + 1}`;
-    s.heroes[id] = { id, raceId: 'human', sex: 'm', name: id, roleId: 'attack', classId: c.id, grade, level, xp: 0, ownerId: 'player', cityId: 'home', base: Object.fromEntries(STATS.map(k => [k, Math.round(CONTENT.grades[grade - 1]!.points * c.stats[k] / 100)])) as HeroState['base'] };
+    s.heroes[id] = { id, raceId: 'human', sex: 'm', name: id, face: 0, roleId: 'attack', classId: c.id, grade, level, xp: 0, ownerId: 'player', cityId: 'home', base: Object.fromEntries(STATS.map(k => [k, Math.round(CONTENT.grades[grade - 1]!.points * c.stats[k] / 100)])) as HeroState['base'] };
     if (gear) for (const kindId of [c.id, 'helm', 'armor', 'boots', 'ring', 'amulet']) { const x = `i${s.nextId++}`; s.items[x] = { id: x, kindId, grade: gear[0], plus: gear[1], options: {}, heroId: id }; }
     const cap = Math.floor(troopCap(s, CONTENT, s.heroes[id]!) * share);
     return { type: 'march', heroId: id, fromCityId: 'home', toId, troops: { [front]: Math.round(cap / 2), [back]: cap - Math.round(cap / 2) } };

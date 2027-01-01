@@ -68,19 +68,9 @@ function Races({ onPick }: { onPick: (id: string) => void }) {
 }
 
 function Menu({ game, city, onDone }: { game: Game; city: CityState; onDone: () => void }) {
-  const [name, setName] = useState(city.name);
   const [message, setMessage] = useState('');
   return (
     <>
-      <form onSubmit={e => {
-        e.preventDefault();
-        const r = game.command({ type: 'renameCity', cityId: city.id, name });
-        setMessage(r.ok ? '이름을 바꿨습니다.' : r.reason);
-      }}>
-        <label htmlFor="city-name">도시 이름</label>
-        <input id="city-name" value={name} onChange={e => setName(e.target.value)} />
-        <button>바꾸기</button>
-      </form>
       {game.state && !vassalBlock(game.state, CONTENT, city) && <Confirm label="이 성을 속국으로 돌리기" text={`${city.name}의 건물과 주민을 돌려주고 속국으로 삼습니다. 영웅과 병력, 창고에 들어가는 만큼의 자원은 가까운 내 성으로 옮깁니다. 되돌리려면 독립시킨 뒤 다시 함락해야 합니다. 속국으로 돌릴까요?`} yes="속국으로 돌리기" no="그만두기" onYes={() => { const r = game.command({ type: 'vassal', cityId: city.id, accept: true }); if (r.ok) onDone(); else setMessage(r.reason); }} />}
       <h3>종족</h3>
       {CONTENT.races.filter(r => r.id === game.state?.factions[game.state.playerFactionId]?.raceId).map(r => <p key={r.id}>{r.icon} {r.name}<br /><small>{effectText(r.effects)}<br />{sunText(r.id)}</small></p>)}

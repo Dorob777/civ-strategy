@@ -44,6 +44,7 @@ export interface Rules {
   heroXp: number; // Lv.n에서 다음 레벨까지 필요한 경험치는 이 값 x n
   heroMaxLevel: number;
   heroRatio: number; // 영웅의 전투력 1이 이끄는 병력의 전투력을 몇 % 올리는지
+  faces: number; // 종족과 성별마다 있는 영웅 얼굴 그림의 수
   heroesPerCity: number; // 성마다 둘 수 있는 영웅. 그 성에서 나간 영웅과 오고 있는 영웅도 센다
   tavernOffers: number; // 선술집에 한 번에 오는 영웅의 수
   tavernSeconds: number; // 새 영웅들로 바뀌는 간격
@@ -102,7 +103,8 @@ export interface Rules {
   healTime: number;
   scoutGold: number; // 정찰 비용(금화): 이 값 x 성의 레벨
   scoutSpeed: number; // 정찰병이 1분에 가는 지도 거리
-  scoutSeconds: number; // 닿은 뒤 그 성의 병력을 볼 수 있는 시간(초)
+  scoutSeconds: number; // 정찰병이 확인한 뒤 그 성의 병력을 볼 수 있는 시간(초)
+  scoutMax: number; // 내 성 하나가 동시에 정찰할 수 있는 곳의 수
   captiveChance: number; // 성을 함락했을 때 지키던 영웅마다 사로잡을 확률(%)
   realmWars: number; // 한 시간마다 다른 성끼리 전쟁이 일어날 수 있는 횟수
   realmWarChance: number; // 그때마다 정말 싸울 확률(%)
@@ -287,7 +289,7 @@ export function checkContent(c: Content): string[] {
     if (x.raceId && !c.races.some(r => r.id === x.raceId)) errors.push(`${x.id}: 없는 종족 "${x.raceId}"`);
   }
   const rules = c.rules;
-  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['village', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['tavernOffers', 1], ['tavernSeconds', 1], ['rerollFree', 0], ['rerollGold', 1], ['marketSeconds', 1], ['marketSwing', 0], ['marketFee', 0], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['vassalShare', 0], ['vassalAidMax', 0], ['vassalFavor', 0], ['siteBack', 1], ['siteCells', 1], ['upkeepCity', 0], ['upkeepFar', 1], ['upkeepMax', 0], ['eventChance', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
+  for (const [key, min] of [['buildQueue', 1], ['researchQueue', 1], ['startPopulation', 0], ['village', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['faces', 1], ['tavernOffers', 1], ['tavernSeconds', 1], ['rerollFree', 0], ['rerollGold', 1], ['marketSeconds', 1], ['marketSwing', 0], ['marketFee', 0], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['vassalShare', 0], ['vassalAidMax', 0], ['vassalFavor', 0], ['siteBack', 1], ['siteCells', 1], ['upkeepCity', 0], ['upkeepFar', 1], ['upkeepMax', 0], ['eventChance', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['scoutMax', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
     if (!integer(rules[key], min)) errors.push(`규칙: 잘못된 ${key}`);
   for (const [name, prices] of [['건설 칸', rules.slotPrices.build], ['연구 칸', rules.slotPrices.research]] as const)
     for (const [i, price] of prices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 ${name} 값 ${i + 1}`);

@@ -214,3 +214,17 @@ test('무작위로 고용하고 내보내고 싸워도 저장이 늘 정상이�
     }
   }
 });
+
+test('영웅의 이름과 얼굴은 따로 뽑는다. 같은 이름도 얼굴이 다르고, 함께 있는 영웅끼리는 되도록 겹치지 않는다', () => {
+  let rng = 5;
+  const mixes = new Set<string>(), list: Recruit[] = [];
+  for (let i = 0; i < 3000; i++) { const [h, next] = recruit(C, 'elf', 0, `h${i + 1}`, [], rng, { sex: 'f' }); rng = next; mixes.add(`${h.name} ${h.face}`); }
+  assert.equal(mixes.size, C.races.find(r => r.id === 'elf')!.names.f.length * C.rules.faces);
+  for (let i = 0; i < 6; i++) { const [h, next] = recruit(C, 'elf', 0, `h${i + 1}`, list, rng, { sex: 'f' }); rng = next; list.push(h); }
+  assert.deepEqual([new Set(list.map(h => h.name)).size, new Set(list.map(h => h.face)).size], [6, 6]);
+});
+
+test('영웅의 이름은 모든 종족을 통틀어 겹치지 않는다', () => {
+  const names = C.races.flatMap(r => [...r.names.m, ...r.names.f]);
+  assert.deepEqual(names.filter((n, i) => !n || names.indexOf(n) !== i), []);
+});

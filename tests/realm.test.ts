@@ -5,7 +5,7 @@ import { CONTENT as REAL } from '../src/content/index.ts';
 import type { Content } from '../src/core/content.ts';
 import { realmLevel } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { allied, bag, cityStats, execute, headcount, powers, realm, resting, runClosed, scenario, seen, stock, tick, tribute, upkeep, vassals, type Command, type GameState, type March } from '../src/core/sim.ts';
+import { placeName, allied, bag, cityStats, execute, headcount, powers, realm, resting, runClosed, scenario, seen, stock, tick, tribute, upkeep, vassals, type Command, type GameState, type March } from '../src/core/sim.ts';
 import { newGame } from './help.ts';
 
 const quiet = { foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, offerChance: 0 };
@@ -155,7 +155,7 @@ test('사건마다 고른 대로 치르고 얻으며, 결과를 확인하면 끝
     assert.equal(!!item, !!(won && x.item));
     assert.equal(bag(s).length, Number(!!item));
     assert.equal(home.population, won ? x.people ?? 0 : 0);
-    if (x.favor) assert.deepEqual(Object.values(s.realms).map(r => [r.favor, r.why[0]!.kind]), [1, 2, 3].map(() => [x.favor, 'event']));
+    if (x.favor) assert.deepEqual(Object.values(s.realms).filter(r => r.favor).map(r => [r.favor, r.why[0]!.kind]), [1, 2, 3].map(() => [x.favor, 'event']));
     if (x.xp) assert(Object.values(s.heroes).every(h => h.level > 1 || h.xp > 0));
     valid(s);
     assert(go(s, { type: 'event', choice: 0 }).ok);
@@ -197,4 +197,15 @@ test('보스는 처음 쓰러뜨렸을 때만, 동맹과 잃은 성은 그때마
   assert.deepEqual(kinds(s), ['broke', 'ally', 'boss']);
   assert(realmLevel(s, realm(s, C, 'middle')!) > 0);
   valid(s);
+});
+
+test('내 성의 이름은 새 게임마다 세계의 도시 가운데 하나로 정해지고, 다른 성과 겹치지 않는다', () => {
+  const names = new Set<string>(), ids = [...C.scenarios[0]!.realms.map(r => r.id), 'home'];
+  for (let seed = 0; seed < 40; seed++) {
+    const s = newGame(C, 'first', seed);
+    assert.deepEqual(checkState(s, C), []);
+    assert.equal(new Set(ids.map(id => placeName(s, C, id))).size, ids.length);
+    names.add(s.cities.home!.name);
+  }
+  assert(names.size > 30);
 });

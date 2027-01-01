@@ -2,7 +2,7 @@
 import { STATS, type Content } from './content.ts';
 import { startHeroes } from './hero.ts';
 import { kindOf, optionMax } from './item.ts';
-import { ANNALS, baseTime, laneOf, newGame, ownerOf, position, SCHEMA, settle, siteSeconds, startSlots, type GameState, type Annal } from './sim.ts';
+import { ANNALS, baseTime, laneOf, luckAt, newGame, ownerOf, position, realm, SCHEMA, scoutStep, settle, siteSeconds, startSlots, type GameState, type Annal } from './sim.ts';
 import { freshWorld, WHYS, type Why } from './realm.ts';
 
 export interface SaveFile { seq: number; savedAt: number; state: GameState }
@@ -163,8 +163,13 @@ export const MIGRATIONS: Migrations = {
     ...s, freeHire: false, freeRerolls: content.rules.rerollFree,
     cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => [id, { ...c, tavern: c.tavern && { ...c.tavern, paid: 0 } }])),
   }),
+  // 15: 정찰병이 확인한 뒤 떠난 성으로 돌아온다. 이미 있는 영웅에게도 얼굴을 하나씩 정해 준다
+  14: (s, content) => ({ ...s, heroes: Object.fromEntries(Object.entries<any>(s.heroes).map(([id, h]) => [id, faced(content, h)])),
+    cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => [id, { ...c, captives: c.captives.map((h: any) => faced(content, h)), tavern: c.tavern && { ...c.tavern, offers: c.tavern.offers.map((h: any) => faced(content, h)) } }])),
+    scouts: Object.fromEntries(Object.entries<any>(s.scouts).map(([id, x]) => { const { from, time } = scoutStep(s, content, realm(s, content, id)!); return [id, { ...x, from, back: x.at + time }]; })) }),
 };
 
+const faced = (content: Content, h: any): any => ({ face: Math.floor(luckAt(h.id + h.name, 5) * content.rules.faces), ...h });
 /** 그때는 훈련소 없이도 훈련했다. 한 채를 세워 준다 */
 const barracks = (c: any, content: Content): any =>
   Object.values<any>(c.buildings).some(b => b.defId === 'barracks') || !content.buildings.some(b => b.id === 'barracks') ? {} : { buildings: { ...c.buildings, barracks: { defId: 'barracks', level: 1 } } };
@@ -335,11 +340,11 @@ export function checkState(s: any, content: Content): string[] {
   const leading = Object.values<any>(s.armies).map(a => a?.heroId);
   const isHero = (h: any, id: unknown) => {
     const race = isObj(h) && content.races.find(r => r.id === h.raceId), base = isObj(h) ? h.base : null;
-    return !!race && h.id === id && typeof id === 'string' && (numbered('h', id) || startHeroes(content, race.id).some(x => x.id === id)) && (h.sex === 'm' || h.sex === 'f') && typeof h.name === 'string' && !!h.name
+    return !!race && h.id === id && typeof id === 'string' && (numbered('h', id) || startHeroes(content, race.id).some(x => x.id === id)) && (h.sex === 'm' || h.sex === 'f') && typeof h.name === 'string' && !!h.name && isInt(h.face) && h.face < content.rules.faces
       && content.roles.some(r => r.id === h.roleId) && content.classes.some(c => c.id === h.classId) && isInt(h.grade) && !!content.grades[h.grade - 1] && isObj(base) && STATS.every(k => isInt(base[k]))
       && isInt(h.xp) && isInt(h.level) && h.level >= 1 && h.level <= content.rules.heroMaxLevel;
   };
-  if (!isObj(s.scouts) || !Object.entries<any>(s.scouts).every(([id, x]) => isRealm(id) && isObj(x) && isInt(x.at) && isInt(x.until) && x.until >= x.at)) errors.push('정찰이 잘못됐습니다');
+  if (!isObj(s.scouts) || !Object.entries<any>(s.scouts).every(([id, x]) => isRealm(id) && isObj(x) && isInt(x.at) && isInt(x.until) && x.until >= x.at && isInt(x.back) && x.back > x.at && (isRealm(x.from) || scenario.cities.some(c => c.id === x.from)))) errors.push('정찰이 잘못됐습니다');
   if (!isObj(s.sieges) || !Object.entries<any>(s.sieges).every(([id, x]) => (isRealm(id) || Object.hasOwn(cities, id)) && isObj(x) && isInt(x.lost) && isInt(x.at) && isInt(x.shield))) errors.push('성의 내구도가 잘못됐습니다');
   if (typeof s.freeHire !== 'boolean' || !isInt(s.freeRerolls)) errors.push('선술집의 무료 횟수가 잘못됐습니다');
   const offered = new Set<string>();

@@ -12,7 +12,8 @@ import { heroDoing } from './World.tsx';
 
 const STAT = { str: '힘', dex: '민첩', vit: '체력', ene: '마력' };
 const WORK = { attack: '영웅 공격', defense: '영웅 방어', produce: '머무는 성의 생산', research: '머무는 성의 연구 속도', march: '행군 속도' };
-export const face = (h: Recruit) => `h-${h.raceId}-${h.sex}.webp`;
+/** 영웅의 얼굴 그림. 0번은 번호가 없다 */
+export const face = (h: Pick<Recruit, 'raceId' | 'sex' | 'face'>) => `h-${h.raceId}-${h.sex}${h.face ? `-${h.face}` : ''}.webp`;
 
 /** 영웅 한 명의 모든 정보. children: 고르거나 고용하는 버튼 */
 export function Hero({ state, hero, children }: { state: GameState; hero: HeroState | Recruit; children?: ReactNode }) {

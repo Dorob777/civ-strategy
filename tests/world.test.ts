@@ -8,7 +8,7 @@ import { heroPower } from '../src/core/hero.ts';
 import { enhanceStep, gearSum, itemPower, optionMax, rollItem, sellPrice, type OwnedItem } from '../src/core/item.ts';
 import { realmIncome, realmLevel, realmTroops } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, position, powers, rallyBlock, realm, researchBlock, respawnIn, resting, runClosed, SCHEMA, stock, sunPower, tick, tradeGoods, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
+import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, placeName, position, powers, rallyBlock, realm, researchBlock, respawnIn, resting, runClosed, SCHEMA, stock, sunPower, tick, tradeGoods, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
 import { CONTENT as OLD, put, newGame } from './help.ts';
 
 /** 다른 시험에 끼어들지 않게, 들판에 나오는 부대는 WILD로 하는 시험에서만 본다 */
@@ -141,7 +141,7 @@ test('최종 보스는 최고 등급, 최고 레벨의 영웅 열 명이 병력�
     const marches = Array.from({ length: count }, (_, i): March => {
       const c = C.classes[i % C.classes.length]!, id = `h${i + 1}`, points = C.grades[grade - 1]!.points;
       const base = Object.fromEntries(Object.entries(c.stats).map(([k, n]) => [k, Math.round(points * n / 100)])) as any;
-      s.heroes[id] = { id, raceId: 'human', sex: 'm', name: id, roleId: 'attack', classId: c.id, grade, level, xp: 0, base, ownerId: 'player', cityId: 'home' };
+      s.heroes[id] = { id, raceId: 'human', sex: 'm', name: id, face: 0, roleId: 'attack', classId: c.id, grade, level, xp: 0, base, ownerId: 'player', cityId: 'home' };
       const n = Math.floor(troopCap(s, C, s.heroes[id]!) * share / 2);
       return { type: 'march', heroId: id, fromCityId: 'home', toId: last.id, troops: { [units[0]!]: n, [units[1]!]: n } };
     });
@@ -454,15 +454,13 @@ test('앱을 꺼 두어도 행군, 전투, 사냥, 건설, 훈련이 켜 둔 것
 
 test('다른 성을 함락하면 그 레벨만큼 자란 내 도시가 된다. 부대는 돌아가고 성은 비어 있다', () => {
   const s = fresh();
-  assert(go(s, { type: 'nameRealm', realmId: 'far', name: '바위성' }).ok);
-  assert(!go(s, { type: 'nameRealm', realmId: 'far', name: ' ' }).ok);
-  assert(!go(s, { type: 'nameRealm', realmId: 'home', name: '하나' }).ok);
+  const name = placeName(s, C, 'far');
   strong(s);
   s.sieges.far = { lost: 1000, at: 0, shield: 0 };
   assert(go(s, m(A, 'far', 60)).ok);
   run(s, 400);
   const c = s.cities.far!;
-  assert.deepEqual([c.ownerId, c.name, realm(s, C, 'far'), s.heroes[A]!.cityId, headcount(c.troops)], ['player', '바위성', undefined, 'home', 0]);
+  assert.deepEqual([c.ownerId, c.name, realm(s, C, 'far'), s.heroes[A]!.cityId, headcount(c.troops)], ['player', name, undefined, 'home', 0]);
   assert(c.buildings.town!.level > 1 && cityStats(s, C, c)['produce:food']! > 0);
   valid(s);
   // 점령한 성으로 병력을 보내 지키고, 거기서도 똑같이 움직일 수 있다
@@ -584,7 +582,7 @@ test('아무 명령이나 섞어 보내도 상태가 망가지지 않고, 실패
       const march = () => ({ ...m(pick(Object.keys(s.heroes)), pick(near), random(60)), fromCityId: city });
       const cmd = pick<Command>([
         { type: 'browse', cityId: city }, { type: 'buy', cityId: city, itemId: item, heroId: pick([hero, null]) }, { type: 'sell', cityId: city, itemId: item }, { type: 'equip', cityId: city, itemId: item, heroId: pick([hero, null]) },
-        { type: 'enhance', cityId: city, itemId: item }, { type: 'trade', cityId: city, realmId, give: pick(['food', 'wood', 'x']), take: pick(['gold', 'wood', 'metal']) }, { type: 'propose', realmId }, { type: 'answer', realmId, accept: random(3) > 0 }, { type: 'breakPact', realmId }, { type: 'league', cityId: city, name: '가' }, { type: 'slot', cityId: city, kind: pick(['build', 'research'] as const) }, { type: 'nameRealm', realmId, name: pick(['가', '']) },
+        { type: 'enhance', cityId: city, itemId: item }, { type: 'trade', cityId: city, realmId, give: pick(['food', 'wood', 'x']), take: pick(['gold', 'wood', 'metal']) }, { type: 'propose', realmId }, { type: 'answer', realmId, accept: random(3) > 0 }, { type: 'breakPact', realmId }, { type: 'league', cityId: city, name: '가' }, { type: 'slot', cityId: city, kind: pick(['build', 'research'] as const) },
         march(), march(), march(), { type: 'rally', marches: [march(), march()].map(x => ({ ...x, toId: boss1.id })) }, { type: 'recall', heroId: hero }, { type: 'dismiss', cityId: city, heroId: hero }, { type: 'hire', cityId: city, heroId: s.cities[city]!.tavern?.offers[0]?.id ?? 'x' },
       ]);
       const before = structuredClone(s);

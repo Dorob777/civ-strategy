@@ -184,3 +184,7 @@ test('주민은 어느 종족의 도시에서도 길 위만 오가고, 갑자기
     }
   }
 });
+
+test('종족과 성별마다 영웅의 얼굴 그림이 정해진 수만큼 있다', () => {
+  for (const r of CONTENT.races) for (const sex of ['m', 'f']) for (let i = 0; i < CONTENT.rules.faces; i++) assert(existsSync(`public/h-${r.id}-${sex}${i ? `-${i}` : ''}.webp`), `${r.id} ${sex} ${i}`);
+});

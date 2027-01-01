@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { CONTENT as REAL } from '../src/content/index.ts';
 import type { Content } from '../src/core/content.ts';
 import { checkState, decode } from '../src/core/save.ts';
-import { cityStats, execute, freeBeds, headcount, healStep, position, realm, runClosed, scoutAt, scoutStep, seen, type Command, type GameState } from '../src/core/sim.ts';
+import { cityStats, execute, freeBeds, headcount, healStep, position, realm, runClosed, scoutAt, scoutsLeft, scoutStep, seen, type Command, type GameState } from '../src/core/sim.ts';
 import { put, newGame } from './help.ts';
 
 const C: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, pleaChance: 0, eventChance: 0 } }, R = C.rules;
@@ -78,8 +78,13 @@ test('정찰병이 닿은 뒤 정해진 시간 동안만 다른 성의 병력이
   runClosed(s, C, 1);
   assert(seen(s, C, 'middle') && near(to.x, to.y, 0.01));
   valid(s);
-  runClosed(s, C, R.scoutSeconds - 1);
-  assert(seen(s, C, 'middle'));
+  assert.equal(scoutsLeft(s, C, 'home'), R.scoutMax - 1);
+  runClosed(s, C, time - 1);
+  assert(near(from.x, from.y, step) && scoutsLeft(s, C, 'home') === R.scoutMax - 1, '확인하면 바로 돌아온다');
+  runClosed(s, C, 1);
+  assert(near(from.x, from.y, 0.01) && scoutsLeft(s, C, 'home') === R.scoutMax);
+  runClosed(s, C, R.scoutSeconds - time - 1);
+  assert(seen(s, C, 'middle'), '돌아온 뒤에도 확인한 병력이 보인다');
   runClosed(s, C, 1);
   assert(!seen(s, C, 'middle') && !s.scouts.middle);
   assert(go(s, { type: 'scout', realmId: 'middle' }).ok, '다시 보낼 수 있다');
@@ -96,4 +101,26 @@ test('버전 9 저장도 열린다', () => {
   const d = decode(JSON.stringify({ seq: 1, savedAt: 1, state: { ...old, schemaVersion: 9 } }), C);
   assert(d.ok && scouts);
   assert.equal(headcount(d.file.state.cities.home!.wounded), 0);
+});
+
+test('성마다 세 곳까지 동시에 정찰하고, 다 나가면 다음으로 가까운 성이 보낸다', () => {
+  const s = fresh(0), ids = C.scenarios[0]!.realms.map(r => r.id).filter(id => id !== 'middle'), scout = (id: string) => go(s, { type: 'scout', realmId: id });
+  s.cities.home!.resources.gold = 1e6;
+  for (const id of ids.slice(0, 3)) assert(scout(id).ok);
+  valid(s);
+  assert(!scout(ids[3]!).ok);
+  s.cities.middle = { ...structuredClone(s.cities.home!), id: 'middle' };
+  for (const id of ids.slice(3, 6)) assert(scout(id).ok);
+  assert.deepEqual(Object.values(s.scouts).map(x => x.from), ['home', 'home', 'home', 'middle', 'middle', 'middle']);
+  assert(!scout(ids[6]!).ok);
+  runClosed(s, C, s.scouts[ids[0]!]!.back - s.tick);
+  assert(scout(ids[6]!).ok, '돌아온 정찰병은 다시 나간다');
+});
+
+test('버전 14 저장에서 나가 있던 정찰병도 돌아온다', () => {
+  const s = fresh(0);
+  assert(go(s, { type: 'scout', realmId: 'middle' }).ok);
+  const { at, until } = s.scouts.middle!, d = decode(JSON.stringify({ seq: 1, savedAt: 1, state: { ...s, scouts: { middle: { at, until } }, schemaVersion: 14 } }), C);
+  assert(d.ok);
+  assert.deepEqual(d.file.state.scouts, s.scouts);
 });
