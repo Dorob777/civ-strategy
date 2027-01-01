@@ -11303,6 +11303,7 @@ function checkContent(c) {
 		["heroXp", 1],
 		["heroMaxLevel", 1],
 		["heroesPerCity", 2],
+		["faces", 1],
 		["tavernOffers", 1],
 		["tavernSeconds", 1],
 		["rerollFree", 0],
@@ -11354,6 +11355,7 @@ function checkContent(c) {
 		["scoutGold", 0],
 		["scoutSpeed", 1],
 		["scoutSeconds", 1],
+		["scoutMax", 1],
 		["realmWars", 0],
 		["realmWarChance", 0],
 		["realmPactChance", 0],
@@ -11675,6 +11677,7 @@ function startHeroes(content, raceId) {
 			raceId,
 			sex,
 			name: race.names[sex][0],
+			face: 0,
 			roleId,
 			classId,
 			grade,
@@ -11685,7 +11688,7 @@ function startHeroes(content, raceId) {
 	};
 	return [make("attack", race.classes[0], "m"), make("finance", race.classes.at(-1), "f")];
 }
-/** 선술집에 온 영웅 한 명. 같은 유형과 직업이어도 능력치가 다르다. taken: 되도록 피할 이름. like: 정해진 모습 */
+/** 선술집에 온 영웅 한 명. 같은 유형과 직업이어도 능력치가 다르다. taken: 이름과 얼굴이 되도록 겹치지 않게 할 영웅들. like: 정해진 모습 */
 function recruit(content, raceId, luck, id, taken, rng, like = {}) {
 	const random = () => {
 		const [v, next] = nextRandom(rng);
@@ -11702,12 +11705,14 @@ function recruit(content, raceId, luck, id, taken, rng, like = {}) {
 	const shares = STATS$1.map((s) => stats[s] * (.75 + random() * .5)), sum = shares.reduce((a, b) => a + b, 0);
 	const points = content.grades[grade - 1].points * (.9 + random() * .2);
 	const base = Object.fromEntries(STATS$1.map((s, i) => [s, Math.max(1, Math.round(points * shares[i] / sum))]));
-	const names = race.names[sex], free = names.filter((n) => !taken.includes(n));
+	const names = race.names[sex], free = names.filter((n) => !taken.some((h) => h.name === n));
+	const faces = Array.from({ length: content.rules.faces }, (_, i) => i), fresh = faces.filter((i) => !taken.some((h) => h.raceId === raceId && h.sex === sex && h.face === i));
 	return [{
 		id,
 		raceId,
 		sex,
 		name: like.name ?? pick(free.length ? free : names),
+		face: like.face ?? pick(fresh.length ? fresh : faces),
 		roleId,
 		classId,
 		grade,
@@ -11898,9 +11903,10 @@ function newGame(content, scenarioId, seed, raceId) {
 	const s = content.scenarios.find((x) => x.id === scenarioId);
 	if (!s) throw new Error(`없는 시나리오: ${scenarioId}`);
 	const usual = s.factions.find((f) => f.id === s.playerFactionId).raceId, race = raceId ?? usual;
-	const [right, rng] = nextRandom(seed), [down] = nextRandom(rng), room = (n, v) => Math.floor(v * (n - s.world.size + 1));
+	const [right, rng] = nextRandom(seed), [down, next] = nextRandom(rng), room = (n, v) => Math.floor(v * (n - s.world.size + 1));
+	const home = s.cities.find((c) => c.ownerId === s.playerFactionId), twin = s.realms[Math.floor(nextRandom(next)[0] * (s.realms.length + 1))];
 	return {
-		schemaVersion: 14,
+		schemaVersion: 15,
 		contentVersion: content.version,
 		tick: 0,
 		epoch: 0,
@@ -11923,7 +11929,7 @@ function newGame(content, scenarioId, seed, raceId) {
 		}])),
 		cities: Object.fromEntries(s.cities.map((c) => [c.id, {
 			id: c.id,
-			name: c.name,
+			name: c === home && twin ? twin.name : c.name,
 			ownerId: c.ownerId,
 			ageId: c.ageId,
 			slots: startSlots(content),
@@ -11959,7 +11965,10 @@ function newGame(content, scenarioId, seed, raceId) {
 		foes: {},
 		scouts: {},
 		sieges: {},
-		realms: {},
+		realms: home && twin ? { [twin.id]: {
+			...realmState({ realms: {} }, twin.id),
+			name: home.name
+		} } : {},
 		world: freshWorld(),
 		league: null,
 		reports: []
@@ -12266,38 +12275,45 @@ function admit(state, content, city, before, after) {
 	}
 	return saved;
 }
-/** 이 성의 병력을 볼 수 있는지. 다른 성은 동맹이나 속국이거나 정찰병이 지켜보는 동안에만 보인다 */
+/** 이 성의 병력을 볼 수 있는지. 다른 성은 동맹이나 속국이거나 정찰병이 확인한 뒤 얼마 동안만 보인다 */
 function seen(state, content, id) {
 	const x = own(state.scouts, id);
 	return !realm(state, content, id) || friendly(state, id) || !!x && x.at <= state.tick && x.until > state.tick;
 }
-/** 정찰병이 떠나는 곳: 가장 가까운 내 성 */
-var scoutFrom = (state, content, to) => {
-	const far = (p) => Math.hypot(p.x - to.x, p.y - to.y);
-	return Object.values(state.cities).filter((c) => c.ownerId === state.playerFactionId).map((c) => position(state, content, c.id)).reduce((a, b) => far(b) < far(a) ? b : a);
-};
-/** 이 성으로 보낸 정찰병이 지금 있는 자리와 바라보는 쪽. 닿은 뒤에는 그 성에 머문다 */
+/** 이 내 성에 남아 있는 정찰병의 수 */
+var scoutsLeft = (state, content, cityId) => content.rules.scoutMax - Object.values(state.scouts).filter((x) => x.from === cityId && x.back > state.tick).length;
+/** 이 성으로 보낸 정찰병이 지금 있는 자리와 바라보는 쪽. 닿으면 바로 돌아선다 */
 function scoutAt(state, content, def) {
-	const to = position(state, content, def.id), from = scoutFrom(state, content, to), part = 1 - Math.max(0, Math.min(1, (state.scouts[def.id].at - state.tick) / scoutStep(state, content, def).time));
+	const x = state.scouts[def.id], to = position(state, content, def.id), from = position(state, content, x.from), part = Math.max(0, 1 - Math.abs(state.tick - x.at) / (x.back - x.at));
 	return {
 		x: from.x + (to.x - from.x) * part,
 		y: from.y + (to.y - from.y) * part,
-		left: to.x < from.x
+		left: to.x < from.x === state.tick < x.at
 	};
 }
-/** 정찰의 값과, 가장 가까운 내 성에서 닿을 때까지의 시간(초) */
+/** 정찰의 값, 보내는 내 성(정찰병이 남은 가장 가까운 성, 모두 나갔으면 가장 가까운 성), 닿을 때까지의 시간(초). 돌아오는 시간도 같다 */
 function scoutStep(state, content, def) {
-	const to = position(state, content, def.id), from = scoutFrom(state, content, to), far = Math.hypot(from.x - to.x, from.y - to.y);
+	const to = position(state, content, def.id), mine = Object.values(state.cities).filter((c) => c.ownerId === state.playerFactionId).map((c) => {
+		const p = position(state, content, c.id);
+		return {
+			id: c.id,
+			far: Math.hypot(p.x - to.x, p.y - to.y)
+		};
+	}).sort((a, b) => a.far - b.far);
+	const from = mine.find((c) => scoutsLeft(state, content, c.id) > 0) ?? mine[0];
 	return {
 		cost: { gold: content.rules.scoutGold * realmLevel(state, def) },
-		time: Math.max(1, Math.ceil(far * 60 / content.rules.scoutSpeed))
+		from: from.id,
+		time: Math.max(1, Math.ceil(from.far * 60 / content.rules.scoutSpeed))
 	};
 }
 /** 지금 정찰할 수 없는 이유. 할 수 있으면 null */
 function scoutBlock(state, content, def) {
 	if (seen(state, content, def.id)) return "이미 병력을 볼 수 있습니다";
-	if (own(state.scouts, def.id)) return "정찰병이 가고 있습니다";
-	return shortage(state, content, Object.values(state.cities).find((c) => c.ownerId === state.playerFactionId), scoutStep(state, content, def).cost);
+	if (own(state.scouts, def.id)) return "정찰병이 아직 돌아오지 않았습니다";
+	const { cost, from } = scoutStep(state, content, def);
+	if (scoutsLeft(state, content, from) < 1) return `정찰병이 모두 나가 있습니다. 성마다 ${content.rules.scoutMax}곳까지 동시에 정찰합니다`;
+	return shortage(state, content, Object.values(state.cities).find((c) => c.ownerId === state.playerFactionId), cost);
 }
 /** 이 성과 한 번에 바꾸는 자원과 양. 모두 값이 같다. 금화 1은 다른 자원 4와 같고, 센 성일수록 크게 거래한다 */
 var tradeGoods = (state, content, city, def) => Object.fromEntries(Object.keys(realmIncome(state, content, def)).map((id) => content.resources.find((r) => r.id === id)).filter((r) => meets(state, content, city, {
@@ -12872,6 +12888,8 @@ var look = ({ name, raceId, sex, classId, level }) => ({
 	classId,
 	level
 });
+/** 다른 성을 지키는 장수의 얼굴. 성마다 늘 같다 */
+var lordFace = (content, realmId) => Math.floor(luckAt(realmId, 4) * content.rules.faces);
 /** 다른 성을 지키는 장수의 모습. 성마다 늘 같다 */
 function lord(state, content, def) {
 	const race = content.races.find((r) => r.id === def.raceId), sex = luckAt(def.id, 1) < .5 ? "m" : "f", pick = (list, mark) => list[Math.floor(luckAt(def.id, mark) * list.length)];
@@ -13338,7 +13356,10 @@ function found(state, content, army, def) {
 }
 /** 함락한 성을 지키던 영웅 가운데 사로잡은 이들. 레벨이 높은 성일수록 여럿이 지킨다. 첫째는 전투에 나온 장수다 */
 function capturedHeroes(state, content, def) {
-	const boss = lord(state, content, def), level = Math.min(content.rules.heroMaxLevel, boss.level), list = [];
+	const boss = {
+		...lord(state, content, def),
+		face: lordFace(content, def.id)
+	}, level = Math.min(content.rules.heroMaxLevel, boss.level), list = [];
 	for (let i = 0; i < realmHeroes(level); i++) {
 		const [roll, next] = nextRandom(state.rng);
 		state.rng = next;
@@ -13347,8 +13368,9 @@ function capturedHeroes(state, content, def) {
 			...list,
 			...Object.values(state.heroes),
 			boss
-		].map((h) => h.name), state.rng, i ? { level } : {
+		], state.rng, i ? { level } : {
 			name: boss.name,
+			face: boss.face,
 			sex: boss.sex,
 			classId: boss.classId,
 			level
@@ -13378,7 +13400,7 @@ function visit(state, content) {
 function guests(state, content, city) {
 	const luck = cityStats(state, content, city).heroLuck ?? 0, offers = [];
 	while (offers.length < content.rules.tavernOffers) {
-		const taken = [...offers, ...Object.values(state.heroes)].map((h) => h.name);
+		const taken = [...offers, ...Object.values(state.heroes)];
 		const [hero, rng] = recruit(content, state.factions[city.ownerId].raceId, luck, `h${state.nextId++}`, taken, state.rng);
 		state.rng = rng;
 		offers.push(hero);
@@ -13639,7 +13661,7 @@ function advance(state, content, seconds) {
 		if (f.goneAt === null && f.arriveAt <= state.tick) raid(state, content, f);
 		if (f.goneAt !== null && !Object.values(state.armies).some((a) => a.toId === f.id)) delete state.foes[f.id];
 	}
-	for (const [id, x] of Object.entries(state.scouts)) if (x.until <= state.tick) delete state.scouts[id];
+	for (const [id, x] of Object.entries(state.scouts)) if (Math.max(x.until, x.back) <= state.tick) delete state.scouts[id];
 	sift(state, content);
 	if (state.event && !state.event.done && state.event.until <= state.tick) state.event = null;
 }
@@ -13768,25 +13790,17 @@ function execute(state, content, actorId, cmd) {
 	const mine = (id) => actorId === state.playerFactionId ? own(state.items, id) : void 0;
 	const away = (x) => x.heroId !== null && state.heroes[x.heroId].cityId === null;
 	switch (cmd.type) {
-		case "league":
-		case "nameRealm":
-		case "renameCity": {
+		case "league": {
 			const name = cmd.name.trim();
 			if (!name) return fail("이름을 입력해 주세요");
 			if ([...name].length > 12) return fail(`이름은 12자까지 쓸 수 있습니다`);
-			if (cmd.type === "league") {
-				const block = actorId !== state.playerFactionId ? "창설할 수 없습니다" : leagueBlock(state, content);
-				if (block) return fail(block);
-				if (!state.league) note(state, "league", name);
-				state.league = {
-					name,
-					cityId: city.id
-				};
-			} else if (cmd.type === "nameRealm") state.realms[other.id] = {
-				...realmState(state, other.id),
-				name
+			const block = actorId !== state.playerFactionId ? "창설할 수 없습니다" : leagueBlock(state, content);
+			if (block) return fail(block);
+			if (!state.league) note(state, "league", name);
+			state.league = {
+				name,
+				cityId: city.id
 			};
-			else city.name = name;
 			return { ok: true };
 		}
 		case "build": {
@@ -13869,10 +13883,12 @@ function execute(state, content, actorId, cmd) {
 		case "scout": {
 			const block = scoutBlock(state, content, other);
 			if (block) return fail(block);
-			const { cost, time } = scoutStep(state, content, other), at = state.tick + time;
+			const { cost, from, time } = scoutStep(state, content, other), at = state.tick + time;
 			pay(state, city, cost);
 			state.scouts[other.id] = {
+				from,
 				at,
+				back: at + time,
 				until: at + content.rules.scoutSeconds
 			};
 			return { ok: true };
@@ -14402,8 +14418,32 @@ var MIGRATIONS = {
 				paid: 0
 			}
 		}]))
+	}),
+	14: (s, content) => ({
+		...s,
+		heroes: Object.fromEntries(Object.entries(s.heroes).map(([id, h]) => [id, faced(content, h)])),
+		cities: Object.fromEntries(Object.entries(s.cities).map(([id, c]) => [id, {
+			...c,
+			captives: c.captives.map((h) => faced(content, h)),
+			tavern: c.tavern && {
+				...c.tavern,
+				offers: c.tavern.offers.map((h) => faced(content, h))
+			}
+		}])),
+		scouts: Object.fromEntries(Object.entries(s.scouts).map(([id, x]) => {
+			const { from, time } = scoutStep(s, content, realm(s, content, id));
+			return [id, {
+				...x,
+				from,
+				back: x.at + time
+			}];
+		}))
 	})
 };
+var faced = (content, h) => ({
+	face: Math.floor(luckAt(h.id + h.name, 5) * content.rules.faces),
+	...h
+});
 /** 그때는 훈련소 없이도 훈련했다. 한 채를 세워 준다 */
 var barracks = (c, content) => Object.values(c.buildings).some((b) => b.defId === "barracks") || !content.buildings.some((b) => b.id === "barracks") ? {} : { buildings: {
 	...c.buildings,
@@ -14446,7 +14486,7 @@ function lonely(s, content) {
 	};
 }
 var encode = (file) => JSON.stringify(file);
-function decode(raw, content, migrations = MIGRATIONS, target = 14) {
+function decode(raw, content, migrations = MIGRATIONS, target = 15) {
 	let file;
 	try {
 		file = JSON.parse(raw);
@@ -14622,9 +14662,9 @@ function checkState(s, content) {
 	const leading = Object.values(s.armies).map((a) => a?.heroId);
 	const isHero = (h, id) => {
 		const race = isObj(h) && content.races.find((r) => r.id === h.raceId), base = isObj(h) ? h.base : null;
-		return !!race && h.id === id && typeof id === "string" && (numbered("h", id) || startHeroes(content, race.id).some((x) => x.id === id)) && (h.sex === "m" || h.sex === "f") && typeof h.name === "string" && !!h.name && content.roles.some((r) => r.id === h.roleId) && content.classes.some((c) => c.id === h.classId) && isInt(h.grade) && !!content.grades[h.grade - 1] && isObj(base) && STATS$1.every((k) => isInt(base[k])) && isInt(h.xp) && isInt(h.level) && h.level >= 1 && h.level <= content.rules.heroMaxLevel;
+		return !!race && h.id === id && typeof id === "string" && (numbered("h", id) || startHeroes(content, race.id).some((x) => x.id === id)) && (h.sex === "m" || h.sex === "f") && typeof h.name === "string" && !!h.name && isInt(h.face) && h.face < content.rules.faces && content.roles.some((r) => r.id === h.roleId) && content.classes.some((c) => c.id === h.classId) && isInt(h.grade) && !!content.grades[h.grade - 1] && isObj(base) && STATS$1.every((k) => isInt(base[k])) && isInt(h.xp) && isInt(h.level) && h.level >= 1 && h.level <= content.rules.heroMaxLevel;
 	};
-	if (!isObj(s.scouts) || !Object.entries(s.scouts).every(([id, x]) => isRealm(id) && isObj(x) && isInt(x.at) && isInt(x.until) && x.until >= x.at)) errors.push("정찰이 잘못됐습니다");
+	if (!isObj(s.scouts) || !Object.entries(s.scouts).every(([id, x]) => isRealm(id) && isObj(x) && isInt(x.at) && isInt(x.until) && x.until >= x.at && isInt(x.back) && x.back > x.at && (isRealm(x.from) || scenario.cities.some((c) => c.id === x.from)))) errors.push("정찰이 잘못됐습니다");
 	if (!isObj(s.sieges) || !Object.entries(s.sieges).every(([id, x]) => (isRealm(id) || Object.hasOwn(cities, id)) && isObj(x) && isInt(x.lost) && isInt(x.at) && isInt(x.shield))) errors.push("성의 내구도가 잘못됐습니다");
 	if (typeof s.freeHire !== "boolean" || !isInt(s.freeRerolls)) errors.push("선술집의 무료 횟수가 잘못됐습니다");
 	const offered = /* @__PURE__ */ new Set();
@@ -14951,6 +14991,19 @@ var NAMES = `
 테무코 카스트로 리마 쿠스코 아레키파 트루히요 이키토스 푸노 나스카 우아라스 피사크 카하마르카 보고타 메데인 칼리 카르타헤나 바랑키야 살렌토 포파얀 마니살레스
 키토 과야킬 쿠엥카 오타발로 바뇨스 라파스 수크레 포토시 코차밤바 우유니 타리하 몬테비데오 살토 아순시온 엔카르나시온 카라카스 마라카이보 바르키시메토 조지타운 파라마리보
 `.trim().split(/\s+/);
+/** 종족마다 더하는 전 세계의 위인과 전설 속 영웅: 남, 여. 마족과 언데드에는 실제 인물 대신 신화 속 이름만 쓴다 */
+var GREATS = {
+	human: ["이순신 강감찬 을지문덕 김유신 관우 조운 악비 카이사르 한니발 스키피오 살라딘 리처드", "잔다르크 선덕 목란 제노비아 클레오파트라 이사벨 토모에 엘리자베스 마틸다 소서노"],
+	elf: ["주몽 로빈후드 아서 랜슬롯 퍼시벌 트리스탄 윌리엄텔 양유기 오베론 아르주나", "기네비어 이졸데 비비안 허난설헌 엘레오노르 티타니아 니무에 다프네 일레인 시타"],
+	darkelf: ["한조 형가 예양 오디세우스 아르미니우스 비리아투스 손무 범려 무사시 한신", "초선 서시 아르테미시아 아리아드네 세헤라자데 네페르티티 트룽짝 살로메 헬레네 판도라"],
+	dwarf: ["장영실 최무선 아르키메데스 다빈치 노반 헤론 구텐베르크 웨일랜드 다이달로스 묵자", "히파티아 힐데가르트 시그룬 군힐드 프레이디스 잉에보르그 소피아 카타리나 테오도라 라그힐드"],
+	orc: ["항우 여포 장비 아틸라 스파르타쿠스 라그나르 베오울프 테무친 척준경 온달", "부디카 라게르타 토미리스 펜테실레이아 히폴리테 쿠툴룬 은징가 축융 시그리드 트리에우"],
+	beast: ["길가메시 엔키두 헤라클레스 테세우스 쿠훌린 로물루스 마하발리 레오니다스 샤카 이아손", "아탈란테 스카디 메이브 칼리스토 아만타 사카가위아 폴리도라 우슬라 안드로마케 마리안"],
+	dragon: ["제갈량 대조영 광개토 지크프리트 페르세우스 알렉산드로스 벨레로폰 카드모스 키루스 아쇼카", "브륀힐드 안드로메다 크림힐트 세미라미스 하트셉수트 멜뤼진 아테나이스 올림피아스 베레니케 평강"],
+	angel: ["샤를마뉴 롤랑 갤러해드 왕건 세종 아우렐리우스 솔로몬 바실리우스 고드프리 콘스탄틴", "유스티티아 루치아 아우로라 빅토리나 셀레네 이리스 헬레나 클라라 아스트라이아 베아트리체"],
+	demon: ["메피스토 로키 수르트 프로메테우스 티폰 발로르 히페리온 하데스 이카로스 탄탈로스", "메데이아 키르케 모리안 헤카테 라미아 에리스 칼립소 리리스 메두사 네메시스"],
+	undead: ["아킬레우스 헥토르 아가멤논 파트로클로스 오르페우스 프리아모스 아이네이아스 카론 시시포스 미노스", "페르세포네 카산드라 안티고네 에우리디케 디도 엘렉트라 헤쿠바 이피게네이아 니오베 알케스티스"]
+};
 // src/content/world.ts
 /** 월드맵의 크기와, 시작하는 땅(100 x 100)의 왼쪽 위 */
 var WORLD = {
@@ -16080,8 +16133,8 @@ var race = (id, name, icon, about, more, classes, m, f) => ({
 	troops: Object.fromEntries(TROOPS[id][0].split(", ").map((n, i) => [UNIT_IDS[i], n])),
 	classes,
 	names: {
-		m: m.split(" "),
-		f: f.split(" ")
+		m: `${m} ${GREATS[id][0]}`.split(" "),
+		f: `${f} ${GREATS[id][1]}`.split(" ")
 	}
 });
 var races = [
@@ -16531,6 +16584,7 @@ var CONTENT = {
 		heroXp: 20,
 		heroMaxLevel: 30,
 		heroRatio: .5,
+		faces: 6,
 		heroesPerCity: 5,
 		tavernOffers: 5,
 		tavernSeconds: 14400,
@@ -16600,6 +16654,7 @@ var CONTENT = {
 		scoutGold: 10,
 		scoutSpeed: 90,
 		scoutSeconds: 7200,
+		scoutMax: 3,
 		realmWars: 2,
 		realmWarChance: 25,
 		realmPactChance: 40,
@@ -20485,21 +20540,25 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 						}),
 						Object.values(state.foes).filter((f) => f.goneAt === null).map((f) => {
 							const def = foeHome(state, CONTENT, f), raid = state.cities[f.toId]?.ownerId === me;
-							return button(f.id, `foe${friendly(state, f.realmId) ? " ally" : ""}`, `h-${def.raceId}-${f.sex}.webp`, f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46);
+							return button(f.id, `foe${friendly(state, f.realmId) ? " ally" : ""}`, face({
+								raceId: def.raceId,
+								sex: f.sex,
+								face: lordFace(CONTENT, f.realmId)
+							}), f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46);
 						}),
-						realms.filter((r) => state.scouts[r.id]).map((r) => {
-							const p = scoutAt(state, CONTENT, r), x = state.scouts[r.id], there = x.at <= state.tick;
+						realms.filter((r) => (state.scouts[r.id]?.back ?? 0) > state.tick).map((r) => {
+							const p = scoutAt(state, CONTENT, r), x = state.scouts[r.id], home = x.at <= state.tick;
 							return seen(p) && /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
-								className: `scout${there ? " there" : ""}${p.left ? " left" : ""}`,
+								className: `scout${p.left ? " left" : ""}`,
 								style: {
-									left: left(p.x) + (there ? p.left ? 58 : -58 : 0),
+									left: left(p.x),
 									top: top(p.y)
 								},
 								"aria-label": `정찰병, ${placeName(state, CONTENT, r.id)}`,
 								onClick: () => {
 									if (!drag.current?.moved) onOpen(r.id);
 								},
-								children: [/* @__PURE__ */ import_jsx_runtime.jsx("i", { style: { backgroundImage: `url(p-${state.factions[me].raceId}.webp)` } }), /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: there ? "지켜보는 중" : `정찰 ${duration(x.at - state.tick)}` })]
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx("i", { style: { backgroundImage: `url(p-${state.factions[me].raceId}.webp)` } }), /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: home ? `복귀 ${duration(x.back - state.tick)}` : `정찰 ${duration(x.at - state.tick)}` })]
 							}, `s${r.id}`);
 						}),
 						heroes.map((h) => {
@@ -20607,7 +20666,8 @@ var WORK = {
 	research: "머무는 성의 연구 속도",
 	march: "행군 속도"
 };
-var face = (h) => `h-${h.raceId}-${h.sex}.webp`;
+/** 영웅의 얼굴 그림. 0번은 번호가 없다 */
+var face = (h) => `h-${h.raceId}-${h.sex}${h.face ? `-${h.face}` : ""}.webp`;
 /** 영웅 한 명의 모든 정보. children: 고르거나 고용하는 버튼 */
 function Hero({ state, hero, children }) {
 	const job = classOf(CONTENT, hero), role = roleOf(CONTENT, hero), worn = gear(state, CONTENT, hero.id), stats = heroStats(CONTENT, hero, worn), power = heroPower(CONTENT, hero, worn);
@@ -22546,7 +22606,6 @@ var WHY = {
 /** 다른 성: 친해져 동맹을 맺거나 공격한다 */
 function Realm({ state, def, game, onGo }) {
 	const [message, setMessage] = import_react.useState("");
-	const [name, setName] = import_react.useState(placeName(state, CONTENT, def.id));
 	const race = raceOf(def), r = realmState(state, def.id), wait = r.giftAt - state.tick, { lords } = state.world, lord = lords[def.id], held = Object.keys(lords).filter((id) => lords[id] === def.id), friends = bloc(state, def.id);
 	const home = Object.values(state.cities).find((c) => c.ownerId === state.playerFactionId), block = proposeBlock(state, CONTENT, def.id);
 	const [give, setGive] = import_react.useState("food"), [take, setTake] = import_react.useState("gold");
@@ -22615,9 +22674,9 @@ function Realm({ state, def, game, onGo }) {
 			state.scouts[def.id] && !friendly(state, def.id) && /* @__PURE__ */ import_jsx_runtime.jsxs("small", {
 				className: "can",
 				children: [
-					"🔭 정찰병이 ",
+					"🔭 정찰병이 확인했습니다. ",
 					duration(state.scouts[def.id].until - state.tick),
-					" 더 지켜봅니다.",
+					" 더 볼 수 있습니다.",
 					/* @__PURE__ */ import_jsx_runtime.jsx("br", {})
 				]
 			}),
@@ -22760,35 +22819,13 @@ function Realm({ state, def, game, onGo }) {
 			disabled: friendly(state, def.id) || shield > 0,
 			onClick: onGo,
 			children: r.vassal ? "속국은 공격할 수 없습니다" : r.ally ? "동맹은 공격할 수 없습니다" : shield ? "보호막이 있습니다" : "이곳으로 출정"
-		}),
-		/* @__PURE__ */ import_jsx_runtime.jsxs("form", {
-			onSubmit: (e) => {
-				e.preventDefault();
-				run({
-					type: "nameRealm",
-					realmId: def.id,
-					name
-				}, () => "이름을 바꿨습니다.");
-			},
-			children: [
-				/* @__PURE__ */ import_jsx_runtime.jsx("label", {
-					htmlFor: "realm-name",
-					children: "성 이름"
-				}),
-				/* @__PURE__ */ import_jsx_runtime.jsx("input", {
-					id: "realm-name",
-					value: name,
-					onChange: (e) => setName(e.target.value)
-				}),
-				/* @__PURE__ */ import_jsx_runtime.jsx("button", { children: "바꾸기" })
-			]
 		})
 	] });
 }
 /** 정찰병을 보내는 단추. 이미 보냈으면 남은 시간 */
 function Scout({ state, def, game }) {
-	const { cost, time } = scoutStep(state, CONTENT, def), block = scoutBlock(state, CONTENT, def), sent = state.scouts[def.id];
-	if (sent) return /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: ["🔭 ", sent.at > state.tick ? `정찰병이 ${duration(sent.at - state.tick)} 뒤에 닿습니다` : "정찰병이 지켜보고 있습니다"] });
+	const { cost, from, time } = scoutStep(state, CONTENT, def), block = scoutBlock(state, CONTENT, def), sent = state.scouts[def.id];
+	if (sent) return /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: ["🔭 ", sent.at > state.tick ? `정찰병이 ${duration(sent.at - state.tick)} 뒤에 닿습니다` : `정찰병이 ${duration(sent.back - state.tick)} 뒤에 돌아옵니다`] });
 	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 		disabled: !!block,
 		onClick: () => {
@@ -22803,10 +22840,16 @@ function Scout({ state, def, game }) {
 			" · ",
 			duration(time)
 		]
-	}), block && /* @__PURE__ */ import_jsx_runtime.jsx("small", {
+	}), block ? /* @__PURE__ */ import_jsx_runtime.jsx("small", {
 		className: "short",
 		children: block
-	})] });
+	}) : /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+		state.cities[from].name,
+		"에서 출발 · 남은 정찰병 ",
+		scoutsLeft(state, CONTENT, from),
+		"/",
+		R.scoutMax
+	] })] });
 }
 /** 연합 창설과 연합장이 받는 몫 */
 function League({ state, game }) {
@@ -23493,7 +23536,7 @@ function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
 		n: f.n + 1
 	}));
 	const armies = Object.values(state.armies).filter((a) => a.ownerId === me);
-	const scouts = Object.entries(state.scouts);
+	const scouts = Object.entries(state.scouts).filter(([, x]) => x.back > state.tick);
 	const tasks = Object.values(state.pleas).filter((p) => p.state === "taken");
 	const reports = state.reports.filter((r) => r.ownerId === me);
 	const city = open ? state.cities[open] : void 0, site = open && state.sites[open] && !siteGone(state.sites[open]) ? state.sites[open] : void 0, other = open ? realm(state, CONTENT, open) : void 0, prey = open ? monster(state, CONTENT, open) : void 0, foe = open ? state.foes[open] : void 0;
@@ -23684,9 +23727,11 @@ function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
 						/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "행군" }),
 						!armies.length && !scouts.length && /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: "지도의 성, 숲, 광산, 몬스터를 눌러 출정하세요. 앱을 꺼 두어도 행군과 전투는 그대로 진행됩니다." }),
 						/* @__PURE__ */ import_jsx_runtime.jsxs("ul", { children: [scouts.map(([id, x]) => /* @__PURE__ */ import_jsx_runtime.jsxs("li", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
-							"🔭 정찰병 → ",
+							"🔭 정찰병 ",
+							x.at > state.tick ? "→" : "←",
+							" ",
 							placeName(state, CONTENT, id),
-							/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: x.at > state.tick ? `${duration(x.at - state.tick)} 남음` : `도착. ${duration(x.until - state.tick)} 더 지켜봄` })
+							/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: x.at > state.tick ? `${duration(x.at - state.tick)} 남음` : `확인하고 돌아오는 중 · ${duration(x.back - state.tick)} 남음` })
 						] }), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
 							onClick: () => {
 								close();
@@ -23991,7 +24036,11 @@ function Foe({ state, foe, onGo }) {
 	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
 		/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 			className: "realm",
-			children: [/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src: `h-${def.raceId}-${foe.sex}.webp` }), /* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
+			children: [/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src: face({
+				raceId: def.raceId,
+				sex: foe.sex,
+				face: lordFace(CONTENT, def.id)
+			}) }), /* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
 				CONTENT.races.find((r) => r.id === def.raceId).name,
 				" ",
 				CONTENT.classes.find((c) => c.id === foe.classId).name,
@@ -24079,7 +24128,11 @@ function Find({ state, onGo }) {
 		})] }),
 		foes.length > 0 && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "들판의 다른 영웅" }), /* @__PURE__ */ import_jsx_runtime.jsx("ul", {
 			className: "choices",
-			children: foes.map((f) => row(f.id, `h-${foeHome(state, CONTENT, f).raceId}-${f.sex}.webp`, `${f.name} Lv.${f.level}`, `${placeName(state, CONTENT, f.realmId)}의 부대 ${num(headcount(f.troops))}명${state.cities[f.toId]?.ownerId === state.playerFactionId ? ` · ${duration(f.arriveAt - state.tick)} 뒤 ${state.cities[f.toId].name} 공격` : ""}`))
+			children: foes.map((f) => row(f.id, face({
+				raceId: foeHome(state, CONTENT, f).raceId,
+				sex: f.sex,
+				face: lordFace(CONTENT, f.realmId)
+			}), `${f.name} Lv.${f.level}`, `${placeName(state, CONTENT, f.realmId)}의 부대 ${num(headcount(f.troops))}명${state.cities[f.toId]?.ownerId === state.playerFactionId ? ` · ${duration(f.arriveAt - state.tick)} 뒤 ${state.cities[f.toId].name} 공격` : ""}`))
 		})] }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "보스(단계마다 가장 가까운 곳)" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
@@ -24712,32 +24765,8 @@ function Races({ onPick }) {
 	});
 }
 function Menu({ game, city, onDone }) {
-	const [name, setName] = import_react.useState(city.name);
 	const [message, setMessage] = import_react.useState("");
 	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
-		/* @__PURE__ */ import_jsx_runtime.jsxs("form", {
-			onSubmit: (e) => {
-				e.preventDefault();
-				const r = game.command({
-					type: "renameCity",
-					cityId: city.id,
-					name
-				});
-				setMessage(r.ok ? "이름을 바꿨습니다." : r.reason);
-			},
-			children: [
-				/* @__PURE__ */ import_jsx_runtime.jsx("label", {
-					htmlFor: "city-name",
-					children: "도시 이름"
-				}),
-				/* @__PURE__ */ import_jsx_runtime.jsx("input", {
-					id: "city-name",
-					value: name,
-					onChange: (e) => setName(e.target.value)
-				}),
-				/* @__PURE__ */ import_jsx_runtime.jsx("button", { children: "바꾸기" })
-			]
-		}),
 		game.state && !vassalBlock(game.state, CONTENT, city) && /* @__PURE__ */ import_jsx_runtime.jsx(Confirm, {
 			label: "이 성을 속국으로 돌리기",
 			text: `${city.name}의 건물과 주민을 돌려주고 속국으로 삼습니다. 영웅과 병력, 창고에 들어가는 만큼의 자원은 가까운 내 성으로 옮깁니다. 되돌리려면 독립시킨 뒤 다시 함락해야 합니다. 속국으로 돌릴까요?`,

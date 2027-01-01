@@ -246,7 +246,6 @@ summary { padding: 6px 0; font-weight: 700; cursor: pointer; }
 .scout { position: absolute; z-index: 890; width: 72px; min-height: 0; padding: 0; border: 0; background: none; display: grid; justify-items: center; transform: translate(-50%, -62%); transition: left 1s linear, top 1s linear; }
 .scout i { width: 72px; height: 72px; background-size: 400% 400%; background-position: 0 100%; animation: run .55s steps(4) infinite; filter: drop-shadow(3px 5px 2px #0007); }
 .scout.left i { transform: scaleX(-1); }
-.scout.there i { animation: none; }
 .scout small { margin-top: -6px; font-size: 12px; font-weight: 600; white-space: nowrap; color: #a5f08a; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 4px #000; }
 .world[data-pinch] .scout { transition: none; }
 @keyframes run { to { background-position: 133.333% 100%; } }
