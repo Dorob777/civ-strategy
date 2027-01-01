@@ -1,6 +1,6 @@
 /* 게임 자료. 이름과 도시 배치는 모두 임시다(결정 필요 D17). ID는 배포한 뒤에 바꾸거나 지우지 않는다.
    성장 속도는 node tools/pace.ts로 잰다 */
-import { GREATS, NAMES } from './names.ts';
+import { HEROES, NAMES } from './names.ts';
 import { BOSS_TITLES, firstLand, START, WORLD } from './world.ts';
 import type { AgeDef, Amounts, BuildingDef, ClassDef, Content, GradeDef, RaceDef, ItemKindDef, Requirement, SiteDef, TechDef } from '../core/content.ts';
 import { events } from './events.ts';
@@ -147,18 +147,18 @@ const TROOPS: Record<string, [names: string, stars: string]> = {
 const UNIT_IDS = ['clubman', 'slinger', 'bronze-spearman', 'bronze-archer', 'chariot', 'ram', 'iron-swordsman', 'longbowman', 'light-cavalry', 'catapult'];
 // 이름과 수치는 임시다. 자기 종족의 병종과 영웅을 함께 쓸 때의 전투력이 평균의 ±7%를 넘지 않게 맞췄다. 바꾸면 node tools/balance.ts로 잰다
 const effects = (list: Amounts) => Object.entries(list).map(([stat, value]) => ({ stat, value }));
-const race = (id: string, name: string, icon: string, about: string, more: Amounts, classes: string[], m: string, f: string): RaceDef => ({ sun: ['human', 'elf', 'dwarf', 'dragon', 'angel'].includes(id) ? 'day' : 'night', id, name, icon, about, effects: [...effects(more), ...TROOPS[id]![1].split(' ').map(u => ({ stat: `unit:${u}`, value: STAR }))], troops: Object.fromEntries(TROOPS[id]![0].split(', ').map((n, i) => [UNIT_IDS[i]!, n])), classes, names: { m: `${m} ${GREATS[id]![0]}`.split(' '), f: `${f} ${GREATS[id]![1]}`.split(' ') } });
+const race = (id: string, name: string, icon: string, about: string, more: Amounts, classes: string[]): RaceDef => ({ sun: ['human', 'elf', 'dwarf', 'dragon', 'angel'].includes(id) ? 'day' : 'night', id, name, icon, about, effects: [...effects(more), ...TROOPS[id]![1].split(' ').map(u => ({ stat: `unit:${u}`, value: STAR }))], troops: Object.fromEntries(TROOPS[id]![0].split(', ').map((n, i) => [UNIT_IDS[i]!, n])), classes, names: { m: HEROES[id]![0].split(' '), f: HEROES[id]![1].split(' ') } });
 const races: RaceDef[] = [
-  race('human', '인간', '🧑', '빨리 짓고 빨리 배웁니다. 약점이 없습니다.', { buildSpeed: 20, researchSpeed: 20, attack: 4, defense: 4 }, ['sword', 'spear', 'crossbow', 'mage'], '카엘 로웬 다리안 에드릭 토빈 가레스', '미라 엘렌 로잘린 이소벨 케이트 브리엔'),
-  race('elf', '엘프', '🧝', '숲을 다루고 활을 잘 쏩니다.', { 'back:attack': 19, 'boost:wood': 25, 'front:defense': -11 }, ['bow', 'blade', 'spear', 'mage'], '실린 타엘론 에란디르 파엘 루시온 아르웰', '페어나 네리엘 실비아 이스라 엘라린 미리엔'),
-  race('darkelf', '다크 엘프', '🌘', '빠르게 다가가 먼저 칩니다.', { marchSpeed: 20, attack: 10, cityDefense: -5 }, ['blade', 'bow', 'crossbow', 'warlock'], '바르카 드라이젠 말락 제르온 녹티스 벨로스', '네리사 샤이라 드리나 모르웬 세실라 자이라'),
-  race('dwarf', '드워프', '⛏️', '돌과 쇠를 잘 캐고 성을 단단히 지킵니다.', { 'boost:stone': 30, 'boost:metal': 25, attack: 5, defense: 4, cityDefense: 10, marchSpeed: -15 }, ['mace', 'axe', 'sword', 'crossbow'], '토르간 두린다 발가르 그림볼트 오릭 하르덴', '브리나 헬가 잉그라 토라 군나 마그다'),
-  race('orc', '오크', '👹', '앞줄이 거세고 병사를 빨리 모읍니다.', { 'front:attack': 25, 'front:defense': 5, trainSpeed: 25, researchSpeed: -15 }, ['axe', 'mace', 'blade', 'warlock'], '부르칸 그롬바 자그라 우르독 카르낙 모르가쉬', '우즈카 가르샤 나즈라 로크타 샤그나 드루가'),
-  race('beast', '수인족', '🐺', '누구보다 빨리 움직이고 식량을 많이 거둡니다.', { marchSpeed: 40, 'boost:food': 20, attack: 7, cityDefense: -5 }, ['spear', 'axe', 'bow', 'warlock'], '라칸 울가르 펜릭 카이오 시로 바루크', '니아 루파 타마라 시라 라이카 유나'),
-  race('dragon', '드래곤족', '🐉', '강한 힘으로 무너뜨리지만 병사를 모으는 데 오래 걸립니다.', { attack: 10, trainSpeed: -25 }, ['blade', 'mace', 'spear', 'mage'], '이그나스 드라코스 아즈란 바하룬 케르온 솔락', '벨리아 이르마 스카디아 아즈라 루비나 티아마'),
-  race('angel', '천족', '🕊️', '성을 지키는 데 가장 강하고 순례자가 금화를 가져옵니다.', { cityDefense: 20, defense: 5, 'boost:gold': 15 }, ['sword', 'spear', 'bow', 'mage'], '세라딘 우리온 카시엘 라미온 아리엔 테오른', '오리엘 세라피나 루미엘 아델라 셀레스 이리나'),
-  race('demon', '마족', '😈', '영웅이 더 많은 병력을 이끌지만 한 명씩은 조금 약합니다.', { troopCap: 15, attack: -12, defense: -11, 'boost:food': -10 }, ['axe', 'sword', 'mage', 'warlock'], '제르반 아자젤론 모락스 벨제온 카르둔 라그노스', '리테아 릴리안 모르가나 바네사 이자벨라 나마'),
-  race('undead', '언데드', '💀', '쓰러진 병사 일부가 다시 일어납니다.', { revive: 25, attack: 5, defense: 5, 'boost:gold': -10 }, ['sword', 'axe', 'crossbow', 'warlock'], '모르단 바르겐 네크론 볼테르 그레이브 오스릭', '엘제 카밀라 빅토리아 로즈나 이레나 모르티아'),
+  race('human', '인간', '🧑', '빨리 짓고 빨리 배웁니다. 약점이 없습니다.', { buildSpeed: 20, researchSpeed: 20, attack: 4, defense: 4 }, ['sword', 'spear', 'crossbow', 'mage']),
+  race('elf', '엘프', '🧝', '숲을 다루고 활을 잘 쏩니다.', { 'back:attack': 19, 'boost:wood': 25, 'front:defense': -11 }, ['bow', 'blade', 'spear', 'mage']),
+  race('darkelf', '다크 엘프', '🌘', '빠르게 다가가 먼저 칩니다.', { marchSpeed: 20, attack: 10, cityDefense: -5 }, ['blade', 'bow', 'crossbow', 'warlock']),
+  race('dwarf', '드워프', '⛏️', '돌과 쇠를 잘 캐고 성을 단단히 지킵니다.', { 'boost:stone': 30, 'boost:metal': 25, attack: 5, defense: 4, cityDefense: 10, marchSpeed: -15 }, ['mace', 'axe', 'sword', 'crossbow']),
+  race('orc', '오크', '👹', '앞줄이 거세고 병사를 빨리 모읍니다.', { 'front:attack': 25, 'front:defense': 5, trainSpeed: 25, researchSpeed: -15 }, ['axe', 'mace', 'blade', 'warlock']),
+  race('beast', '수인족', '🐺', '누구보다 빨리 움직이고 식량을 많이 거둡니다.', { marchSpeed: 40, 'boost:food': 20, attack: 7, cityDefense: -5 }, ['spear', 'axe', 'bow', 'warlock']),
+  race('dragon', '드래곤족', '🐉', '강한 힘으로 무너뜨리지만 병사를 모으는 데 오래 걸립니다.', { attack: 10, trainSpeed: -25 }, ['blade', 'mace', 'spear', 'mage']),
+  race('angel', '천족', '🕊️', '성을 지키는 데 가장 강하고 순례자가 금화를 가져옵니다.', { cityDefense: 20, defense: 5, 'boost:gold': 15 }, ['sword', 'spear', 'bow', 'mage']),
+  race('demon', '마족', '😈', '영웅이 더 많은 병력을 이끌지만 한 명씩은 조금 약합니다.', { troopCap: 15, attack: -12, defense: -11, 'boost:food': -10 }, ['axe', 'sword', 'mage', 'warlock']),
+  race('undead', '언데드', '💀', '쓰러진 병사 일부가 다시 일어납니다.', { revive: 25, attack: 5, defense: 5, 'boost:gold': -10 }, ['sword', 'axe', 'crossbow', 'warlock']),
 ];
 /** 능력치 비율은 힘, 민첩, 체력, 마력 순서 */
 const job = (id: string, name: string, kind: string, weapon: string, about: string, [str, dex, vit, ene]: [number, number, number, number], attack: ClassDef['attack'], more: Amounts): ClassDef =>
