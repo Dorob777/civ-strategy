@@ -35,6 +35,9 @@ export function heroDoing(state: GameState, h: HeroState): string {
 const shown = new Map<string, number>();
 export const noteLevels = (state: GameState) => { for (const h of Object.values(state.heroes)) shown.set(h.id, h.level); };
 
+/** 달리는 사람과 탈것. 그림은 가로 8동작이다. row: 그림의 세로 자리(%). 발굽에 맞춰 들썩이고 뒤로 흙먼지가 날린다 */
+const Ride = ({ src, row, left }: { src: string; row: number; left: boolean }) => <span className={`ride${left ? ' left' : ''}`} style={{ '--row': `${row}%` } as React.CSSProperties}><u /><u /><u /><i style={{ backgroundImage: `url(${src})` }} /></span>;
+
 export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onClear }: { state: GameState; busy: boolean; focus: Point & { n: number }; heroId: string | null; bubble: { at: Point; content: ReactNode } | null; tools: ReactNode; onHero: (h: HeroState, near: boolean) => void; onOpen: (id: string) => void; onClear: () => void }) {
   const box = useRef<HTMLDivElement>(null), drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   const [scale, setScale] = useState<{ zoom: number; middle: Point }>({ zoom: 1, middle: focus }), { zoom } = scale;
@@ -85,9 +88,9 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
   const landXY = (x: number, y: number) => landOf(state, { x, y }), px = (d: { id: string }): [number, number] => { const p = at(d.id); return [p.x * X, p.y * Y]; }, fixed = [...scenario(state, CONTENT).cities, ...realms, ...monsters].map(px), spots = [...fixed, ...sites.filter(d => !siteGone(state.sites[d.id]!)).map(px)];
   const spot = (p: Point) => ({ left: left(p.x), top: top(p.y), zIndex: Math.round(p.y) + 1 });
   const shield = (id: string) => siege(state, CONTENT, id).shield ? '🛡️ ' : '';
-  const button = (id: string, className: string, src: string, name: string, about: string, width = 62, ink?: string) => {
+  const button = (id: string, className: string, src: string, name: string, about: string, width = 62, ink?: string, ride?: ReactNode) => {
     const p = at(id);
-    return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px`, '--ink': ink } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}><Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
+    return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px`, '--ink': ink } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}>{ride}<Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
   };
   const paper = (src: string) => `${night ? 'linear-gradient(#080e3480, #080e3480), ' : ''}url(${src})`;
   const tile = (key: string, src: string, x: number, y: number, soft: boolean) => {
@@ -123,17 +126,17 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
             return button(m.id, `beast${m.boss ? ' boss' : ''}${left ? ' slain' : ''}`, `${m.art}.webp`, m.name, left ? `${duration(left)} 뒤` : m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : 50);
           })}
           {Object.values(state.foes).filter(f => f.goneAt === null).map(f => {
-            const def = foeHome(state, CONTENT, f), raid = state.cities[f.toId]?.ownerId === me;
-            return button(f.id, `foe${friendly(state, f.realmId) ? ' ally' : ''}`, face({ raceId: def.raceId, sex: f.sex, face: lordFace(CONTENT, f.realmId) }), f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46);
+            const def = foeHome(state, CONTENT, f), raid = state.cities[f.toId]?.ownerId === me, going = f.arriveAt > state.tick;
+            return button(f.id, `foe${friendly(state, f.realmId) ? ' ally' : ''}${going ? ' riding' : ''}`, face({ raceId: def.raceId, sex: f.sex, face: lordFace(CONTENT, f.realmId) }), f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46, undefined, going && <Ride src={`r-${def.raceId}.webp`} row={f.sex === 'm' ? 0 : 100} left={at(f.toId).x < at(f.id).x} />);
           })}
           {realms.filter(r => (state.scouts[r.id]?.back ?? 0) > state.tick).map(r => {
             const p = scoutAt(state, CONTENT, r), x = state.scouts[r.id]!, home = x.at <= state.tick;
-            return seen(p) && <button key={`s${r.id}`} className={`scout${p.left ? ' left' : ''}`} style={{ left: left(p.x), top: top(p.y) }} aria-label={`정찰병, ${placeName(state, CONTENT, r.id)}`} onClick={() => { if (!drag.current?.moved) onOpen(r.id); }}><i style={{ backgroundImage: `url(p-${state.factions[me]!.raceId}.webp)` }} /><small>{home ? `복귀 ${duration(x.back - state.tick)}` : `정찰 ${duration(x.at - state.tick)}`}</small></button>;
+            return seen(p) && <button key={`s${r.id}`} className="scout" style={{ left: left(p.x), top: top(p.y) }} aria-label={`정찰병, ${placeName(state, CONTENT, r.id)}`} onClick={() => { if (!drag.current?.moved) onOpen(r.id); }}><Ride src={`s-${state.factions[me]!.raceId}.webp`} row={0} left={p.left} /><small>{home ? `복귀 ${duration(x.back - state.tick)}` : `정찰 ${duration(x.at - state.tick)}`}</small></button>;
           })}
           {heroes.map(h => {
-            const p = heroSpot(state, h), up = flash[h.id];
+            const p = heroSpot(state, h), up = flash[h.id], a = h.cityId === null ? Object.values(state.armies).find(a => a.heroId === h.id) : undefined, going = a && !a.camped && a.arriveAt > state.tick;
             if (!seen(p) || (h.cityId !== null && !up && h.id !== heroId)) return null;
-            return <button key={h.id} disabled={h.cityId !== null} aria-label={`${h.name}, ${heroDoing(state, h)}`} onClick={() => { if (!drag.current?.moved) onHero(h, true); }} className={`marker${h.id === heroId ? ' chosen' : ''}`} style={{ left: left(p.x), top: top(p.y) }}>{up && <i className="burst" />}{h.cityId === null && <img src={face(h)} alt="" />}{up && <b>LEVEL UP</b>}</button>;
+            return <button key={h.id} disabled={h.cityId !== null} aria-label={`${h.name}, ${heroDoing(state, h)}`} onClick={() => { if (!drag.current?.moved) onHero(h, true); }} className={`marker${h.id === heroId ? ' chosen' : ''}${going ? ' riding' : ''}`} style={{ left: left(p.x), top: top(p.y) }}>{up && <i className="burst" />}{going && <Ride src={`r-${h.raceId}.webp`} row={h.sex === 'm' ? 0 : 100} left={at(a.toId).x < p.x} />}{h.cityId === null && <img src={face(h)} alt="" />}{up && <b>LEVEL UP</b>}</button>;
           })}
           {bubble && <div className="bubble" style={{ left: left(bubble.at.x), top: top(bubble.at.y) }}>{bubble.content}</div>}
         </div>

@@ -178,6 +178,7 @@ test('주민은 어느 종족의 도시에서도 길 위만 오가고, 갑자기
     const ways = strolls(layout(r.id, turn, id => CONTENT.buildings.find(b => b.id === id)!.size));
     assert(ways.length > 8, r.id);
     assert(existsSync(new URL(`../public/p-${r.id}.webp`, import.meta.url)), `${r.id}: 주민 그림이 없다`);
+    for (const n of ['r', 's']) assert(existsSync(new URL(`../public/${n}-${r.id}.webp`, import.meta.url)), `${n}-${r.id}: 월드맵을 달리는 그림이 없다`);
     for (const way of ways) for (let t = 0; t < 120; t += 0.5) {
       const a = stroll(way, t, 3), b = stroll(way, t + 0.5, 3);
       assert(distance(a.x, a.y, way)[0] < 1 && Math.hypot(a.x - b.x, a.y - b.y) <= 11.01, `${r.id} ${t}`);

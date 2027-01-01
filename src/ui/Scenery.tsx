@@ -51,24 +51,14 @@ function soilOf(race: string, ground: HTMLImageElement): HTMLCanvasElement {
   return m;
 }
 
-/** 규칙으로 만든 PBR 재질. 돌이나 기와를 줄마다 어긋나게 쌓아 색, 높이(노멀 맵), 거칠기, 틈의 어둠(AO)을 따로 만들고 빛을 계산해 입힌다. rough: 평균 거칠기(0~1), metal: 금속이면 반짝임이 제 색을 띤다 */
-function surface(color: string, wide: number, tall: number, rough: number, metal = false): HTMLCanvasElement {
-  const n = 192, c = document.createElement('canvas'), q = c.getContext('2d')!; c.width = c.height = n;
-  const base = color.split(',').map(Number), skin = q.createImageData(n, n), high = new Float32Array(n * n), coarse = new Float32Array(n * n), tone = new Float32Array(n * n), dark = new Float32Array(n * n);
-  const rnd = (x: number, y: number) => { let v = Math.imul(x + 7, 374761393) ^ Math.imul(y + 13, 668265263); v = Math.imul(v ^ v >>> 13, 1103515245); return ((v ^ v >>> 16) >>> 0) / 4294967296; };
-  const stain = relief(color, n, n); // 비바람에 낡은 얼룩
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const i = y * n + x, row = Math.floor(y / tall), u = (x + row % 2 * wide / 2) % n, col = Math.floor(u / wide), edge = Math.min(u % wide, wide - u % wide, y % tall, tall - y % tall), one = rnd(col, row), grain = rnd(x + 900, y);
-    const round = Math.min(1, edge / 3); // 모서리가 닳은 돌. 틈은 낮고 어둡다
-    high[i] = round * (0.5 + one * 0.25) + grain * 0.09;
-    coarse[i] = Math.min(1, round < 0.4 ? 1 : rough * (0.75 + one * 0.4) + grain * 0.06);
-    tone[i] = 0.86 + (one - 0.5) * 0.3 + (grain - 0.5) * 0.1 + stain[i]! * 0.1; dark[i] = 0.55 + 0.45 * round;
-  }
-  lit(high, n, n, -0.5, -0.55, 1.6, coarse).forEach((s, i) => {
-    const light = tone[i]! * dark[i]! * (1 + Math.min(s, 0.5) * 0.4), shine = Math.max(0, s - 0.15) * (1 - coarse[i]!) * (metal ? 230 : 120);
-    base.forEach((v, k) => { skin.data[i * 4 + k] = v * light * (metal ? 0.85 : 1) + shine * (metal ? v / 255 : 1); }); skin.data[i * 4 + 3] = 255;
-  });
-  q.putImageData(skin, 0, 0);
+/** 블렌더로 돌, 기와, 나무판을 쌓아 구운 흑백 재질(x-*.jpg)에 종족의 색을 입힌다. metal: 금속이면 밝은 곳이 더 반짝인다 */
+function surface(color: string, skin: HTMLImageElement | null, metal = false): HTMLCanvasElement {
+  const c = document.createElement('canvas'), q = c.getContext('2d')!, n = c.width = c.height = 512, base = color.split(',').map(Number);
+  if (!skin) { q.fillStyle = `rgb(${color})`; q.fillRect(0, 0, n, n); return c; }
+  q.drawImage(skin, 0, 0, n, n);
+  const image = q.getImageData(0, 0, n, n), d = image.data;
+  for (let i = 0; i < d.length; i += 4) { const v = d[i]! / 168, shine = Math.max(0, v - 1) * (metal ? 190 : 40); for (let k = 0; k < 3; k++) d[i + k] = base[k]! * v + shine; }
+  q.putImageData(image, 0, 0);
   return c;
 }
 
@@ -80,7 +70,7 @@ export const Scenery = memo(function Scenery({ race, age, level, seed, plan, cas
   useEffect(() => {
     let gone = false;
     const homes = JSON.parse(casts) as [string, number, number, number, number][];
-    void Promise.all([Promise.all([load(`vg-${race}.jpg`), ...PIECES.map(p => load(`v-${race}-${p.n}.webp`))]), Promise.all(homes.map(h => load(h[0])))]).then(([[ground, ...art], faces]) => {
+    void Promise.all([Promise.all([load(`vg-${race}.jpg`), ...PIECES.map(p => load(`v-${race}-${p.n}.webp`))]), Promise.all(homes.map(h => load(h[0]))), Promise.all(['wall', 'roof', 'wood'].map(x => load(`x-${x}.jpg`)))]).then(([[ground, ...art], faces, [stone, tiles, planks]]) => {
       const c = ref.current;
       if (gone || !c) return;
       c.width = Math.round(width * k); c.height = Math.round(height * k);
@@ -131,11 +121,11 @@ export const Scenery = memo(function Scenery({ race, age, level, seed, plan, cas
       };
       // 규칙으로 만든 성벽. 면마다 재질을 기울여 입히고 받는 빛만큼 밝힌다
       const style = STYLES[race] ?? STYLES.human!, tile = (i: HTMLCanvasElement) => g.createPattern(i, 'repeat')!;
-      const stuff: Record<Stuff, CanvasPattern | string> = { wall: tile(surface(style.wall, 32, 16, ROUGH[race] ?? 0.9)), roof: tile(surface(style.roof, 12, 12, style.metal ? 0.3 : 0.65, style.metal)), wood: tile(surface(style.stakes ? style.wall : '122,92,64', 12, 96, 0.95)), trim: `rgb(${style.wall})`, dark: '#120d0a' };
+      const stuff: Record<Stuff, CanvasPattern | string> = { wall: tile(surface(style.wall, stone!)), roof: tile(surface(style.roof, tiles!, style.metal)), wood: tile(surface(style.stakes ? style.wall : '122,92,64', planks!)), trim: `rgb(${style.wall})`, dark: '#120d0a' };
       const draw = (g: CanvasRenderingContext2D, { at, light, stuff: kind }: Face) => {
         const a = at[0]!, b = at[1]!, d = at[3]!, fill = stuff[kind], ys = at.map(p => p[1]!), high = Math.min(...ys), low = Math.max(...ys);
         g.beginPath(); for (const [x, y] of at) g.lineTo(x, y); g.closePath();
-        if (typeof fill !== 'string') { const w = Math.hypot(b[0]! - a[0]!, (b[1]! - a[1]!) * 2) || 1, h = Math.hypot(d[0]! - a[0]!, d[1]! - a[1]!) || 1, k = 0.3; fill.setTransform(new DOMMatrix([(b[0]! - a[0]!) / w * k, (b[1]! - a[1]!) / w * k, (a[0]! - d[0]!) / h * k, (a[1]! - d[1]!) / h * k, d[0]!, d[1]!])); }
+        if (typeof fill !== 'string') { const w = Math.hypot(b[0]! - a[0]!, (b[1]! - a[1]!) * 2) || 1, h = Math.hypot(d[0]! - a[0]!, d[1]! - a[1]!) || 1, k = 0.18; fill.setTransform(new DOMMatrix([(b[0]! - a[0]!) / w * k, (b[1]! - a[1]!) / w * k, (a[0]! - d[0]!) / h * k, (a[1]! - d[1]!) / h * k, d[0]!, d[1]!])); }
         g.fillStyle = fill; g.fill();
         if (kind === 'dark') return;
         // 볕이 닿지 않는 면과 땅에 가까운 아래쪽이 어둡다. 면 사이의 틈은 같은 색의 가는 선으로 메운다
