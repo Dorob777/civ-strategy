@@ -11344,6 +11344,7 @@ function checkContent(c) {
 		["foeMax", 0],
 		["foeSeconds", 1],
 		["foeRaid", 0],
+		["foeSite", 0],
 		["foeTown", 0],
 		["raidLoss", 0],
 		["wallBase", 1],
@@ -12424,6 +12425,13 @@ function armyAt(state, content, a) {
 }
 /** 이 영웅이 이끌고 들판에 머무는 부대 */
 var campOf = (state, heroId) => Object.values(state.armies).find((a) => a.heroId === heroId && a.camped);
+/** 이 숲이나 광산에 머물며 지키는 내 부대 */
+var garrison = (state, content, siteId) => {
+	const p = position(state, content, siteId);
+	return Object.values(state.armies).filter((a) => a.camped && Math.hypot(a.from.x - p.x, a.from.y - p.y) < .01);
+};
+/** 내 성이나 숲과 광산으로 오고 있는 적. 먼저 닿는 순서다 */
+var threats = (state) => Object.values(state.foes).filter((f) => f.goneAt === null && !friendly(state, f.realmId) && ownerOf(state, f.toId) === state.playerFactionId).sort((a, b) => a.arriveAt - b.arriveAt);
 /** 성의 내구도와 보호막이 남은 시간(초) */
 function siege(state, content, id) {
 	const { wallBase, wallLevel, wallHeal } = content.rules, city = own(state.cities, id), x = own(state.sieges, id);
@@ -12465,7 +12473,7 @@ function marchBlock(state, content, actorId, m, used) {
 	if (site && siteGone(site)) return "매장량이 바닥나 사라졌습니다";
 	if (prey && respawnIn(state, m.toId)) return "이미 쓰러졌습니다. 다시 나타날 때까지 기다려 주세요";
 	if (prey && !used && prey.minHeroes > 1) return `영웅 ${prey.minHeroes}명이 연합해야 도전할 수 있습니다`;
-	if (site && ownerOf(state, m.toId) === actorId) return "이미 차지한 곳입니다";
+	if (site && camp && garrison(state, content, m.toId).includes(camp)) return "이미 이곳을 지키고 있습니다";
 	if (ownerOf(state, m.toId) !== actorId && (own(state.cities, m.toId) || realm(state, content, m.toId)) && siege(state, content, m.toId).shield) return `보호막이 있어 ${Math.ceil(siege(state, content, m.toId).shield / 60)}분 동안 공격할 수 없습니다`;
 	if (!hero || hero.ownerId !== actorId || (camp ? camp.homeId : hero.cityId) !== from.id) return "이 도시에 있는 영웅을 골라 주세요";
 	for (const [id, n] of Object.entries(m.troops)) if (!content.units.some((u) => u.id === id) || !Number.isSafeInteger(n) || n < 0 || n > (have[id] ?? 0) - (taken?.[id] ?? 0)) return "병력이 부족합니다";
@@ -12793,8 +12801,9 @@ function bring(state, content, city, loot) {
 function arrive(state, content, army) {
 	const group = Object.values(state.armies).filter((a) => a === army || a.rallyId !== null && a.rallyId === army.rallyId);
 	const prey = preyAt(state, content, army.toId), site = own(state.sites, army.toId), foe = own(state.foes, army.toId), back = () => group.forEach((a) => goBack(state, content, a));
-	if (foe) return foe.goneAt !== null || friendly(state, foe.realmId) ? group.forEach((a) => camp(state, content, a)) : hunt(state, content, group, bounty(state, content, foe), foe);
-	if (site && (siteGone(site) || ownerOf(state, site.id) === army.ownerId)) return group.forEach((a) => camp(state, content, a));
+	if (foe) return foe.goneAt !== null || friendly(state, foe.realmId) ? back() : hunt(state, content, group, bounty(state, content, foe), foe);
+	if (site && siteGone(site)) return back();
+	if (site && ownerOf(state, site.id) === army.ownerId) return group.forEach((a) => camp(state, content, a));
 	if (prey) return group.length < prey.minHeroes ? back() : hunt(state, content, group, prey);
 	const other = realm(state, content, army.toId), city = own(state.cities, army.toId), hero = state.heroes[army.heroId];
 	if (city?.ownerId === army.ownerId) {
@@ -12925,9 +12934,10 @@ function sally(state, content) {
 	const around = scenario(state, content).realms.filter((r) => !own(state.cities, r.id)).sort((a, b) => far(a.id) - far(b.id)).slice(0, 12);
 	const def = pick(around.filter((r) => !friendly(state, r.id) && !Object.values(state.foes).some((f) => f.realmId === r.id))), others = around.filter((r) => r !== def);
 	if (!def || !others.length) return;
-	const { name, sex, classId, level } = lord(state, content, def), raid = levelOf(near, "town") >= rules.foeTown && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
+	const { name, sex, classId, level } = lord(state, content, def), bold = levelOf(near, "town") >= rules.foeTown, raid = bold && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
 	const troops = Object.fromEntries(Object.entries(realmTroops(state, content, def)).map(([u, n]) => [u, Math.ceil(n * rules.foeShare)]).filter(([, n]) => n));
 	const prey = scenario(state, content).monsters.filter((m) => !m.boss && !respawnIn(state, m.id)).sort((a, b) => far(a.id) - far(b.id)).slice(0, 12);
+	const held = bold && !raid ? Object.values(state.sites).filter((x) => ownerOf(state, x.id) === state.playerFactionId && x.until > state.tick + rules.foeSeconds) : [], claim = held.length && random() * 100 < rules.foeSite ? pick(held).id : null;
 	if (headcount(troops)) state.foes[id] = {
 		id,
 		realmId: def.id,
@@ -12936,7 +12946,7 @@ function sally(state, content) {
 		classId,
 		level,
 		troops,
-		toId: raid ? near.id : prey.length && random() < .5 ? pick(prey).id : pick(others).id,
+		toId: raid ? near.id : claim ?? (prey.length && random() < .5 ? pick(prey).id : pick(others).id),
 		departAt: state.tick,
 		arriveAt: state.tick + rules.foeSeconds,
 		goneAt: null
@@ -12978,11 +12988,51 @@ function hostile(state, content, a, b) {
 	const { lords } = state.world, friends = [a.id, ...bloc(state, a.id)];
 	return !own(lords, a.id) && !friendly(state, b.id) && !friends.includes(b.id) && !friends.includes(own(lords, b.id) ?? "") && !siege(state, content, b.id).shield;
 }
+/** 내 숲이나 광산을 빼앗으러 온 부대. 지키는 부대가 없거나 지면 빼앗기고, 이곳은 주인 없는 곳이 된다 */
+function seize(state, content, foe, site) {
+	const guards = garrison(state, content, site.id), from = foeHome(state, content, foe), sent = { ...foe.troops };
+	if (guards.length) {
+		hunt(state, content, guards, bounty(state, content, foe), foe);
+		if (state.reports[0].won) return;
+		bleed(state, content, from, sent, foe.troops);
+	} else report(state, {
+		ownerId: state.playerFactionId,
+		heroId: "",
+		heroName: "",
+		placeId: site.id,
+		won: false,
+		defend: true,
+		title: placeName(state, content, site.id),
+		heroes: [],
+		rival: look({
+			...foe,
+			raceId: from.raceId
+		}),
+		sent: {},
+		left: {},
+		enemy: sent,
+		enemyLeft: sent,
+		rounds: [],
+		xp: 0,
+		levels: 0,
+		loot: {},
+		health: 100,
+		items: [],
+		wounded: 0,
+		wall: null
+	});
+	release(state, content, site);
+}
 /** 들판을 지난 부대가 목적지에 닿았다. 몬스터면 사냥하고 성이면 공격한다. 이긴 성에서는 자원의 일부를 빼앗고 내구도를 깎는다 */
 function raid(state, content, foe) {
 	foe.goneAt = state.tick;
 	const city = own(state.cities, foe.toId), prey = monster(state, content, foe.toId), other = realm(state, content, foe.toId), from = foeHome(state, content, foe);
 	if (resting(state, content) || own(state.cities, foe.realmId)) return;
+	const site = own(state.sites, foe.toId);
+	if (site) {
+		if (ownerOf(state, site.id) === state.playerFactionId && !friendly(state, foe.realmId)) seize(state, content, foe, site);
+		return;
+	}
 	if (prey ? respawnIn(state, prey.id) : other ? !hostile(state, content, from, other) : city?.ownerId !== state.playerFactionId || friendly(state, foe.realmId) || siege(state, content, foe.toId).shield) return;
 	const guards = city ? keepers(state, content, city.id) : [], guard = guards[0], sent = { ...city?.troops }, b = fight(state, content, sides(state, content, [], foe.toId, foe));
 	if (other) return clash(state, content, from, other, foe.troops, b.attacker, b.defender, b.won);
@@ -13118,10 +13168,10 @@ function submit(state, content, city) {
 	});
 	note(state, "vassal", city.name);
 }
-/** 함께 도착한 부대들이 몬스터나 숲과 광산을 지키는 몬스터나 들판의 적 부대(foe)와 싸운다. 지면 몬스터는 다시 기운을 차린다. 경험치는 모두가 다 받는다 */
+/** 함께 도착한 부대들이나 숲과 광산을 지키던 부대들이 몬스터나 숲과 광산을 지키는 몬스터나 들판의 적 부대(foe)와 싸운다. 지면 몬스터는 다시 기운을 차린다. 경험치는 모두가 다 받는다 */
 function hunt(state, content, group, prey, foe) {
-	const place = group[0].toId, site = own(state.sites, place);
-	if (respawnIn(state, place)) return group.forEach((a) => camp(state, content, a));
+	const place = foe?.id ?? group[0].toId, site = own(state.sites, place);
+	if (respawnIn(state, place)) return group.forEach((a) => goBack(state, content, a));
 	const parties = group.map((a) => ({
 		hero: state.heroes[a.heroId],
 		troops: a.troops
@@ -13183,7 +13233,7 @@ function hunt(state, content, group, prey, foe) {
 		if (b.won) revive(state, content, a.ownerId, a.troops, after, hero);
 		wounded += admit(state, content, state.cities[a.homeId], a.troops, after);
 		add(left, after);
-		if (b.won) camp(state, content, a, after);
+		if (b.won && a.camped) camp(state, content, a, after);
 		else goBack(state, content, a, after);
 	}
 	const sent = {}, first = parties[0].hero;
@@ -13192,7 +13242,7 @@ function hunt(state, content, group, prey, foe) {
 		ownerId: first.ownerId,
 		heroId: first.id,
 		heroName: crew(parties.map((p) => p.hero)),
-		placeId: foe ? foe.realmId : place,
+		placeId: !foe ? place : group[0].camped ? foe.toId : foe.realmId,
 		won: b.won,
 		defend: false,
 		title: site ? placeName(state, content, place) : prey.name,
@@ -13217,8 +13267,9 @@ function hunt(state, content, group, prey, foe) {
 }
 /** 보관함에 있는 장비 */
 var bag = (state) => Object.values(state.items).filter((x) => x.heroId === null);
-/** 숲이나 광산에서 주인이 손을 뗀다. 남은 매장량은 그대로 있다 */
+/** 숲이나 광산에서 주인이 손을 뗀다. 남은 매장량은 그대로 있고, 지키던 부대는 제 성으로 돌아간다 */
 var release = (state, content, site) => {
+	for (const a of garrison(state, content, site.id)) goBack(state, content, a);
 	Object.assign(site, {
 		left: siteLeft(state, content, site),
 		cityId: null,
@@ -13236,6 +13287,7 @@ function exhaust(state, content) {
 	for (const x of Object.values(state.sites)) {
 		if (x.until === null || x.until > state.tick) continue;
 		if (x.cityId !== null) {
+			release(state, content, x);
 			Object.assign(x, {
 				cityId: null,
 				left: 0,
@@ -14642,7 +14694,7 @@ function checkState(s, content) {
 	if (s.league !== null && !(lead?.ownerId === s.playerFactionId && typeof s.league.name === "string" && s.league.name)) errors.push("연합의 내용이 잘못됐습니다");
 	const isMonster = (id) => scenario.monsters.some((m) => m.id === id);
 	const isLook = (x) => isObj(x) && typeof x.name === "string" && !!x.name && (x.sex === "m" || x.sex === "f") && content.classes.some((c) => c.id === x.classId) && isInt(x.level) && x.level > 0;
-	if (!isObj(s.foes) || !Object.entries(s.foes).every(([id, f]) => isLook(f) && f.id === id && numbered("f", id) && isRealm(f.realmId) && (isRealm(f.toId) || isMonster(f.toId) || Object.hasOwn(cities, f.toId)) && f.toId !== f.realmId && amounts(f.troops, isUnit) && isInt(f.departAt) && isInt(f.arriveAt) && f.arriveAt > f.departAt && (f.goneAt === null || isInt(f.goneAt) && f.goneAt >= f.departAt))) return [...errors, "들판의 부대가 잘못됐습니다"];
+	if (!isObj(s.foes) || !Object.entries(s.foes).every(([id, f]) => isLook(f) && f.id === id && numbered("f", id) && isRealm(f.realmId) && (isRealm(f.toId) || isMonster(f.toId) || Object.hasOwn(cities, f.toId) || Object.hasOwn(sites, f.toId)) && f.toId !== f.realmId && amounts(f.troops, isUnit) && isInt(f.departAt) && isInt(f.arriveAt) && f.arriveAt > f.departAt && (f.goneAt === null || isInt(f.goneAt) && f.goneAt >= f.departAt))) return [...errors, "들판의 부대가 잘못됐습니다"];
 	if (!isObj(s.pleas) || !Object.entries(s.pleas).every(([id, p]) => isObj(p) && p.id === id && numbered("p", id) && isRealm(p.realmId) && isInt(p.until) && [
 		"asked",
 		"taken",
@@ -14863,7 +14915,7 @@ function createGame(content, store, now, seed, askRace = false) {
 		const before = content.resources.map((r) => total(r.id));
 		const last = s.reports[0]?.id, done = finished(s, (s) => runClosed(s, content, seconds));
 		const seen = s.reports.findIndex((r) => r.id === last), fought = (seen < 0 ? s.reports : s.reports.slice(0, seen)).filter((r) => r.ownerId === s.playerFactionId);
-		const raided = fought.filter((r) => r.defend && !r.won).length;
+		const raided = fought.filter((r) => r.defend && !r.won && !s.sites[r.placeId]).length, robbed = fought.filter((r) => !r.won && r.rival && s.sites[r.placeId]).map((r) => placeName(s, content, r.placeId));
 		const gains = content.resources.flatMap((r, i) => {
 			const n = total(r.id) - before[i];
 			return n > 0 ? [`${r.name} +${n.toLocaleString("ko")}`] : [];
@@ -14874,6 +14926,7 @@ function createGame(content, store, now, seed, askRace = false) {
 			done,
 			fought.length ? `전투 ${fought.length}번: 승리 ${fought.filter((r) => r.won).length}번, 패배 ${fought.filter((r) => !r.won).length}번` : "",
 			raided ? `성이 ${raided}번 약탈당함` : "",
+			robbed.length ? `적에게 빼앗김: ${robbed.join(", ")}` : "",
 			...fought.filter((r) => r.defend && r.wall?.left === 0).map((r) => `${r.title} 함락됨`)
 		].filter(Boolean).join(". ");
 	}
@@ -16638,6 +16691,7 @@ var CONTENT = {
 		foeMax: 4,
 		foeSeconds: 7200,
 		foeRaid: 30,
+		foeSite: 30,
 		foeTown: 4,
 		foeShare: .5,
 		raidLoss: 15,
@@ -18221,148 +18275,394 @@ function pour(f, tile, colors, seconds, out) {
 		out[i] = colors[Math.max(0, Math.min(255, ((a * (1 - mix) + b * mix) * 1.25 - .22 + (1 - deep) * .22) * 255 | 0))];
 	}
 }
-// src/ui/ground.ts
-/** 땅마다: 나무와 바위를 빌려 올 종족의 풍경 그림, [그림 번호, 폭(px), 몫]들, 빽빽함, 풀의 양, 언덕의 높이, 안개의 짙기(모두 0~1) */
+/** 땅마다: 안개와 풀의 색을 빌려 올 종족, [그림 번호, 폭(px), 몫]들, 빽빽함, 풀의 양, 언덕의 높이, 안개의 짙기(모두 0~1). 그림은 o-<땅>-<번호>.webp다: 1~3 나무, 4 절벽, 5 바위, 6 잔돌, 7 덤불, 8 못. big: 절벽과 못처럼 넓은 것 */
 var WILDS = {
 	snow: {
 		race: "dwarf",
-		kinds: [[
-			3,
-			84,
-			6
-		], [
-			5,
-			52,
-			3
-		]],
-		dense: .34,
-		grass: .1,
-		lift: 1,
-		wet: .7
-	},
-	ice: {
-		race: "dwarf",
-		kinds: [[
-			5,
-			50,
-			1
-		]],
-		dense: .1,
-		grass: .04,
-		lift: .5,
-		wet: .8
-	},
-	forest: {
-		race: "elf",
-		kinds: [[
-			3,
-			86,
-			7
-		], [
-			5,
-			50,
-			2
-		]],
-		dense: .55,
-		grass: .4,
-		lift: .7,
-		wet: 1
-	},
-	meadow: {
-		race: "human",
-		kinds: [[
-			3,
-			82,
-			3
-		], [
-			5,
-			46,
-			2
-		]],
-		dense: .24,
-		grass: .45,
-		lift: .55,
-		wet: .55
-	},
-	canyon: {
-		race: "orc",
-		kinds: [[
-			5,
-			54,
-			3
-		], [
-			3,
-			76,
-			1
-		]],
-		dense: .2,
-		grass: .14,
-		lift: 1,
-		wet: .15
-	},
-	desert: {
-		race: "beast",
-		kinds: [[
-			5,
-			50,
-			3
-		], [
-			3,
-			78,
-			1
-		]],
-		dense: .12,
-		grass: .14,
-		lift: .8,
-		wet: .08
-	},
-	swamp: {
-		race: "undead",
 		kinds: [
 			[
+				1,
+				62,
+				5
+			],
+			[
+				2,
+				84,
+				5
+			],
+			[
 				3,
-				82,
-				4
+				60,
+				1
 			],
 			[
 				5,
-				48,
+				56,
 				2
 			],
 			[
-				4,
-				92,
+				6,
+				44,
+				2
+			],
+			[
+				7,
+				50,
 				1
 			]
 		],
-		dense: .38,
-		grass: .35,
-		lift: .15,
-		wet: 1.5
+		big: [[
+			4,
+			170,
+			3
+		], [
+			8,
+			150,
+			1
+		]],
+		dense: .5,
+		grass: .06,
+		lift: 1,
+		wet: .5
 	},
-	lava: {
-		race: "demon",
+	ice: {
+		race: "dwarf",
 		kinds: [
+			[
+				1,
+				62,
+				3
+			],
+			[
+				2,
+				70,
+				2
+			],
+			[
+				3,
+				58,
+				1
+			],
+			[
+				5,
+				56,
+				3
+			],
+			[
+				6,
+				44,
+				3
+			],
+			[
+				7,
+				48,
+				1
+			]
+		],
+		big: [[
+			4,
+			170,
+			2
+		], [
+			8,
+			160,
+			2
+		]],
+		dense: .24,
+		grass: .02,
+		lift: .5,
+		wet: .6
+	},
+	forest: {
+		race: "elf",
+		kinds: [
+			[
+				1,
+				96,
+				5
+			],
+			[
+				2,
+				86,
+				6
+			],
 			[
 				3,
 				76,
+				3
+			],
+			[
+				5,
+				54,
+				1
+			],
+			[
+				6,
+				44,
+				1
+			],
+			[
+				7,
+				60,
+				2
+			]
+		],
+		big: [[
+			4,
+			160,
+			2
+		], [
+			8,
+			150,
+			2
+		]],
+		dense: .42,
+		grass: .4,
+		lift: .7,
+		wet: .8
+	},
+	meadow: {
+		race: "human",
+		kinds: [
+			[
+				1,
+				88,
+				4
+			],
+			[
+				2,
+				72,
+				3
+			],
+			[
+				3,
+				46,
 				2
 			],
 			[
 				5,
 				50,
+				2
+			],
+			[
+				6,
+				42,
+				2
+			],
+			[
+				7,
+				58,
+				2
+			]
+		],
+		big: [[
+			4,
+			165,
+			2
+		], [
+			8,
+			155,
+			2
+		]],
+		dense: .42,
+		grass: .5,
+		lift: .55,
+		wet: .4
+	},
+	canyon: {
+		race: "orc",
+		kinds: [
+			[
+				1,
+				62,
+				2
+			],
+			[
+				2,
+				74,
+				2
+			],
+			[
+				3,
+				50,
+				2
+			],
+			[
+				5,
+				62,
+				4
+			],
+			[
+				6,
+				46,
+				3
+			]
+		],
+		big: [
+			[
+				4,
+				190,
+				5
+			],
+			[
+				7,
+				120,
 				3
 			],
 			[
-				4,
-				92,
+				8,
+				140,
 				1
 			]
 		],
+		dense: .34,
+		grass: .14,
+		lift: 1,
+		wet: .12
+	},
+	desert: {
+		race: "beast",
+		kinds: [
+			[
+				1,
+				74,
+				2
+			],
+			[
+				2,
+				56,
+				2
+			],
+			[
+				3,
+				54,
+				2
+			],
+			[
+				5,
+				62,
+				3
+			],
+			[
+				6,
+				44,
+				3
+			],
+			[
+				7,
+				56,
+				2
+			]
+		],
+		big: [[
+			4,
+			160,
+			2
+		], [
+			8,
+			150,
+			1
+		]],
 		dense: .22,
-		grass: .1,
+		grass: .06,
+		lift: .8,
+		wet: .06
+	},
+	swamp: {
+		race: "undead",
+		kinds: [
+			[
+				1,
+				84,
+				4
+			],
+			[
+				2,
+				76,
+				3
+			],
+			[
+				3,
+				62,
+				2
+			],
+			[
+				5,
+				54,
+				2
+			],
+			[
+				6,
+				46,
+				4
+			],
+			[
+				7,
+				58,
+				2
+			]
+		],
+		big: [[
+			4,
+			150,
+			1
+		], [
+			8,
+			160,
+			4
+		]],
+		dense: .62,
+		grass: .35,
+		lift: .15,
+		wet: 1.2
+	},
+	lava: {
+		race: "demon",
+		kinds: [
+			[
+				1,
+				62,
+				2
+			],
+			[
+				2,
+				56,
+				2
+			],
+			[
+				3,
+				54,
+				3
+			],
+			[
+				5,
+				58,
+				4
+			],
+			[
+				6,
+				46,
+				3
+			],
+			[
+				7,
+				62,
+				1
+			]
+		],
+		big: [[
+			4,
+			165,
+			3
+		], [
+			8,
+			150,
+			2
+		]],
+		dense: .34,
+		grass: .03,
 		lift: .9,
-		wet: .4
+		wet: .3
 	}
 };
 var hash = (x, y, n) => {
@@ -18411,19 +18711,39 @@ function riverLine(spots, width, height) {
 		[width + 200, nodes.at(-1)[1]]
 	];
 }
-/** 이 네모(px)에 서는 나무, 바위와 풀(n이 0). 어떻게 나눠 불러도 같은 자리에 같은 것이 선다. 성과 몬스터, 강은 비켜 선다 */
+/** 이 네모(px)에 서는 나무, 바위, 못과 풀(n이 0). 어떻게 나눠 불러도 같은 자리에 같은 것이 선다. 성과 몬스터, 강은 비켜 선다 */
 function groves(x0, y0, x1, y1, landAt, spots, river) {
-	const GX = 58, GY = 44, out = [], ease = (t) => t * t * (3 - 2 * t);
+	const GX = 44, GY = 30, BX = 330, BY = 260, out = [], ease = (t) => t * t * (3 - 2 * t), inside = (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1;
 	const patch = (x, y) => {
 		const u = x / 330, v = y / 260, i = Math.floor(u), j = Math.floor(v), a = ease(u - i), b = ease(v - j), h = (i, j) => hash(i, j, 9);
 		return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b;
 	};
+	const one = (kinds, at) => {
+		let roll = at * kinds.reduce((n, k) => n + k[2], 0);
+		return kinds.find((k) => (roll -= k[2]) < 0) ?? kinds[0];
+	};
+	const wide = [];
+	for (let j = Math.floor((y0 - 200) / BY); j * BY < y1 + 200; j++) for (let i = Math.floor((x0 - 200) / BX); i * BX < x1 + 200; i++) {
+		const x = (i + .3 + hash(i, j, 20) * .4) * BX, y = (j + .35 + hash(i, j, 21) * .4) * BY, land = landAt(x, y), [n, w] = one(WILDS[land].big, hash(i, j, 23));
+		if (hash(i, j, 22) > .55 || distance(x, y - 30, river)[0] < w / 2 + 45 || spots.some((s) => Math.abs(s[0] - x) < w / 2 + 62 && y - s[1] > -62 && y - s[1] < 190)) continue;
+		wide.push({
+			x,
+			y,
+			land,
+			n,
+			w: w * (.85 + hash(i, j, 24) * .3),
+			flip: hash(i, j, 25) < .5
+		});
+	}
+	out.push(...wide.filter((o) => inside(o.x, o.y)));
 	for (let j = Math.floor(y0 / GY); j * GY < y1; j++) for (let i = Math.floor(x0 / GX); i * GX < x1; i++) {
-		const x = (i + .15 + hash(i, j, 0) * .7) * GX, y = (j + .15 + hash(i, j, 1) * .7) * GY;
-		if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
-		const land = landAt(x, y), w = WILDS[land], tree = hash(i, j, 2) < w.dense * Math.max(0, patch(x, y) * 3.2 - .7);
-		if (!tree && hash(i, j, 3) > w.grass) continue;
-		if (spots.some((s) => Math.abs(s[0] - x) < 74 && y - s[1] > -58 && y - s[1] < (tree ? 120 : 50)) || distance(x, y, river)[0] < (tree ? 46 : 32)) continue;
+		const x = (i + .1 + hash(i, j, 0) * .8) * GX, y = (j + .1 + hash(i, j, 1) * .8) * GY;
+		if (!inside(x, y)) continue;
+		const land = landAt(x, y), w = WILDS[land], bank = distance(x, y, river)[0], shore = bank > 38 && bank < 62 && hash(i, j, 7) < .4;
+		const tree = shore || hash(i, j, 2) < w.dense * Math.max(0, patch(x, y) * 3.2 - .9);
+		if (!tree && hash(i, j, 3) > w.grass * .6) continue;
+		if (spots.some((s) => Math.abs(s[0] - x) < 74 && y - s[1] > -58 && y - s[1] < (tree ? 120 : 50)) || bank < (tree ? 38 : 36) || tree && !shore && bank < 62) continue;
+		if (wide.some((o) => Math.abs(o.x - x) < o.w * .52 && y > o.y - o.w * .6 && y < o.y + (tree ? 14 : 4))) continue;
 		if (!tree) {
 			out.push({
 				x,
@@ -18435,14 +18755,13 @@ function groves(x0, y0, x1, y1, landAt, spots, river) {
 			});
 			continue;
 		}
-		let roll = hash(i, j, 4) * w.kinds.reduce((n, k) => n + k[2], 0);
-		const kind = w.kinds.find((k) => (roll -= k[2]) < 0) ?? w.kinds[0];
+		const kind = one(shore ? w.kinds.filter((k) => k[0] > 4) : w.kinds, hash(i, j, 4));
 		out.push({
 			x,
 			y,
 			land,
 			n: kind[0],
-			w: kind[1] * (.8 + hash(i, j, 5) * .4),
+			w: kind[1] * (.75 + hash(i, j, 5) * .5),
 			flip: hash(i, j, 6) < .5
 		});
 	}
@@ -19896,19 +20215,9 @@ var Air = import_react.memo(function Air({ race }) {
 		]
 	});
 });
-/** 땅 그림 한 장의 크기(px). 월드맵을 넓혀도 그림은 늘리지 않고 더 깐다. 시작하는 땅의 그림(map.jpg)은 그 한가운데에 둘레 120, 180px이 섞이게 놓는다 */
-var TW = 800, TH = 1200;
-var homeMap = (home) => {
-	const w = TW * 1.3, h = TH * 1.3;
-	return {
-		x: (home.x + 50) * 18 - w / 2,
-		y: (home.y + 50) * 27 - h / 2,
-		w,
-		h
-	};
-};
+var SIDE = 560;
 var W$1 = 400, H$1 = 600, PAD = 80, CELL = 8, RISE = 54, GW = 560 / CELL, GH = 760 / CELL;
-var RIVER_HALF = 21;
+var RIVER_HALF = 28;
 /** 그림의 밝기를 높이로 보고 노멀 맵과 거칠기로 빛을 입힌 땅 */
 var skins = /* @__PURE__ */ new Map();
 function skin(i) {
@@ -19942,9 +20251,9 @@ var alpha = (f) => {
 /** 조각 하나를 그린다. turn: 차례를 기다린다. 오래 걸리는 일 사이마다 불러 화면에 틈을 준다. k: 1px의 화소 수 */
 async function paint$1(at, cx, cy, k, turn) {
 	const l = cx * W$1 - PAD, t = cy * H$1 - PAD, w = 560, h = 760, ox = l / CELL, oy = t / CELL;
-	const wx = noise("borderx", GW, GH, 34, 3, ox, oy), wy = noise("bordery", GW, GH, 34, 3, ox, oy), start = homeMap(at.home), names = [], what = /* @__PURE__ */ new Uint8Array(6650);
+	const wx = noise("borderx", GW, GH, 34, 3, ox, oy), wy = noise("bordery", GW, GH, 34, 3, ox, oy), names = [], what = /* @__PURE__ */ new Uint8Array(6650);
 	for (let i = 0; i < what.length; i++) {
-		const x = l + (i % GW + .5) * CELL + (wx[i] - .94) * 210, y = t + (Math.floor(i / GW) + .5) * CELL + (wy[i] - .94) * 310, name = Math.abs(x - start.x - start.w / 2) < TW / 2 && Math.abs(y - start.y - start.h / 2) < TH / 2 ? "home" : at.landAt(x / 18, y / 27);
+		const x = l + (i % GW + .5) * CELL + (wx[i] - .94) * 210, y = t + (Math.floor(i / GW) + .5) * CELL + (wy[i] - .94) * 310, name = at.landAt(x / 18, y / 27);
 		let n = names.indexOf(name);
 		if (n < 0) n = names.push(name) - 1;
 		what[i] = n;
@@ -19962,55 +20271,10 @@ async function paint$1(at, cx, cy, k, turn) {
 		}
 		return a;
 	};
-	const share = names.map((_, n) => blur(n)), mix = (i, f) => names.reduce((s, name, n) => s + share[n][i] * f(name === "home" ? "meadow" : name), 0);
+	const share = names.map((_, n) => blur(n)), mix = (i, f) => names.reduce((s, name, n) => s + share[n][i] * f(name), 0);
 	const near = at.spots.filter(([x, y]) => x > l - 130 && x < l + w + 130 && y > t - 130 && y < t + h + 130), river = at.river.filter(([x], i) => (at.river[i + 1]?.[0] ?? x) > l - 200 && (at.river[i - 1]?.[0] ?? x) < l + w + 200);
-	let trees = groves(l - 60, t - 20, l + w + 60, t + h + 110, (x, y) => at.landAt(x / 18, y / 27), near, river);
-	const files = [.../* @__PURE__ */ new Set([...names.map((n) => n === "home" ? "map.jpg" : `t-${n}.jpg`), ...trees.filter((o) => o.n).map((o) => `v-${WILDS[o.land].race}-${o.n}.webp`)])], got = new Map(await Promise.all(files.map(async (f) => [f, await load$1(f)])));
-	if (!await turn()) return null;
-	const [c, g] = sheet(w * k, h * k);
-	g.setTransform(k, 0, 0, k, -l * k, -t * k);
-	g.imageSmoothingQuality = "high";
-	names.forEach((name, n) => {
-		const i = got.get(name === "home" ? "map.jpg" : `t-${name}.jpg`);
-		if (!i) return;
-		const s = skin(i), [layer, q] = n ? sheet(w * k, h * k) : [c, g];
-		q.setTransform(k, 0, 0, k, -l * k, -t * k);
-		if (name === "home") q.drawImage(s, start.x, start.y, start.w, start.h);
-		else {
-			const tiles = (q, off) => {
-				for (let r = Math.floor(t / TH - off); (r + off) * TH < t + h; r++) for (let o = Math.floor(l / TW - off); (o + off) * TW < l + w; o++) {
-					q.save();
-					q.translate((o + off + .5) * TW, (r + off + .5) * TH);
-					q.scale(o % 2 ? -1 : 1, r % 2 ? -1 : 1);
-					q.drawImage(s, -400.5, -600.5, 801, 1201);
-					q.restore();
-				}
-			};
-			tiles(q, 0);
-			const [over, oq] = sheet(w * k, h * k);
-			oq.setTransform(k, 0, 0, k, -l * k, -t * k);
-			tiles(oq, .5);
-			oq.globalCompositeOperation = "destination-in";
-			oq.imageSmoothingQuality = "high";
-			oq.drawImage(alpha((i) => {
-				const x = (l + (i % GW + .5) * CELL + (wx[i] - .94) * 240) / TW, y = (t + (Math.floor(i / GW) + .5) * CELL + (wy[i] - .94) * 360) / TH;
-				return 1.9 - Math.min(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y))) * 11;
-			}), l, t, w, h);
-			q.drawImage(over, l, t, w, h);
-		}
-		if (!n) return;
-		q.globalCompositeOperation = "destination-in";
-		q.imageSmoothingQuality = "high";
-		q.drawImage(alpha((i) => share[n][i] / (share.slice(0, n + 1).reduce((v, b) => v + b[i], 0) || 1)), l, t, w, h);
-		g.drawImage(layer, l, t, w, h);
-	});
-	const [, mq] = sheet(GW, GH);
-	mq.drawImage(c, 0, 0, GW, GH);
-	const dot = mq.getImageData(0, 0, GW, GH).data;
-	trees = trees.filter((o) => {
-		const i = (Math.max(0, Math.min(94, Math.floor((o.y - t) / CELL))) * GW + Math.max(0, Math.min(69, Math.floor((o.x - l) / CELL)))) * 4;
-		return dot[i + 2] < dot[i] * (o.land === "snow" || o.land === "ice" ? 1.45 : .9);
-	});
+	const trees = groves(l - 110, t - 20, l + w + 110, t + h + 130, (x, y) => at.landAt(x / 18, y / 27), near, river);
+	const files = [.../* @__PURE__ */ new Set([...names.flatMap((n) => [`g-${n}.jpg`, `g-${n}-2.jpg`]), ...trees.filter((o) => o.n).map((o) => `o-${o.land}-${o.n}.webp`)])], got = new Map(await Promise.all(files.map(async (f) => [f, await load$1(f)])));
 	if (!await turn()) return null;
 	const bumps = noise("worldhill", GW, GH, 46, 3, ox, oy), gap = /* @__PURE__ */ new Float32Array(6650), hills = bumps.map((n, i) => {
 		const x = l + (i % GW + .5) * CELL, y = t + (Math.floor(i / GW) + .5) * CELL;
@@ -20025,6 +20289,74 @@ async function paint$1(at, cx, cy, k, turn) {
 		d = Math.max(0, Math.min(1, (Math.min(d, gap[i] + 20) - 55) / 110));
 		return Math.max(0, Math.min(1, (n - .8) * 1.9)) * d * d * (3 - 2 * d) * mix(i, (a) => WILDS[a].lift);
 	});
+	const bare = noise("worldsoil", GW, GH, 30, 4, ox, oy).map((n, i) => {
+		const x = l + (i % GW + .5) * CELL, y = t + (Math.floor(i / GW) + .5) * CELL, slope = Math.abs(hills[i] - (hills[i - GW] ?? hills[i])) * 7, trod = near.reduce((m, s) => Math.max(m, 1 - Math.hypot(s[0] - x, (s[1] - y + 12) * 1.7) / 85), 0);
+		return Math.max(0, Math.min(1, (n - 1.02) * 3.4 + slope + trod * 1.3 + Math.max(0, 1 - (gap[i] - RIVER_HALF) / 26) * .9));
+	});
+	const [c, g] = sheet(w * k, h * k);
+	g.setTransform(k, 0, 0, k, -l * k, -t * k);
+	g.imageSmoothingQuality = "high";
+	const plane = () => {
+		const [c, q] = sheet(w * k, h * k);
+		q.setTransform(k, 0, 0, k, -l * k, -t * k);
+		q.imageSmoothingQuality = "high";
+		return [c, q];
+	};
+	const only = (q, f) => {
+		q.globalCompositeOperation = "destination-in";
+		q.drawImage(alpha(f), l, t, w, h);
+		q.globalCompositeOperation = "source-over";
+	};
+	names.forEach((name, n) => {
+		const [first, second] = ["", "-2"].map((x) => got.get(`g-${name}${x}.jpg`));
+		if (!first) return;
+		const [layer, q] = n ? plane() : [c, g];
+		const tiles = (q, i, off) => {
+			const s = skin(i);
+			for (let r = Math.floor(t / SIDE - off); (r + off) * SIDE < t + h; r++) for (let o = Math.floor(l / SIDE - off); (o + off) * SIDE < l + w; o++) {
+				q.save();
+				q.translate((o + off + .5) * SIDE, (r + off + .5) * SIDE);
+				q.scale(o % 2 ? -1 : 1, r % 2 ? -1 : 1);
+				q.drawImage(s, -280.5, -280.5, 561, 561);
+				q.restore();
+			}
+		};
+		tiles(q, first, 0);
+		const [over, oq] = plane();
+		tiles(oq, first, .5);
+		only(oq, (i) => {
+			const x = (l + (i % GW + .5) * CELL + (wx[i] - .94) * 240) / SIDE, y = (t + (Math.floor(i / GW) + .5) * CELL + (wy[i] - .94) * 240) / SIDE;
+			return 1.9 - Math.min(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y))) * 8;
+		});
+		q.drawImage(over, l, t, w, h);
+		if (second) {
+			oq.clearRect(l, t, w, h);
+			tiles(oq, second, .25);
+			only(oq, (i) => bare[i]);
+			q.drawImage(over, l, t, w, h);
+		}
+		if (!n) return;
+		only(q, (i) => share[n][i] / (share.slice(0, n + 1).reduce((v, b) => v + b[i], 0) || 1));
+		g.drawImage(layer, l, t, w, h);
+	});
+	const [tone, tq] = sheet(GW, GH), stain = tq.createImageData(GW, GH);
+	noise("worldtone", GW, GH, 70, 2, ox, oy).forEach((n, i) => {
+		const v = (n - .75) * 1.6;
+		stain.data.set(v > 0 ? [
+			255,
+			240,
+			190,
+			Math.min(1, v) * 42
+		] : [
+			12,
+			18,
+			34,
+			Math.min(1, -v) * 78
+		], i * 4);
+	});
+	tq.putImageData(stain, 0, 0);
+	g.drawImage(tone, l, t, w, h);
+	if (!await turn()) return null;
 	const [soil, sq] = sheet(GW, GH), px = sq.createImageData(GW, GH);
 	relief("world", GW, GH, hills, ox, oy).forEach((n, i) => px.data.set(n > 0 ? [
 		255,
@@ -20046,9 +20378,9 @@ async function paint$1(at, cx, cy, k, turn) {
 		g.beginPath();
 		for (const [x, y] of river) g.lineTo(x, y);
 		for (const [thick, a] of [
-			[58, .1],
-			[52, .14],
-			[46, .2]
+			[74, .12],
+			[68, .16],
+			[61, .24]
 		]) {
 			g.lineWidth = thick;
 			g.strokeStyle = `rgba(28,20,12,${a})`;
@@ -20056,9 +20388,9 @@ async function paint$1(at, cx, cy, k, turn) {
 		}
 		g.globalCompositeOperation = "destination-out";
 		for (const [thick, a] of [
-			[39, .35],
-			[36, .5],
-			[33, 1]
+			[54, .35],
+			[51, .5],
+			[47, 1]
 		]) {
 			g.lineWidth = thick;
 			g.strokeStyle = `rgba(0,0,0,${a})`;
@@ -20078,18 +20410,17 @@ async function paint$1(at, cx, cy, k, turn) {
 		hq.globalCompositeOperation = "source-over";
 	}
 	hq.setTransform(.5, 0, 0, .5, -l / 2, -t / 2);
-	const art = (o) => got.get(`v-${WILDS[o.land].race}-${o.n}.webp`), shade = shadows(l, t, w, h);
+	const art = (o) => got.get(`o-${o.land}-${o.n}.webp`), shade = shadows(l, t, w, h);
 	for (const o of trees) {
 		const i = art(o);
-		if (i) {
+		if (i && o.n !== 8) {
 			const high = o.w * i.naturalHeight / i.naturalWidth;
 			shade.cast(o.x, o.y - rise(o.x, o.y), () => shade.sq.drawImage(i, -o.w / 2, -high, o.w, high));
 		}
 	}
 	shade.lay(g);
 	const veil = veils(noise("worldfog", GW, GH, 50, 3, ox, oy).map((n, i) => Math.min(1, (Math.max(0, n - .8) * 1.5 + .3 * Math.exp(-gap[i] / 60)) * Math.exp(-hills[i] * 6) * mix(i, (a) => WILDS[a].wet))), GW, GH, CELL, l, t, w, (i) => {
-		const name = names[what[i]];
-		return HAZE[WILDS[name === "home" ? "meadow" : name].race];
+		return HAZE[WILDS[names[what[i]]].race];
 	});
 	let hung = 0;
 	const fog = (until) => {
@@ -20099,8 +20430,8 @@ async function paint$1(at, cx, cy, k, turn) {
 		fog(o.y);
 		const y = o.y - rise(o.x, o.y), i = art(o);
 		if (!o.n) {
-			const n = Math.floor(o.x * 7 + o.y * 13), { bushes, tufts } = sprigs(WILDS[o.land].race, k);
-			(n % 7 ? tufts : bushes)[n % 6](g, o.x, y);
+			const n = Math.floor(o.x * 7 + o.y * 13), { tufts } = sprigs(WILDS[o.land].race, k);
+			tufts[n % 6](g, o.x, y);
 			return;
 		}
 		if (!i) return;
@@ -20189,7 +20520,6 @@ var Chunk = import_react.memo(function Chunk({ at, mark, cx, cy, k }) {
 function Land({ landAt, home, fixed, spots, width, height, zoom, edge, view }) {
 	const all = JSON.stringify([home, spots]), river = import_react.useMemo(() => riverLine(fixed, width * 18, height * 27), [home.x, home.y]), at = import_react.useMemo(() => ({
 		landAt,
-		home,
 		spots,
 		river
 	}), [all, river]);
@@ -20282,7 +20612,10 @@ var heroSpot = (state, h) => h.cityId !== null ? position(state, CONTENT, h.city
 function heroDoing(state, h) {
 	if (h.cityId !== null) return "성 주둔 중";
 	const a = Object.values(state.armies).find((a) => a.heroId === h.id);
-	if (a.camped) return "들판에서 대기 중";
+	if (a.camped) {
+		const site = Object.keys(state.sites).find((id) => garrison(state, CONTENT, id).includes(a));
+		return site ? `${placeName(state, CONTENT, site)} 주둔 중` : "들판에서 대기 중";
+	}
 	if (a.arriveAt <= state.tick) return `${placeName(state, CONTENT, a.toId)} 앞에서 연합을 기다리는 중 · ${duration(a.fightAt - state.tick)} 뒤 공격`;
 	return `${a.homeId === a.toId ? "돌아오는 중" : "파견 중"} · ${placeName(state, CONTENT, a.toId)}까지 ${duration(a.arriveAt - state.tick)}`;
 }
@@ -20302,6 +20635,64 @@ var Ride = ({ src, row, left }) => /* @__PURE__ */ import_jsx_runtime.jsxs("span
 		/* @__PURE__ */ import_jsx_runtime.jsx("i", { style: { backgroundImage: `url(${src})` } })
 	]
 });
+/** 영웅이 가는 길을 땅에 누운 두꺼운 화살표로 잇는다. 화살표는 목적지에서부터 재므로 영웅이 움직여도 흔들리지 않고, 보이는 것만 그린다. a: 지금 자리, b: 목적지(px) */
+function Route({ a, b, back, seen }) {
+	const STEP = 30, FLAT = .62, far = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / (far || 1), uy = (b.y - a.y) / (far || 1), turn = Math.atan2(uy / FLAT, ux), out = [];
+	for (let d = 46; d < far - 26; d += STEP) {
+		const p = {
+			x: b.x - ux * d,
+			y: b.y - uy * d
+		};
+		if (seen(p.x, p.y)) out.push(p);
+	}
+	const shape = (x, y, r, dots) => dots.map(([u, v]) => `${x + (u * Math.cos(turn) - v * Math.sin(turn)) * r},${y + (u * Math.sin(turn) + v * Math.cos(turn)) * r * FLAT}`).join(" ");
+	const solid = (key, x, y, r, dots) => /* @__PURE__ */ import_jsx_runtime.jsxs("g", { children: [
+		/* @__PURE__ */ import_jsx_runtime.jsx("polygon", {
+			className: "cast",
+			points: shape(x + 4, y + 9, r, dots)
+		}),
+		[
+			5,
+			4,
+			3,
+			2,
+			1
+		].map((h) => /* @__PURE__ */ import_jsx_runtime.jsx("polygon", {
+			className: "side",
+			points: shape(x, y + h, r, dots)
+		}, h)),
+		/* @__PURE__ */ import_jsx_runtime.jsx("polygon", {
+			className: "top",
+			points: shape(x, y, r, dots)
+		})
+	] }, key);
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("g", {
+		className: back ? "route back" : "route",
+		children: [/* @__PURE__ */ import_jsx_runtime.jsx("g", {
+			className: "flow",
+			style: {
+				"--dx": `${ux * STEP}px`,
+				"--dy": `${uy * STEP}px`
+			},
+			children: out.map((p) => solid(`${Math.round(p.x)},${Math.round(p.y)}`, p.x, p.y, 10, [
+				[1, 0],
+				[-.1, 1],
+				[-.9, 1],
+				[.2, 0],
+				[-.9, -1],
+				[-.1, -1]
+			]))
+		}), far > 60 && seen(b.x, b.y) && solid("end", b.x - ux * 26, b.y - uy * 26, 17, [
+			[1.1, 0],
+			[-.3, 1],
+			[-.3, .4],
+			[-1.1, .4],
+			[-1.1, -.4],
+			[-.3, -.4],
+			[-.3, -1]
+		])]
+	});
+}
 function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onClear }) {
 	const box = import_react.useRef(null), drag = import_react.useRef(null);
 	const [scale, setScale] = import_react.useState({
@@ -20466,10 +20857,10 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 				backgroundImage: paper(src)
 			}
 		}, key);
-	}, start = homeMap(state.origin);
+	};
 	const tiles = LAND.flatMap((row, r) => [...row].map((c, i) => ({
 		key: `${r},${i}`,
-		src: `t-${GROUND[c]}.jpg`,
+		src: `g-${GROUND[c]}.jpg`,
 		x: i * 100,
 		y: r * 100
 	}))).filter((t) => left(t.x + 100 + FADE) > view.left - 40 && left(t.x - FADE) < view.left + view.width + 40 && top(t.y + 100 + FADE) > view.top - 40 && top(t.y - FADE) < view.top + view.height + 40);
@@ -20515,16 +20906,6 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 					children: [
 						tiles.map((t) => tile(t.key, t.src, t.x, t.y, false)),
 						tiles.map((t) => tile(`${t.key}s`, t.src, t.x, t.y, true)),
-						/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-							className: "land soft",
-							style: {
-								left: EDGE + start.x * zoom,
-								top: EDGE + start.y * zoom,
-								width: start.w * zoom,
-								height: start.h * zoom,
-								backgroundImage: paper("map.jpg")
-							}
-						}),
 						/* @__PURE__ */ import_jsx_runtime.jsx(Land, {
 							landAt: landXY,
 							home: state.origin,
@@ -20536,6 +20917,25 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 							edge: EDGE,
 							view
 						}),
+						/* @__PURE__ */ import_jsx_runtime.jsx("svg", {
+							className: "routes",
+							"aria-hidden": "true",
+							children: heroes.map((h) => {
+								const a = h.cityId === null ? Object.values(state.armies).find((a) => a.heroId === h.id) : void 0, p = a && armyAt(state, CONTENT, a), q = a && at(a.toId);
+								return a && p && q && !a.camped && a.arriveAt > state.tick && /* @__PURE__ */ import_jsx_runtime.jsx(Route, {
+									a: {
+										x: left(p.x),
+										y: top(p.y)
+									},
+									b: {
+										x: left(q.x),
+										y: top(q.y)
+									},
+									back: a.toId === a.homeId,
+									seen: (x, y) => x > view.left - 60 && x < view.left + view.width + 60 && y > view.top - 60 && y < view.top + view.height + 60
+								}, h.id);
+							})
+						}),
 						realms.filter((r) => !state.cities[r.id] && seen(at(r.id))).map((r) => {
 							const { ally, favor, vassal } = realmState(state, r.id);
 							return button(r.id, "city", castleArt(state, r.id), placeName(state, CONTENT, r.id), `${shield(r.id)}${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(" 시대", "")} Lv.${realmLevel(state, r)}${vassal ? " 속국" : ally ? state.league ? " 연합" : " 동맹" : ""}`, 72, tone(ally, favor, vassal));
@@ -20543,14 +20943,14 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 						Object.values(state.cities).map((c) => button(c.id, `city ${c.ownerId === me ? "mine" : ""}`, castleArt(state, c.id), c.name, `${shield(c.id)}${c.ownerId === me ? "내 성" : "적"} · ${num(headcount(c.troops))}명`, 88, c.ownerId === me ? void 0 : tone(false, 0))),
 						sites.map((d) => {
 							const x = state.sites[d.id], mine = ownerOf(state, d.id) === me;
-							return !siteGone(x) && button(d.id, mine ? "mine" : "site", art(siteKind(state, CONTENT, d.id).id, "", ""), placeName(state, CONTENT, d.id), `Lv.${x.level}${mine ? ` · 남은 ${short(siteLeft(state, CONTENT, x))}` : ""}`);
+							return !siteGone(x) && button(d.id, mine ? "mine" : "site", art(siteKind(state, CONTENT, d.id).id, "", ""), placeName(state, CONTENT, d.id), `Lv.${x.level}${mine ? `${garrison(state, CONTENT, d.id).length ? " 🛡️" : ""} · 남은 ${short(siteLeft(state, CONTENT, x))}` : ""}`);
 						}),
 						monsters.map((m) => {
 							const left = respawnIn(state, m.id);
 							return button(m.id, `beast${m.boss ? " boss" : ""}${left ? " slain" : ""}`, `${m.art}.webp`, m.name, left ? `${duration(left)} 뒤` : m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : 50);
 						}),
 						Object.values(state.foes).filter((f) => f.goneAt === null).map((f) => {
-							const def = foeHome(state, CONTENT, f), raid = state.cities[f.toId]?.ownerId === me, going = f.arriveAt > state.tick;
+							const def = foeHome(state, CONTENT, f), raid = ownerOf(state, f.toId) === me, going = f.arriveAt > state.tick;
 							return button(f.id, `foe${friendly(state, f.realmId) ? " ally" : ""}${going ? " riding" : ""}`, face({
 								raceId: def.raceId,
 								sex: f.sex,
@@ -20642,7 +21042,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 								value: h.level >= CONTENT.rules.heroMaxLevel ? xpNeeded(CONTENT, h.level) : h.xp,
 								"aria-hidden": "true"
 							}),
-							/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: h.cityId !== null ? h.name : Object.values(state.armies).some((a) => a.heroId === h.id && a.camped) ? "대기" : "파견" })
+							/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: h.cityId !== null ? h.name : Object.values(state.armies).some((a) => a.heroId === h.id && a.camped) ? "주둔" : "파견" })
 						]
 					})
 				}, h.id))
@@ -21896,7 +22296,10 @@ var mirrored = (id) => [...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 2 === 
 /** focus: 방금 지은 건물의 이름. 그 자리를 화면 가운데로 옮긴다 */
 function Village({ state, city, game, focus }) {
 	const [open, setOpen] = import_react.useState(null);
-	const [zoom, setZoom] = import_react.useState(.8);
+	const [scale, setScale] = import_react.useState({
+		zoom: .8,
+		middle: null
+	}), { zoom } = scale;
 	const box = import_react.useRef(null), glow = import_react.useRef(null), race = state.factions[city.ownerId].raceId, age = cityAge(state, CONTENT, city).id, tasks = cityTasks(state, city.id, "build");
 	const [view, setView] = import_react.useState({
 		w: 0,
@@ -21913,17 +22316,72 @@ function Village({ state, city, game, focus }) {
 	}, []);
 	const plan = layout(race, mirrored(city.id), (id) => building(id).size), spot = (id, plot) => plan.spots[id][plot];
 	const left = (x, y) => (x - y) * W / 2, top = (x, y) => (x + y - 40) * H / 2;
-	import_react.useEffect(() => {
-		const b = box.current, one = focus ? city.buildings[focus] : void 0, def = building(one?.defId ?? "town"), p = spot(def.id, one?.plot ?? 0), s = def.size / 2;
-		b.scrollLeft = b.scrollWidth / 2 + left(p.x + s, p.y + s) * zoom - b.clientWidth / 2;
-		b.scrollTop = b.scrollHeight / 2 + top(p.x + s, p.y + s) * zoom - b.clientHeight / 2;
-	}, [
-		zoom,
-		view,
+	const clamp = (z) => Math.max(.4, Math.min(1.8, z)), center = () => {
+		const b = box.current;
+		return [(b.scrollLeft + b.clientWidth / 2 - b.scrollWidth / 2) / zoom, (b.scrollTop + b.clientHeight / 2 - b.scrollHeight / 2) / zoom];
+	};
+	import_react.useEffect(() => setScale((s) => ({
+		...s,
+		middle: null
+	})), [
 		city.id,
 		race,
 		focus
 	]);
+	import_react.useLayoutEffect(() => {
+		const b = box.current, one = focus ? city.buildings[focus] : void 0, def = building(one?.defId ?? "town"), p = spot(def.id, one?.plot ?? 0), s = def.size / 2, [x, y] = scale.middle ?? [left(p.x + s, p.y + s), top(p.x + s, p.y + s)];
+		b.scrollLeft = b.scrollWidth / 2 + x * zoom - b.clientWidth / 2;
+		b.scrollTop = b.scrollHeight / 2 + y * zoom - b.clientHeight / 2;
+	}, [scale, view]);
+	import_react.useEffect(() => {
+		const b = box.current;
+		let pinch = null;
+		const touch = (e) => {
+			const around = b.firstElementChild;
+			if (e.touches.length !== 2) {
+				if (!pinch) return;
+				around.style.transform = "";
+				const { x, y, dx, dy, by } = pinch, [cx, cy] = center(), z = zoom * by, mx = x - b.clientWidth / 2, my = y - b.clientHeight / 2;
+				pinch = null;
+				delete b.dataset.pinch;
+				return setScale({
+					zoom: z,
+					middle: [cx + mx / zoom - (mx + dx) / z, cy + my / zoom - (my + dy) / z]
+				});
+			}
+			if (e.cancelable) e.preventDefault();
+			const r = b.getBoundingClientRect(), [p, q] = [e.touches[0], e.touches[1]], x = (p.clientX + q.clientX) / 2 - r.left, y = (p.clientY + q.clientY) / 2 - r.top, wide = Math.max(20, Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY));
+			if (!pinch) {
+				pinch = {
+					x,
+					y,
+					wide,
+					dx: 0,
+					dy: 0,
+					by: 1
+				};
+				b.dataset.pinch = "";
+				around.style.transformOrigin = `${x + b.scrollLeft}px ${y + b.scrollTop}px`;
+				return;
+			}
+			Object.assign(pinch, {
+				dx: x - pinch.x,
+				dy: y - pinch.y,
+				by: clamp(zoom * wide / pinch.wide) / zoom
+			});
+			around.style.transform = `translate(${pinch.dx}px, ${pinch.dy}px) scale(${pinch.by})`;
+		};
+		const names = [
+			"touchstart",
+			"touchmove",
+			"touchend",
+			"touchcancel"
+		];
+		for (const n of names) b.addEventListener(n, touch, { passive: false });
+		return () => {
+			for (const n of names) b.removeEventListener(n, touch);
+		};
+	}, [zoom]);
 	/** (x, y)에서 시작하는 바닥의 꼭짓점. up만큼 위로 솟은 모양도 만든다 */
 	const floor = (x, y, size, up = 0) => {
 		const cx = left(x, y), t = top(x, y), w = W / 2 * size, h = H * size;
@@ -22077,13 +22535,45 @@ function Village({ state, city, game, focus }) {
 											})
 										] }, key);
 									}),
+									spots.map(({ key, def, id, b, x, y }) => {
+										if (!b || !tasks.some((t) => t.at === id && t.finishAt !== null)) return null;
+										const w = Math.min(130, W * def.size * .72);
+										return /* @__PURE__ */ import_jsx_runtime.jsxs("g", {
+											className: "works",
+											transform: `translate(${left(x, y)} ${top(x, y) + H * def.size - W * def.size * .55})`,
+											children: [
+												/* @__PURE__ */ import_jsx_runtime.jsx("image", {
+													className: "saw",
+													href: "saw.webp",
+													x: -w * .95,
+													y: -w * .1,
+													width: w,
+													height: w
+												}),
+												/* @__PURE__ */ import_jsx_runtime.jsx("image", {
+													className: "hammer",
+													href: "hammer.webp",
+													x: -w * .1,
+													y: -w * .8,
+													width: w,
+													height: w
+												}),
+												/* @__PURE__ */ import_jsx_runtime.jsx("circle", {
+													className: "spark",
+													cx: w * .05,
+													cy: w * .1,
+													r: w * .16
+												})
+											]
+										}, key);
+									}),
 									spots.map(({ key, def, id, b, look, x, y }) => {
 										const task = tasks.find((t) => t.at === id), cx = left(x, y), base = top(x, y) + H * def.size;
 										if (b) return /* @__PURE__ */ import_jsx_runtime.jsx("text", {
 											x: cx,
 											y: base - 2,
 											className: "label",
-											children: task ? task.finishAt === null ? "대기" : duration(task.finishAt - state.tick) : `${upgradeBlock(state, CONTENT, city, id) ? "" : "▲ "}${b.level}`
+											children: task ? task.finishAt === null ? "대기" : duration(task.finishAt - state.tick) : `${upgradeBlock(state, CONTENT, city, id) ? "" : "▲ "}LV.${b.level}`
 										}, key);
 										return /* @__PURE__ */ import_jsx_runtime.jsxs("g", {
 											className: `sign ${look}`,
@@ -22131,13 +22621,19 @@ function Village({ state, city, game, focus }) {
 					className: "tools",
 					children: [/* @__PURE__ */ import_jsx_runtime.jsx("button", {
 						"aria-label": "작게 보기",
-						disabled: zoom <= .5,
-						onClick: () => setZoom((z) => Math.round((z - .2) * 10) / 10),
+						disabled: zoom <= .4,
+						onClick: () => setScale({
+							zoom: clamp(zoom - .2),
+							middle: center()
+						}),
 						children: "−"
 					}), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
 						"aria-label": "크게 보기",
-						disabled: zoom >= 1.5,
-						onClick: () => setZoom((z) => Math.round((z + .2) * 10) / 10),
+						disabled: zoom >= 1.8,
+						onClick: () => setScale({
+							zoom: clamp(zoom + .2),
+							middle: center()
+						}),
 						children: "+"
 					})]
 				})
@@ -22578,7 +23074,7 @@ function Army({ state, city, game }) {
 		out.map((a) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("h3", { children: [
 			state.heroes[a.heroId].name,
 			"의 부대 ",
-			/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: a.camped ? "들판에서 대기 중" : a.toId === a.homeId ? "돌아오는 중" : "파견 중" })
+			/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: a.camped ? heroDoing(state, state.heroes[a.heroId]) : a.toId === a.homeId ? "돌아오는 중" : "파견 중" })
 		] }), /* @__PURE__ */ import_jsx_runtime.jsx(Troops, {
 			troops: a.troops,
 			race: troopRace(state, city.ownerId)
@@ -23748,7 +24244,7 @@ function paint(g, W, H, t, ground, haze, actors, beats, r, night) {
 	});
 }
 // src/ui/War.tsx
-function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
+function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, onScene }) {
 	const [open, setOpen] = import_react.useState(null);
 	const [target, setTarget] = import_react.useState(null);
 	const [report, setReport] = import_react.useState(null);
@@ -23793,6 +24289,22 @@ function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
 		setSheet(null);
 		setOpen(null);
 	};
+	const touch = (id) => {
+		if (state.sites[id] && ownerOf(state, id) === me) {
+			pick(null);
+			setOpen(id);
+		} else {
+			pick(picked === id ? null : id);
+			look(spot(id));
+		}
+	};
+	import_react.useEffect(() => {
+		if (aim && exists(aim.id)) {
+			look(spot(aim.id));
+			if (state.sites[aim.id]) setOpen(aim.id);
+			else pick(aim.id);
+		}
+	}, [aim]);
 	const blocked = hero && recallBlock(state, hero.id);
 	const bubble = castle ? {
 		at: spot(castle.id),
@@ -23888,28 +24400,20 @@ function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
 			heroId,
 			bubble,
 			onClear: () => pick(null),
-			onOpen: (id) => {
-				if (state.sites[id] && ownerOf(state, id) === me) {
-					pick(null);
-					setOpen(id);
-				} else {
-					pick(picked === id ? null : id);
-					look(spot(id));
-				}
-			},
+			onOpen: touch,
 			onHero: (h, near) => {
 				setHeroId(h.id);
 				pick("hero");
 				if (!near) look(heroSpot(state, h));
 			},
 			tools: /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
-				/* @__PURE__ */ import_jsx_runtime.jsx("button", {
-					"aria-label": "내 성으로",
-					onClick: () => {
-						pick(null);
-						look(spot(cityId));
-					},
-					children: "🏰"
+				/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+					className: "home",
+					onClick: () => onEnter(cityId),
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+						"aria-hidden": "true",
+						children: "🏰"
+					}), "성"]
 				}),
 				/* @__PURE__ */ import_jsx_runtime.jsx("button", {
 					"aria-label": "찾아가기",
@@ -23971,8 +24475,9 @@ function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
 							children: "보기"
 						})] }, id)), armies.map((a) => {
 							if (a.camped) return /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
+								heroDoing(state, state.heroes[a.heroId]),
+								" · ",
 								state.heroes[a.heroId].name,
-								" · 들판에서 대기 중",
 								/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: troopText(a.troops, troopRace(state, a.ownerId)) })
 							] }) }, a.id);
 							const total = a.arriveAt - a.departAt, left = Math.max(0, a.arriveAt - state.tick);
@@ -24085,6 +24590,7 @@ function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
 			children: /* @__PURE__ */ import_jsx_runtime.jsx(Site, {
 				state,
 				site,
+				game,
 				onGo: () => attack(site.id)
 			})
 		}),
@@ -24134,7 +24640,7 @@ function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
 			})
 		}),
 		target && exists(target.id) && /* @__PURE__ */ import_jsx_runtime.jsxs(Sheet, {
-			title: `${ownerOf(state, target.id) === me ? "이동" : "출정"}: ${placeName(state, CONTENT, target.id)}`,
+			title: `${ownerOf(state, target.id) !== me ? "출정" : state.sites[target.id] ? "주둔" : "이동"}: ${placeName(state, CONTENT, target.id)}`,
 			onClose: done,
 			children: [ownerOf(state, target.id) !== me && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
 				className: "pick",
@@ -24165,7 +24671,7 @@ function War({ state, game, busy, cityId, fresh, onRead, onEnter, onScene }) {
 		report && /* @__PURE__ */ import_jsx_runtime.jsxs(Sheet, {
 			title: `${report.title} 전투`,
 			onClose: () => setReport(null),
-			children: [/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+			children: [report.rounds.length > 0 && /* @__PURE__ */ import_jsx_runtime.jsx("button", {
 				className: "primary",
 				onClick: () => {
 					setReport(null);
@@ -24363,7 +24869,7 @@ function Find({ state, onGo }) {
 				raceId: foeHome(state, CONTENT, f).raceId,
 				sex: f.sex,
 				face: lordFace(CONTENT, f.realmId)
-			}), `${f.name} Lv.${f.level}`, `${placeName(state, CONTENT, f.realmId)}의 부대 ${num(headcount(f.troops))}명${state.cities[f.toId]?.ownerId === state.playerFactionId ? ` · ${duration(f.arriveAt - state.tick)} 뒤 ${state.cities[f.toId].name} 공격` : ""}`))
+			}), `${f.name} Lv.${f.level}`, `${placeName(state, CONTENT, f.realmId)}의 부대 ${num(headcount(f.troops))}명${ownerOf(state, f.toId) === state.playerFactionId ? ` · ${duration(f.arriveAt - state.tick)} 뒤 ${state.cities[f.toId].name} 공격` : ""}`))
 		})] }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "보스(단계마다 가장 가까운 곳)" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
@@ -24388,9 +24894,9 @@ function Find({ state, onGo }) {
 	] });
 }
 /** 숲이나 광산 한 곳: 레벨, 매장량, 분당 생산과 지키는 몬스터 */
-function Site({ state, site, onGo }) {
+function Site({ state, site, game, onGo }) {
 	const kind = siteKind(state, CONTENT, site.id), { perMinute, reserve } = kind.levels[site.level - 1], resource = CONTENT.resources.find((r) => r.id === kind.resourceId), left = siteLeft(state, CONTENT, site);
-	const city = site.cityId ? state.cities[site.cityId] : null, prey = preyAt(state, CONTENT, site.id);
+	const city = site.cityId ? state.cities[site.cityId] : null, prey = preyAt(state, CONTENT, site.id), guards = garrison(state, CONTENT, site.id);
 	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
 		/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 			className: "realm",
@@ -24428,6 +24934,32 @@ function Site({ state, site, onGo }) {
 			" 모두 캐면 사라지고, 얼마 뒤 월드맵의 다른 곳에 새로 생깁니다.",
 			kind.find && ` ${CONTENT.resources.find((r) => r.id === kind.find.resourceId).name}도 한 시간에 ${kind.find.base + kind.find.perLevel * (site.level - 1)}개쯤 나옵니다.`
 		] }) }),
+		city && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
+			/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "지키는 부대" }),
+			guards.length ? /* @__PURE__ */ import_jsx_runtime.jsx("ul", {
+				className: "choices",
+				children: guards.map((a) => /* @__PURE__ */ import_jsx_runtime.jsxs("li", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
+					/* @__PURE__ */ import_jsx_runtime.jsxs("b", { children: [
+						state.heroes[a.heroId].name,
+						" Lv.",
+						state.heroes[a.heroId].level
+					] }),
+					/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
+					/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: troopText(a.troops, troopRace(state, a.ownerId)) })
+				] }), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+					onClick: () => game.command({
+						type: "recall",
+						heroId: a.heroId
+					}),
+					children: "회군하기"
+				})] }, a.id))
+			}) : /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: "없습니다. 적이 오면 싸우지 못하고 빼앗깁니다." }),
+			/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+				className: "primary",
+				onClick: onGo,
+				children: "부대 주둔시키기"
+			})
+		] }),
 		!city && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
 			/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "지키는 몬스터" }),
 			/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
@@ -24737,7 +25269,7 @@ function Send({ state, game, toId, first, onDone }) {
 				if (r.ok) onDone();
 				else setError(r.reason);
 			},
-			children: mine ? "병력 옮기기" : "공격하러 가기"
+			children: mine ? state.sites[toId] ? "주둔하러 가기" : "병력 옮기기" : "공격하러 가기"
 		}),
 		(error || block) && /* @__PURE__ */ import_jsx_runtime.jsx("p", {
 			className: "short",
@@ -24747,6 +25279,7 @@ function Send({ state, game, toId, first, onDone }) {
 	] });
 }
 function Battle({ state, r }) {
+	const post = !!r.rival && !!state.sites[r.placeId];
 	const field = !r.defend && !!r.rival && r.title === r.rival.name, fell = r.wall?.left === 0, prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? "");
 	const enemy = (t) => prey ? t[prey.id] ? `${prey.name}${prey.count > 1 ? ` ${t[prey.id]}마리` : ""}` : "없음" : troopText(t, r.rival?.raceId ?? realm(state, CONTENT, r.placeId)?.raceId ?? "human");
 	const rounds = [[headcount(r.sent), headcount(r.enemy)], ...r.rounds];
@@ -24754,7 +25287,7 @@ function Battle({ state, r }) {
 	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
 		/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsx("b", {
 			className: r.won ? "ready" : "short",
-			children: r.defend ? r.won ? "성을 지켜 냈습니다." : fell ? "성이 함락됐습니다. 영웅들은 다른 성으로 물러났습니다." : "성을 지키지 못해 자원을 빼앗겼습니다." : r.won ? field ? "들판의 싸움에서 이겼습니다. 부대는 들판에서 기다립니다." : state.sites[r.placeId] ? "승리. 이곳을 차지해 캐기 시작했습니다. 부대는 들판에서 기다립니다." : prey ? "사냥에 성공했습니다. 부대는 들판에서 기다립니다." : fell ? "성을 함락했습니다. 부대는 돌아가고 성은 비어 있습니다. 보호막이 있는 동안 병력을 보내세요." : r.wall ? "승리. 약탈한 자원을 들고 돌아옵니다. 성에 도착하면 창고에 들어갑니다." : "승리. 부대는 들판에서 기다립니다." : "패배. 병력을 모두 잃고 영웅만 돌아옵니다."
+			children: post ? r.won ? "빼앗으러 온 적을 물리쳤습니다. 부대는 그대로 지킵니다." : r.defend ? "지키는 부대가 없어 이곳을 빼앗겼습니다." : "지키던 부대가 져서 이곳을 빼앗겼습니다. 병력을 모두 잃고 영웅만 돌아옵니다." : r.defend ? r.won ? "성을 지켜 냈습니다." : fell ? "성이 함락됐습니다. 영웅들은 다른 성으로 물러났습니다." : "성을 지키지 못해 자원을 빼앗겼습니다." : r.won ? field ? "들판의 싸움에서 이겼습니다. 부대는 성으로 돌아옵니다." : state.sites[r.placeId] ? "승리. 이곳을 차지해 캐기 시작했습니다. 부대는 성으로 돌아옵니다. 지키려면 이곳을 눌러 주둔시키세요." : prey ? "사냥에 성공했습니다. 부대는 성으로 돌아옵니다." : fell ? "성을 함락했습니다. 부대는 돌아가고 성은 비어 있습니다. 보호막이 있는 동안 병력을 보내세요." : r.wall ? "승리. 약탈한 자원을 들고 돌아옵니다. 성에 도착하면 창고에 들어갑니다." : "승리. 부대는 성으로 돌아옵니다." : "패배. 병력을 모두 잃고 영웅만 돌아옵니다."
 		}) }),
 		/* @__PURE__ */ import_jsx_runtime.jsxs("table", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("thead", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("tr", { children: [
 			/* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "병력" }),
@@ -24796,7 +25329,7 @@ function Battle({ state, r }) {
 			className: "items",
 			children: r.items.map((x) => /* @__PURE__ */ import_jsx_runtime.jsx(ItemCard, { item: x }, x.id))
 		})] }),
-		r.defend && !r.won && /* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["빼앗긴 자원: ", amountText(r.loot)] }),
+		r.defend && !r.won && !post && /* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: ["빼앗긴 자원: ", amountText(r.loot)] }),
 		/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
 			r.heroName || "지키는 영웅이 없었습니다.",
 			r.heroName && ` 경험치 +${num(r.xp)}`,
@@ -24823,6 +25356,7 @@ function App({ game }) {
 	const [cityId, setCityId] = import_react.useState("");
 	const [menu, setMenu] = import_react.useState(false);
 	const [tavern, setTavern] = import_react.useState(false);
+	const [aim, setAim] = import_react.useState(null);
 	const [inside, setInside] = import_react.useState(false);
 	const [seen, setSeen] = import_react.useState(() => game.state?.reports[0]?.id);
 	const [scene, setScene] = import_react.useState(null);
@@ -24838,9 +25372,10 @@ function App({ game }) {
 	] });
 	const mine = Object.values(s.cities).filter((c) => c.ownerId === s.playerFactionId);
 	const last = s.reports[0]?.id;
+	const taken = s.reports[0] && !s.reports[0].rounds.length && s.sites[s.reports[0].placeId] && seen !== last ? s.reports[0] : void 0, [enemy, ...more] = threats(s);
 	if (played !== last) {
 		setPlayed(last);
-		if (last && s.tick - s.reports[0].tick < 5 && !scene) setScene(s.reports[0]);
+		if (last && s.tick - s.reports[0].tick < 5 && !scene && !taken) setScene(s.reports[0]);
 	}
 	const city = mine.find((c) => c.id === cityId) ?? mine[0];
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("main", {
@@ -24854,6 +25389,7 @@ function App({ game }) {
 				state: s,
 				game,
 				busy: !!scene,
+				aim,
 				cityId: city.id,
 				fresh: seen !== last,
 				onRead: () => setSeen(last),
@@ -24866,7 +25402,8 @@ function App({ game }) {
 			/* @__PURE__ */ import_jsx_runtime.jsxs("header", { children: [
 				/* @__PURE__ */ import_jsx_runtime.jsx(Resources, {
 					state: s,
-					city
+					city,
+					inside
 				}),
 				inside && /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 					className: "title",
@@ -24883,7 +25420,7 @@ function App({ game }) {
 						/* @__PURE__ */ import_jsx_runtime.jsx("span", { children: ageName(cityAge(s, CONTENT, city).id) }),
 						/* @__PURE__ */ import_jsx_runtime.jsx("button", {
 							onClick: () => setInside(false),
-							children: "🗺️ 나가기"
+							children: "🗺️ 월드"
 						}),
 						/* @__PURE__ */ import_jsx_runtime.jsx("button", {
 							onClick: () => setMenu(true),
@@ -24898,6 +25435,45 @@ function App({ game }) {
 						onClick: game.save,
 						children: "다시 저장"
 					})]
+				}),
+				enemy && /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+					className: "alert raid",
+					role: "alert",
+					children: [
+						"⚠️ 적 ",
+						enemy.name,
+						" Lv.",
+						enemy.level,
+						"의 부대가 ",
+						josa(`${placeName(s, CONTENT, enemy.toId)}을(를)`),
+						" ",
+						s.sites[enemy.toId] ? "차지하러" : "공격하러",
+						" 옵니다 · ",
+						duration(enemy.arriveAt - s.tick),
+						" 뒤",
+						more.length > 0 && ` (그 밖에 ${more.length}부대)`,
+						" ",
+						/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							onClick: () => {
+								setInside(false);
+								setAim({ id: enemy.toId });
+							},
+							children: "가 보기"
+						})
+					]
+				}),
+				taken && /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+					className: "alert raid",
+					role: "alert",
+					children: [
+						"지키는 부대가 없어 ",
+						josa(`${taken.title}을(를)`),
+						" 적에게 빼앗겼습니다. ",
+						/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							onClick: () => setSeen(last),
+							children: "확인"
+						})
+					]
 				}),
 				s.freeHire && city.tavern && !tavern && /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
 					className: "alert",
@@ -24959,13 +25535,14 @@ function App({ game }) {
 		]
 	});
 }
-/** 가진 자원. 모든 성의 것을 더한 값이다. 자세한 것은 재정 탭에 있다 */
-function Resources({ state, city }) {
+/** 가진 자원. 모든 성의 것을 더한 값이다. 성 안에서는 그 성의 인구도 보인다. 자세한 것은 재정 탭에 있다 */
+function Resources({ state, city, inside }) {
+	const room = cityStats(state, CONTENT, city).popCap ?? 0;
 	const all = stock(state, city);
-	return /* @__PURE__ */ import_jsx_runtime.jsx("ul", {
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("ul", {
 		className: "resources",
 		"aria-label": "가진 자원",
-		children: CONTENT.resources.filter((r) => meets(state, CONTENT, city, {
+		children: [CONTENT.resources.filter((r) => meets(state, CONTENT, city, {
 			type: "age",
 			id: r.ageId
 		}) || (all[r.id] ?? 0) > 0).map((r) => /* @__PURE__ */ import_jsx_runtime.jsxs("li", {
@@ -24974,7 +25551,16 @@ function Resources({ state, city }) {
 				"aria-hidden": "true",
 				children: /* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: r })
 			}), /* @__PURE__ */ import_jsx_runtime.jsx("b", { children: short(all[r.id] ?? 0) })]
-		}, r.id))
+		}, r.id)), inside && /* @__PURE__ */ import_jsx_runtime.jsxs("li", {
+			"aria-label": `인구 ${num(city.population)}, 최대 ${num(room)}`,
+			children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+				"aria-hidden": "true",
+				children: "👥"
+			}), /* @__PURE__ */ import_jsx_runtime.jsx("b", {
+				className: city.population >= room ? "short" : "",
+				children: short(city.population)
+			})]
+		})]
 	});
 }
 /** 종족 목록. 누르면 고른 것을 알려 준다 */
