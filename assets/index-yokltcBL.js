@@ -19834,8 +19834,17 @@ var Air = import_react.memo(function Air({ race }) {
 		]
 	});
 });
-// src/ui/Land.tsx
-var X$1 = 8, Y$1 = 12, TILE$1 = 100, FADE$1 = 15;
+/** 땅 그림 한 장의 크기(px). 월드맵을 넓혀도 그림은 늘리지 않고 더 깐다. 시작하는 땅의 그림(map.jpg)은 그 한가운데에 둘레 120, 180px이 섞이게 놓는다 */
+var TW = 800, TH = 1200;
+var homeMap = (home) => {
+	const w = TW * 1.3, h = TH * 1.3;
+	return {
+		x: (home.x + 50) * 18 - w / 2,
+		y: (home.y + 50) * 27 - h / 2,
+		w,
+		h
+	};
+};
 var W$1 = 400, H$1 = 600, PAD = 80, CELL = 8, RISE = 54, GW = 560 / CELL, GH = 760 / CELL;
 var RIVER_HALF = 21;
 /** 그림의 밝기를 높이로 보고 노멀 맵과 거칠기로 빛을 입힌 땅 */
@@ -19871,9 +19880,9 @@ var alpha = (f) => {
 /** 조각 하나를 그린다. turn: 차례를 기다린다. 오래 걸리는 일 사이마다 불러 화면에 틈을 준다. k: 1px의 화소 수 */
 async function paint$1(at, cx, cy, k, turn) {
 	const l = cx * W$1 - PAD, t = cy * H$1 - PAD, w = 560, h = 760, ox = l / CELL, oy = t / CELL;
-	const wx = noise("borderx", GW, GH, 34, 3, ox, oy), wy = noise("bordery", GW, GH, 34, 3, ox, oy), names = [], what = /* @__PURE__ */ new Uint8Array(6650);
+	const wx = noise("borderx", GW, GH, 34, 3, ox, oy), wy = noise("bordery", GW, GH, 34, 3, ox, oy), start = homeMap(at.home), names = [], what = /* @__PURE__ */ new Uint8Array(6650);
 	for (let i = 0; i < what.length; i++) {
-		const x = (l + (i % GW + .5) * CELL) / X$1 + (wx[i] - .94) * 26, y = (t + (Math.floor(i / GW) + .5) * CELL) / Y$1 + (wy[i] - .94) * 26, name = x >= at.home.x && x < at.home.x + TILE$1 && y >= at.home.y && y < at.home.y + TILE$1 ? "home" : at.landAt(x, y);
+		const x = l + (i % GW + .5) * CELL + (wx[i] - .94) * 210, y = t + (Math.floor(i / GW) + .5) * CELL + (wy[i] - .94) * 310, name = Math.abs(x - start.x - start.w / 2) < TW / 2 && Math.abs(y - start.y - start.h / 2) < TH / 2 ? "home" : at.landAt(x / 18, y / 27);
 		let n = names.indexOf(name);
 		if (n < 0) n = names.push(name) - 1;
 		what[i] = n;
@@ -19893,7 +19902,7 @@ async function paint$1(at, cx, cy, k, turn) {
 	};
 	const share = names.map((_, n) => blur(n)), mix = (i, f) => names.reduce((s, name, n) => s + share[n][i] * f(name === "home" ? "meadow" : name), 0);
 	const near = at.spots.filter(([x, y]) => x > l - 130 && x < l + w + 130 && y > t - 130 && y < t + h + 130), river = at.river.filter(([x], i) => (at.river[i + 1]?.[0] ?? x) > l - 200 && (at.river[i - 1]?.[0] ?? x) < l + w + 200);
-	let trees = groves(l - 60, t - 20, l + w + 60, t + h + 110, (x, y) => at.landAt(x / X$1, y / Y$1), near, river);
+	let trees = groves(l - 60, t - 20, l + w + 60, t + h + 110, (x, y) => at.landAt(x / 18, y / 27), near, river);
 	const files = [.../* @__PURE__ */ new Set([...names.map((n) => n === "home" ? "map.jpg" : `t-${n}.jpg`), ...trees.filter((o) => o.n).map((o) => `v-${WILDS[o.land].race}-${o.n}.webp`)])], got = new Map(await Promise.all(files.map(async (f) => [f, await load$1(f)])));
 	if (!await turn()) return null;
 	const [c, g] = sheet(w * k, h * k);
@@ -19904,12 +19913,12 @@ async function paint$1(at, cx, cy, k, turn) {
 		if (!i) return;
 		const s = skin(i), [layer, q] = n ? sheet(w * k, h * k) : [c, g];
 		q.setTransform(k, 0, 0, k, -l * k, -t * k);
-		if (name === "home") q.drawImage(s, (at.home.x - FADE$1) * X$1, (at.home.y - FADE$1) * Y$1, 1040, 1560);
+		if (name === "home") q.drawImage(s, start.x, start.y, start.w, start.h);
 		else {
 			const tiles = (q, off) => {
-				for (let r = Math.floor(t / 1200 - off); (r + off) * TILE$1 * Y$1 < t + h; r++) for (let o = Math.floor(l / 800 - off); (o + off) * TILE$1 * X$1 < l + w; o++) {
+				for (let r = Math.floor(t / TH - off); (r + off) * TH < t + h; r++) for (let o = Math.floor(l / TW - off); (o + off) * TW < l + w; o++) {
 					q.save();
-					q.translate((o + off + .5) * TILE$1 * X$1, (r + off + .5) * TILE$1 * Y$1);
+					q.translate((o + off + .5) * TW, (r + off + .5) * TH);
 					q.scale(o % 2 ? -1 : 1, r % 2 ? -1 : 1);
 					q.drawImage(s, -400.5, -600.5, 801, 1201);
 					q.restore();
@@ -19922,7 +19931,7 @@ async function paint$1(at, cx, cy, k, turn) {
 			oq.globalCompositeOperation = "destination-in";
 			oq.imageSmoothingQuality = "high";
 			oq.drawImage(alpha((i) => {
-				const x = ((l + (i % GW + .5) * CELL) / X$1 + (wx[i] - .94) * 30) / TILE$1, y = ((t + (Math.floor(i / GW) + .5) * CELL) / Y$1 + (wy[i] - .94) * 30) / TILE$1;
+				const x = (l + (i % GW + .5) * CELL + (wx[i] - .94) * 240) / TW, y = (t + (Math.floor(i / GW) + .5) * CELL + (wy[i] - .94) * 360) / TH;
 				return 1.9 - Math.min(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y))) * 11;
 			}), l, t, w, h);
 			q.drawImage(over, l, t, w, h);
@@ -20116,7 +20125,7 @@ var Chunk = import_react.memo(function Chunk({ at, mark, cx, cy, k }) {
 });
 /** zoom에 맞춰 늘린 월드맵의 땅. fixed: 게임 내내 그대로인 자리. 강은 이것만 비켜 가므로 길이 바뀌지 않는다. edge: 세계 둘레의 여백(px), view: 보이는 곳 */
 function Land({ landAt, home, fixed, spots, width, height, zoom, edge, view }) {
-	const all = JSON.stringify([home, spots]), river = import_react.useMemo(() => riverLine(fixed, width * X$1, height * Y$1), [home.x, home.y]), at = import_react.useMemo(() => ({
+	const all = JSON.stringify([home, spots]), river = import_react.useMemo(() => riverLine(fixed, width * 18, height * 27), [home.x, home.y]), at = import_react.useMemo(() => ({
 		landAt,
 		home,
 		spots,
@@ -20124,7 +20133,7 @@ function Land({ landAt, home, fixed, spots, width, height, zoom, edge, view }) {
 	}), [all, river]);
 	const w = W$1 * zoom, h = H$1 * zoom, k = zoom < .6 ? .75 : 1.25, out = [];
 	if (!view.width) return null;
-	for (let cy = Math.max(0, Math.floor((view.top - edge - h * .3) / h)); cy * H$1 < height * Y$1 && cy * h + edge < view.top + view.height + h * .3; cy++) for (let cx = Math.max(0, Math.floor((view.left - edge - w * .3) / w)); cx * W$1 < width * X$1 && cx * w + edge < view.left + view.width + w * .3; cx++) out.push([cx, cy]);
+	for (let cy = Math.max(0, Math.floor((view.top - edge - h * .3) / h)); cy * H$1 < height * 27 && cy * h + edge < view.top + view.height + h * .3; cy++) for (let cx = Math.max(0, Math.floor((view.left - edge - w * .3) / w)); cx * W$1 < width * 18 && cx * w + edge < view.left + view.width + w * .3; cx++) out.push([cx, cy]);
 	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [out.map(([cx, cy]) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 		className: "chunk",
 		style: {
@@ -20148,7 +20157,12 @@ function Land({ landAt, home, fixed, spots, width, height, zoom, edge, view }) {
 			cy,
 			k
 		})]
-	}, `${cx},${cy}`)), /* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "rim" })] });
+	}, `${cx},${cy}`)), [
+		"top",
+		"right",
+		"bottom",
+		"left"
+	].map((s) => /* @__PURE__ */ import_jsx_runtime.jsx("i", { className: `rim ${s}` }, s))] });
 }
 /** 이 조각을 지나는 강 */
 var Water = import_react.memo(function Water({ at, cx, cy }) {
@@ -20165,7 +20179,7 @@ var Water = import_react.memo(function Water({ at, cx, cy }) {
 	});
 });
 // src/ui/World.tsx
-var X = 8, Y = 12, TILE = 100, FADE = 15, EDGE = 60;
+var FADE = 15, EDGE = 60;
 /** 땅의 모양. 한 글자가 땅 그림 한 장이다. 월드맵을 넓히면 줄과 칸을 더한다 */
 var LAND = [
 	"iiissffff",
@@ -20197,7 +20211,7 @@ var LANDS = {
 	lava: "용암 지대"
 };
 /** 이 자리의 땅. 시작하는 땅은 늘 초원이다 */
-var landOf = (state, p) => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? "meadow" : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? "m"];
+var landOf = (state, p) => p.x >= state.origin.x && p.x < state.origin.x + 100 && p.y >= state.origin.y && p.y < state.origin.y + 100 ? "meadow" : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / 100)))]?.[Math.max(0, Math.floor(p.x / 100))] ?? "m"];
 var landAt = (state, id) => landOf(state, position(state, CONTENT, id));
 /** 성 이름의 글자색. 동맹은 파랑, 속국은 보라, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
 var tone = (ally, favor, vassal = false) => vassal ? "#d3a6ff" : ally ? "#7fb4ff" : favor >= 100 ? "#8fe3ff" : `color-mix(in srgb, #fff ${favor}%, #ff6a5c)`;
@@ -20230,7 +20244,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 	});
 	const [flash, setFlash] = import_react.useState({});
 	const me = state.playerFactionId, { realms, monsters, sites, world } = scenario(state, CONTENT), size = world;
-	const ax = X * zoom, ay = Y * zoom, left = (x) => EDGE + x * ax, top = (y) => EDGE + y * ay;
+	const ax = 18 * zoom, ay = 27 * zoom, left = (x) => EDGE + x * ax, top = (y) => EDGE + y * ay;
 	const night = isNight(state, CONTENT);
 	const heroes = Object.values(state.heroes).filter((h) => h.ownerId === me);
 	const look = () => {
@@ -20270,8 +20284,8 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 			setScale({
 				zoom: z,
 				middle: {
-					x: from.x - (p.x - b.clientWidth / 2) / (X * z),
-					y: from.y - (p.y - b.clientHeight / 2) / (Y * z)
+					x: from.x - (p.x - b.clientWidth / 2) / (18 * z),
+					y: from.y - (p.y - b.clientHeight / 2) / (27 * z)
 				}
 			});
 		};
@@ -20334,7 +20348,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 		y
 	}), px = (d) => {
 		const p = at(d.id);
-		return [p.x * X, p.y * Y];
+		return [p.x * 18, p.y * 27];
 	}, fixed = [
 		...scenario(state, CONTENT).cities,
 		...realms,
@@ -20362,6 +20376,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 			children: [/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src }), /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: name }), /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: about })] })]
 		}, id);
 	};
+	const paper = (src) => `${night ? "linear-gradient(#080e3480, #080e3480), " : ""}url(${src})`;
 	const tile = (key, src, x, y, soft) => {
 		const o = soft ? FADE : 0;
 		return /* @__PURE__ */ import_jsx_runtime.jsx("div", {
@@ -20369,18 +20384,18 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 			style: {
 				left: left(x - o),
 				top: top(y - o),
-				width: (TILE + 2 * o) * ax + 1,
-				height: (TILE + 2 * o) * ay + 1,
-				backgroundImage: `url(${src})`
+				width: (100 + 2 * o) * ax + 1,
+				height: (100 + 2 * o) * ay + 1,
+				backgroundImage: paper(src)
 			}
 		}, key);
-	};
+	}, start = homeMap(state.origin);
 	const tiles = LAND.flatMap((row, r) => [...row].map((c, i) => ({
 		key: `${r},${i}`,
 		src: `t-${GROUND[c]}.jpg`,
-		x: i * TILE,
-		y: r * TILE
-	}))).filter((t) => left(t.x + TILE + FADE) > view.left - 40 && left(t.x - FADE) < view.left + view.width + 40 && top(t.y + TILE + FADE) > view.top - 40 && top(t.y - FADE) < view.top + view.height + 40);
+		x: i * 100,
+		y: r * 100
+	}))).filter((t) => left(t.x + 100 + FADE) > view.left - 40 && left(t.x - FADE) < view.left + view.width + 40 && top(t.y + 100 + FADE) > view.top - 40 && top(t.y - FADE) < view.top + view.height + 40);
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 		className: "worldbox",
 		children: [
@@ -20423,8 +20438,16 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 					children: [
 						tiles.map((t) => tile(t.key, t.src, t.x, t.y, false)),
 						tiles.map((t) => tile(`${t.key}s`, t.src, t.x, t.y, true)),
-						tile("home", "map.jpg", state.origin.x, state.origin.y, true),
-						night && /* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "dark" }),
+						/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+							className: "land soft",
+							style: {
+								left: EDGE + start.x * zoom,
+								top: EDGE + start.y * zoom,
+								width: start.w * zoom,
+								height: start.h * zoom,
+								backgroundImage: paper("map.jpg")
+							}
+						}),
 						/* @__PURE__ */ import_jsx_runtime.jsx(Land, {
 							landAt: landXY,
 							home: state.origin,
@@ -22179,12 +22202,34 @@ function Town({ state, city, game }) {
 		] }) : /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: "최고 레벨입니다." })]
 	});
 }
-/** 지을 수 있는 건물. 회색: 레벨이나 시대 같은 조건이 부족함, 붉은색: 자원만 부족함, 제 색: 지을 수 있음 */
+/** 지은 건물 모두와 새로 지을 수 있는 건물. 회색: 레벨이나 시대 같은 조건이 부족함, 붉은색: 자원만 부족함, 제 색: 바로 할 수 있음 */
 function Build({ state, city, game, onBuilt }) {
-	const [open, setOpen] = import_react.useState(null);
+	const [open, setOpen] = import_react.useState(null), [at, setAt] = import_react.useState(null);
 	const race = state.factions[city.ownerId].raceId, tasks = cityTasks(state, city.id, "build"), full = tasks.length >= city.slots.build, held = stock(state, city);
 	const list = CONTENT.buildings.filter((d) => d.plots.length > 1 || !Object.values(city.buildings).some((b) => b.defId === d.id));
-	const look = (d) => !buildBlock(state, CONTENT, city, d.id) ? "can" : full || !openPlots(CONTENT, city, d.id).length || d.levels[0].requires.some((r) => !meets(state, CONTENT, city, r)) ? "no" : "poor";
+	const look = (d, level, block) => !block ? "can" : full || !d.levels[level] || d.levels[level].requires.some((r) => !meets(state, CONTENT, city, r)) ? "no" : "poor";
+	const card = (key, d, level, look, note, onClick) => {
+		const cost = d.levels[level]?.cost ?? {};
+		return /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+			className: look,
+			onClick,
+			children: [
+				/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src: art(d.id, race, cityAge(state, CONTENT, city).id) }),
+				/* @__PURE__ */ import_jsx_runtime.jsxs("b", { children: [d.name, level > 0 && ` Lv.${level}`] }),
+				/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: CONTENT.resources.filter((r) => cost[r.id]).map((r) => /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+					className: (held[r.id] ?? 0) < cost[r.id] ? "short" : "",
+					children: [/* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: r }), short(cost[r.id])]
+				}, r.id)) }),
+				/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: note })
+			]
+		}) }, key);
+	};
+	const built = CONTENT.buildings.filter((d) => d.id !== "town").flatMap((d) => Object.entries(city.buildings).filter(([, b]) => b.defId === d.id).sort((a, b) => b[1].level - a[1].level).map(([at, b]) => ({
+		at,
+		d,
+		level: b.level
+	})));
+	const picked = built.find((b) => b.at === at);
 	const def = CONTENT.buildings.find((b) => b.id === open);
 	const cmd = (id) => ({
 		type: "build",
@@ -22212,26 +22257,23 @@ function Build({ state, city, game, onBuilt }) {
 				game
 			})]
 		}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "건물 올리기" }),
+		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
+			className: "shelf",
+			children: built.map(({ at, d, level }) => {
+				const task = tasks.find((t) => t.at === at), s = look(d, level, upgradeBlock(state, CONTENT, city, at));
+				return card(at, d, level, task ? "can" : s, task ? task.finishAt === null ? "순서 대기" : `${duration(task.finishAt - state.tick)} 남음` : !d.levels[level] ? "최고 레벨" : s === "can" ? "올릴 수 있음" : s === "poor" ? "자원 부족" : full ? "건설 칸이 참" : "조건 부족", () => setAt(at));
+			})
+		}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "새로 짓기" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
 			className: "shelf",
 			children: list.map((d) => {
-				const s = look(d), cost = d.levels[0].cost;
-				return /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
-					className: s,
-					onClick: () => s === "can" && game.command(cmd(d.id)).ok ? onBuilt() : setOpen(d.id),
-					children: [
-						/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src: art(d.id, race, cityAge(state, CONTENT, city).id) }),
-						/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: d.name }),
-						/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: CONTENT.resources.filter((r) => cost[r.id]).map((r) => /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
-							className: (held[r.id] ?? 0) < cost[r.id] ? "short" : "",
-							children: [/* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: r }), short(cost[r.id])]
-						}, r.id)) }),
-						/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: s === "can" ? "지을 수 있음" : s === "poor" ? "자원 부족" : full ? "건설 칸이 참" : openPlots(CONTENT, city, d.id).length ? "조건 부족" : "빈자리 없음" })
-					]
-				}) }, d.id);
+				const room = openPlots(CONTENT, city, d.id).length, s = room ? look(d, 0, buildBlock(state, CONTENT, city, d.id)) : "no";
+				return card(d.id, d, 0, s, s === "can" ? "지을 수 있음" : s === "poor" ? "자원 부족" : full ? "건설 칸이 참" : room ? "조건 부족" : "빈자리 없음", () => s === "can" && game.command(cmd(d.id)).ok ? onBuilt() : setOpen(d.id));
 			})
 		}),
-		/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "누르면 마을의 정해진 자리에 바로 짓습니다. 마을에서 빈자리를 눌러 지어도 됩니다. 석재와 더 많은 목재는 월드맵의 광산과 숲을 차지해 얻습니다." }) }),
+		/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "새로 지을 건물을 누르면 마을의 정해진 자리에 바로 짓습니다. 마을에서 빈자리를 눌러 지어도 됩니다. 석재와 더 많은 목재는 월드맵의 광산과 숲을 차지해 얻습니다." }) }),
 		def && /* @__PURE__ */ import_jsx_runtime.jsx(Sheet, {
 			title: def.name,
 			onClose: () => setOpen(null),
@@ -22245,7 +22287,25 @@ function Build({ state, city, game, onBuilt }) {
 				cmd: cmd(def.id),
 				onDone: onBuilt
 			})
-		}, def.id)
+		}, def.id),
+		picked && /* @__PURE__ */ import_jsx_runtime.jsx(Sheet, {
+			title: `${picked.d.name} Lv.${picked.level}`,
+			onClose: () => setAt(null),
+			children: /* @__PURE__ */ import_jsx_runtime.jsx(Building, {
+				def: picked.d,
+				level: picked.level,
+				block: upgradeBlock(state, CONTENT, city, picked.at),
+				state,
+				city,
+				game,
+				cmd: {
+					type: "upgrade",
+					cityId: city.id,
+					at: picked.at
+				},
+				onDone: () => setAt(null)
+			})
+		}, picked.at)
 	] });
 }
 /** 이 성의 병력과, 훈련소마다의 훈련 */
