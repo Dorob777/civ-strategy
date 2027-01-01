@@ -11729,6 +11729,13 @@ function recruit(content, raceId, luck, id, taken, rng, like = {}) {
 }
 // src/core/item.ts
 var kindOf = (content, x) => content.itemKinds.find((k) => k.id === x.kindId);
+/** 무기의 계열(근거리, 원거리, 마법). 무기가 아니면 undefined */
+var armsKind = (content, x) => content.classes.find((c) => c.id === kindOf(content, x).classId)?.kind;
+/** 이 직업이 쓸 수 있는 장비인지 */
+var fits = (content, x, classId) => {
+	const kind = armsKind(content, x);
+	return !kind || kind === content.classes.find((c) => c.id === classId).kind;
+};
 var itemGrade = (content, x) => content.itemGrades[x.grade - 1];
 var itemName = (content, x) => `${itemGrade(content, x).name} ${kindOf(content, x).name}${x.plus ? ` +${x.plus}` : ""}`;
 var sellPrice = (content, x) => Math.floor(itemGrade(content, x).price * content.rules.sellRate);
@@ -11839,7 +11846,7 @@ function bloc(state, id) {
 	return seen.slice(1);
 }
 /** 시간이 갈수록 천천히 오른다. pace가 1이면 하루에 2, 나흘에 4, 열엿새에 8 */
-var realmLevel = (state, def) => Math.min(30, def.level + Math.floor(def.pace * Math.sqrt(state.tick / 21600)) + (Object.hasOwn(state.world.rise, def.id) ? state.world.rise[def.id] : 0));
+var realmLevel = (state, def) => Math.min(40, def.level + Math.floor(def.pace * Math.sqrt(state.tick / 21600)) + (Object.hasOwn(state.world.rise, def.id) ? state.world.rise[def.id] : 0));
 var realmState = (state, id) => Object.hasOwn(state.realms, id) ? state.realms[id] : {
 	name: null,
 	favor: 0,
@@ -12841,7 +12848,7 @@ function arrive(state, content, army) {
 		return;
 	}
 	if (other && friendly(state, other.id) || siege(state, content, army.toId).shield) return back();
-	const guard = city && keepers(state, content, city.id)[0], rival = other ? lord(state, content, other) : guard ? look(guard) : null;
+	const guard = city && keepers(state, content, city.id)[0], rival = other ? lord(state, content, other) : guard ? armed(state, content, guard) : null;
 	const enemy = other ? realmTroops(state, content, other) : { ...city.troops };
 	const parties = group.map((a) => ({
 		hero: state.heroes[a.heroId],
@@ -12891,7 +12898,7 @@ function arrive(state, content, army) {
 		won: b.won,
 		defend: false,
 		title,
-		heroes: parties.map((p) => look(p.hero)),
+		heroes: parties.map((p) => armed(state, content, p.hero)),
 		rival,
 		sent,
 		left,
@@ -12925,6 +12932,15 @@ var look = ({ name, raceId, sex, classId, level, face = 0 }) => ({
 	level,
 	face
 });
+/** 영웅이 손에 든 무기(직업의 ID). 입은 무기가 없으면 자기 직업의 무기다 */
+var armsOf$1 = (state, content, h) => heroItems(state, h.id).map((x) => kindOf(content, x).classId).find(Boolean) ?? h.classId;
+var armed = (state, content, h) => {
+	const arms = armsOf$1(state, content, h);
+	return {
+		...look(h),
+		...arms !== h.classId && { arms }
+	};
+};
 /** 다른 성을 지키는 장수의 얼굴. 성마다 늘 같다 */
 var lordFace = (content, realmId) => Math.floor(luckAt(realmId, 4) * content.rules.faces);
 /** 다른 성을 지키는 장수의 모습. 성마다 늘 같다 */
@@ -13093,7 +13109,7 @@ function raid(state, content, foe) {
 		won: !b.won,
 		defend: true,
 		title,
-		heroes: guards.map(look),
+		heroes: guards.map((h) => armed(state, content, h)),
 		rival: look({
 			...foe,
 			raceId: from.raceId,
@@ -13280,7 +13296,7 @@ function hunt(state, content, group, prey, foe) {
 		won: b.won,
 		defend: false,
 		title: site ? placeName(state, content, place) : prey.name,
-		heroes: parties.map((p) => look(p.hero)),
+		heroes: parties.map((p) => armed(state, content, p.hero)),
 		rival: foe ? look({
 			...foe,
 			raceId: foeHome(state, content, foe).raceId,
@@ -13861,10 +13877,10 @@ function execute(state, content, actorId, cmd) {
 	};
 	/** 이 장비를 이 영웅에게 줄 수 없는 이유 */
 	const wearBlock = (x, heroId) => {
-		const hero = own(state.heroes, heroId), need = kindOf(content, x).classId;
+		const hero = own(state.heroes, heroId), need = armsKind(content, x);
 		if (!hero || hero.ownerId !== actorId) return "내 영웅이 아닙니다";
 		if (hero.cityId === null) return "행군 중인 영웅의 장비는 바꿀 수 없습니다";
-		return need && need !== hero.classId ? `${content.classes.find((c) => c.id === need).name}만 쓸 수 있습니다` : null;
+		return fits(content, x, hero.classId) ? null : `${need} 무기는 ${need} 영웅만 쓸 수 있습니다`;
 	};
 	/** 장비를 입힌다. 같은 자리에 있던 것은 보관함으로 간다 */
 	const wear = (x, heroId) => {
@@ -14737,7 +14753,7 @@ function checkState(s, content) {
 	const lead = isObj(s.league) && typeof s.league.cityId === "string" && Object.hasOwn(cities, s.league.cityId) ? cities[s.league.cityId] : null;
 	if (s.league !== null && !(lead?.ownerId === s.playerFactionId && typeof s.league.name === "string" && s.league.name)) errors.push("연합의 내용이 잘못됐습니다");
 	const isMonster = (id) => scenario.monsters.some((m) => m.id === id);
-	const isLook = (x) => isObj(x) && typeof x.name === "string" && !!x.name && (x.sex === "m" || x.sex === "f") && content.classes.some((c) => c.id === x.classId) && isInt(x.level) && x.level > 0 && (x.face === void 0 || isInt(x.face) && x.face < content.rules.faces);
+	const isLook = (x) => isObj(x) && typeof x.name === "string" && !!x.name && (x.sex === "m" || x.sex === "f") && content.classes.some((c) => c.id === x.classId) && isInt(x.level) && x.level > 0 && (x.face === void 0 || isInt(x.face) && x.face < content.rules.faces) && (x.arms === void 0 || content.classes.some((c) => c.id === x.arms));
 	if (!isObj(s.foes) || !Object.entries(s.foes).every(([id, f]) => isLook(f) && f.id === id && numbered("f", id) && isRealm(f.realmId) && (isRealm(f.toId) || isMonster(f.toId) || Object.hasOwn(cities, f.toId) || Object.hasOwn(sites, f.toId)) && f.toId !== f.realmId && amounts(f.troops, isUnit) && isInt(f.departAt) && isInt(f.arriveAt) && f.arriveAt > f.departAt && (f.goneAt === null || isInt(f.goneAt) && f.goneAt >= f.departAt))) return [...errors, "들판의 부대가 잘못됐습니다"];
 	if (!isObj(s.pleas) || !Object.entries(s.pleas).every(([id, p]) => isObj(p) && p.id === id && numbered("p", id) && isRealm(p.realmId) && isInt(p.until) && [
 		"asked",
@@ -14782,7 +14798,7 @@ function checkState(s, content) {
 	for (const [id, x] of Object.entries(s.items)) {
 		const hero = isObj(x) && typeof x.heroId === "string" && Object.hasOwn(s.heroes, x.heroId) ? s.heroes[x.heroId] : null, kind = isItem(x, id) ? kindOf(content, x) : null;
 		const place = `${x?.heroId}/${kind?.slot}`;
-		if (!kind || x.heroId !== null && (!hero || hero.ownerId !== s.playerFactionId || worn.has(place) || kind.classId && kind.classId !== hero.classId)) errors.push(`장비 "${id}"의 내용이 잘못됐습니다`);
+		if (!kind || x.heroId !== null && (!hero || hero.ownerId !== s.playerFactionId || worn.has(place) || !fits(content, x, hero.classId))) errors.push(`장비 "${id}"의 내용이 잘못됐습니다`);
 		else if (hero) worn.add(place);
 	}
 	for (const c of Object.values(cities)) if (!Array.isArray(c.shop) || !c.shop.every((x) => isItem(x, x?.id) && !("heroId" in x) && !Object.hasOwn(s.items, x.id) && !stocked.has(x.id) && !!stocked.add(x.id))) errors.push(`도시 "${c.id}"의 상점이 잘못됐습니다`);
@@ -14795,14 +14811,14 @@ function checkState(s, content) {
 	return errors;
 }
 // src/app/storage.ts
-var SLOTS$1 = ["civ-save-a", "civ-save-b"];
+var SLOTS$2 = ["civ-save-a", "civ-save-b"];
 function createSaver(store, content) {
 	let seq = 0;
 	let next = 0;
 	function load() {
 		let raws;
 		try {
-			raws = SLOTS$1.map((k) => store.getItem(k));
+			raws = SLOTS$2.map((k) => store.getItem(k));
 		} catch {
 			return {
 				kind: "broken",
@@ -14847,7 +14863,7 @@ function createSaver(store, content) {
 	/** 저장에 성공하면 true. 실패해도 직전 저장은 그대로 남는다 */
 	function save(state, savedAt) {
 		try {
-			store.setItem(SLOTS$1[next], encode({
+			store.setItem(SLOTS$2[next], encode({
 				seq: seq + 1,
 				savedAt,
 				state
@@ -14862,11 +14878,11 @@ function createSaver(store, content) {
 	/** 읽을 수 없는 저장을 버리지 않고 옆에 옮기고 두 칸을 비운다. 비우지 않으면 새 게임을 시작해도 옛 저장이 다시 열린다 */
 	function setAside() {
 		try {
-			for (const k of SLOTS$1) {
+			for (const k of SLOTS$2) {
 				const raw = store.getItem(k);
 				if (raw !== null) store.setItem(`${k}-broken`, raw);
 			}
-			for (const k of SLOTS$1) store.removeItem(k);
+			for (const k of SLOTS$2) store.removeItem(k);
 			return true;
 		} catch {
 			return false;
@@ -15831,7 +15847,7 @@ function layout(race, turn, size) {
 	return out;
 }
 // src/content/index.ts
-var LEVELS = 12;
+var LEVELS = 13, MANY = 22, SMITHY = 10;
 /** base에서 레벨마다 growth배. 읽기 쉽게 앞 두 자리만 남긴다 */
 var curve = (base, growth, n) => {
 	const v = base * growth ** (n - 1);
@@ -15844,10 +15860,11 @@ var need = (id, level) => level > 0 ? [{
 	level
 }] : [];
 /** 비용과 시간의 증가율은 모든 건물이 같다. 그래야 한 건물만 앞서거나 뒤처지지 않는다.
-여러 채를 짓는 건물은 레벨 20까지 있고 한 레벨의 폭이 좁아서, 중앙성이 12까지 가는 동안 20까지 간다 */
+여러 채를 짓는 건물은 레벨 22까지 있고 한 레벨의 폭이 좁아서, 중앙성이 13까지 가는 동안 22까지 간다 */
 var SMALL = .6;
-/** 레벨마다 비용과 시간이 몇 배가 되는지. 하루 5시간쯤 하면 철기 시대까지 2~3주가 걸리게 맞췄다(tools/pace.ts로 잰다) */
-var COST = 1.95, TIME = 2.85;
+/** 레벨마다 비용과 시간이 몇 배가 되는지. 하루 5시간쯤 하면 철기 시대까지 열흘, 고대 제국까지 4주쯤 걸리게 맞췄다(tools/pace.ts로 잰다).
+중앙성 9레벨부터는 시간이 LATE배씩만 는다. 그대로 늘리면 한 레벨에 한 달이 넘는다 */
+var COST = 1.95, TIME = 2.85, LATE = 1.6, EASE = 7;
 function building$1(id, name, icon, startLevel, about, cost, time, effects, requires, size = 3) {
 	const plots = PLOTS[id], many = plots.length > 1, pace = many ? SMALL : 1;
 	return {
@@ -15858,9 +15875,9 @@ function building$1(id, name, icon, startLevel, about, cost, time, effects, requ
 		startLevel,
 		size,
 		plots,
-		levels: Array.from({ length: many ? 20 : LEVELS }, (_, i) => ({
+		levels: Array.from({ length: many ? MANY : id === "smithy" ? SMITHY : LEVELS }, (_, i) => ({
 			cost: Object.fromEntries(Object.entries(cost).map(([r, base]) => [r, curve(r === "wood" ? base * Math.min(2.2, 1 + .4 * Math.max(0, i * pace - 3)) : base, COST ** pace, i + 1)])),
-			time: curve(time * 2.5, TIME ** pace, i + 1),
+			time: curve(time * 2.5 * TIME ** Math.min(EASE, i * pace) * LATE ** Math.max(0, i * pace - EASE), 1, 1),
 			requires: requires(i + 1),
 			effects: Object.entries(effects(i + 1)).map(([stat, value]) => ({
 				stat,
@@ -15892,7 +15909,7 @@ var buildings = [
 		buildSpeed: 5 * n,
 		"produce:gold": curve(100, 1.4, n)
 	}), (n) => n < 2 ? [] : [
-		...n > 8 ? [inAge("iron")] : n > 5 ? [inAge("bronze")] : [],
+		...n > 10 ? [inAge("empire")] : n > 8 ? [inAge("iron")] : n > 5 ? [inAge("bronze")] : [],
 		...need("house", n - 1),
 		...need("warehouse", n - 2),
 		...need("farm", n - 1),
@@ -15912,7 +15929,7 @@ var buildings = [
 		wood: 60,
 		gold: 15
 	}, 25, (n) => ({ "produce:food": curve(500, 1.45 ** SMALL, n) }), manyAfterTown, 2),
-	building$1("lumber", "제재소", "🪵", 1, "목재를 생산합니다. 다섯 채까지 지을 수 있습니다. 월드맵의 숲을 차지하면 훨씬 많이 얻습니다.", { food: 80 }, 25, (n) => ({ "produce:wood": curve(240, 1.03, n) }), manyAfterTown, 2),
+	building$1("lumber", "제재소", "🪵", 1, "목재를 생산합니다. 다섯 채까지 지을 수 있습니다. 월드맵의 숲을 차지하면 훨씬 많이 얻습니다.", { food: 80 }, 25, (n) => ({ "produce:wood": Math.round(240 * 1.03 ** (n - 1)) }), manyAfterTown, 2),
 	building$1("market", "시장", "💰", 0, "장사로 금화를 벌고, 자원을 다른 자원으로 바꿉니다. 바꾸는 비율은 6시간마다 달라집니다.", {
 		wood: 50,
 		stone: 40
@@ -15948,7 +15965,7 @@ var buildings = [
 		wood: 60,
 		stone: 80,
 		gold: 40
-	}, 45, (n) => ({ enhanceMax: Math.min(20, n * 2) }), (n) => need("town", Math.max(2, n - 1))),
+	}, 45, (n) => ({ enhanceMax: n * 2 }), (n) => need("town", Math.max(2, n - 1))),
 	building$1("barracks", "보병 훈련소", "⚔️", 0, "보병을 훈련합니다. 레벨을 올리면 이곳의 훈련이 빨라집니다.", {
 		food: 60,
 		wood: 120
@@ -16040,6 +16057,36 @@ var ages = [
 			time: 8 * HOUR,
 			requires: need("town", 8)
 		}
+	},
+	{
+		id: "empire",
+		order: 40,
+		name: "고대 제국",
+		nation: {
+			cost: {
+				food: 6e4,
+				wood: 6e4,
+				stone: 5e4,
+				gold: 4e4,
+				metal: 3e4
+			},
+			time: 30 * HOUR,
+			requires: [
+				...need("town", 10),
+				...need("lab", 9),
+				tech("imperial-law")
+			]
+		},
+		city: {
+			cost: {
+				food: 25e3,
+				wood: 35e3,
+				stone: 4e4,
+				metal: 15e3
+			},
+			time: 14 * HOUR,
+			requires: need("town", 10)
+		}
 	}
 ];
 /** lab: 필요한 연구소 레벨. after: 먼저 배워야 하는 연구 */
@@ -16094,6 +16141,18 @@ var drills = (id, series, icon, about, stat, resource) => [
 		9,
 		32e3,
 		9 * HOUR
+	],
+	[
+		"empire",
+		10,
+		64e3,
+		14 * HOUR
+	],
+	[
+		"empire",
+		12,
+		12e4,
+		22 * HOUR
 	]
 ].map(([ageId, lab, cost, time], i) => ({
 	...study(ageId, `${id}-${i + 1}`, `${series} ${i + 1}단계`, icon, about, { [stat]: 10 }, lab, i ? [`${id}-${i}`] : [], {
@@ -16152,6 +16211,34 @@ var techs = [
 		food: 22e3,
 		gold: 8e3
 	}, 6 * HOUR),
+	study("iron", "imperial-law", "제국의 법", "⚖️", "여러 민족을 하나의 법으로 다스립니다. 고대 제국 시대를 여는 기술입니다.", { "boost:gold": 10 }, 9, ["writing", "smelting"], {
+		food: 3e4,
+		wood: 3e4,
+		gold: 2e4,
+		metal: 1e4
+	}, 16 * HOUR),
+	study("empire", "aqueduct", "수도교", "🌉", "먼 산의 물을 도시와 밭까지 끌어옵니다.", { "boost:food": 25 }, 10, ["irrigation"], {
+		stone: 7e4,
+		gold: 25e3
+	}, 10 * HOUR),
+	study("empire", "concrete", "콘크리트", "🏛️", "돌처럼 굳는 반죽으로 돔과 아치를 올립니다.", { buildSpeed: 25 }, 10, ["roads"], {
+		wood: 5e4,
+		stone: 8e4,
+		gold: 3e4
+	}, 12 * HOUR),
+	study("empire", "census", "인구 조사", "📋", "집집마다 세어 세금을 고르게 걷습니다.", { "boost:gold": 30 }, 10, ["coins"], {
+		food: 6e4,
+		gold: 35e3
+	}, 10 * HOUR),
+	study("empire", "academy", "학술원", "🎓", "제국의 학자들이 한곳에 모입니다.", { researchSpeed: 25 }, 10, ["writing"], {
+		wood: 35e3,
+		gold: 2e4
+	}, 5 * HOUR),
+	study("empire", "legions", "군단 편제", "🦅", "백 명씩 묶어 한 몸처럼 훈련합니다.", { trainSpeed: 30 }, 11, ["drill"], {
+		food: 9e4,
+		gold: 4e4,
+		metal: 4e4
+	}, 14 * HOUR),
 	...drills("front-attack", "보병 무기", "⚔️", "앞줄 병종의 무기를 벼립니다.", "front:attack", "food"),
 	...drills("front-defense", "보병 갑옷", "🛡️", "앞줄 병종의 방패와 갑옷을 두껍게 합니다.", "front:defense", "wood"),
 	...drills("back-attack", "원거리 무기", "🏹", "뒷줄 병종의 활과 돌을 다듬습니다.", "back:attack", "wood"),
@@ -16184,16 +16271,16 @@ techs.push(...lore("human", "인간의 규율", "📐", "일을 나누고 순서
 /** 종족마다의 병종 이름(UNIT_IDS의 순서)과, 시대마다 하나씩 있는 대표 병종. 병종의 능력치는 모든 종족이 같고 대표 병종만 STAR%만큼 세다 */
 var STAR = 10;
 var TROOPS = {
-	human: ["곤봉 민병, 투석 민병, 왕국 창병, 왕국 궁병, 왕국 전차, 공성추, 왕국 검사, 장궁병, 왕국 기사, 투석기", "clubman bronze-spearman light-cavalry"],
-	elf: ["숲 파수병, 숲 투석꾼, 잎새 창병, 숲 궁수, 사슴 전차, 고목 공성추, 달빛 검사, 은빛 명궁, 사슴 기병, 뿌리 투석기", "slinger bronze-archer longbowman"],
-	darkelf: ["동굴 파수병, 독돌 투척병, 그림자 창병, 밤의 궁수, 거미 전차, 흑요석 공성추, 그림자 검객, 독화살 저격수, 밤그늘 기병, 독안개 투석기", "slinger bronze-archer light-cavalry"],
-	dwarf: ["망치 광부, 돌팔매 광부, 방패 창병, 산악 사수, 산양 전차, 굴착 공성추, 강철 방패병, 강철 쇠뇌병, 산양 기병, 룬 투석기", "clubman ram catapult"],
-	orc: ["뼈몽둥이 전사, 바위 투척꾼, 붉은 창 전사, 큰활 사냥꾼, 멧돼지 전차, 해골 공성추, 대도 광전사, 거궁 전사, 멧돼지 기병, 바위 투석기", "clubman chariot iron-swordsman"],
-	beast: ["발톱 전사, 돌팔매 사냥꾼, 송곳니 창병, 매눈 사냥꾼, 늑대 전차, 코뿔소 공성추, 사자 검사, 매깃 명궁, 늑대 기병, 코끼리 투석기", "clubman chariot light-cavalry"],
-	dragon: ["비늘 전사, 불돌 투척병, 용아 창병, 화염 궁수, 도마뱀 전차, 용머리 공성추, 용비늘 검사, 용염 명궁, 비룡 기병, 용암 투석기", "slinger bronze-spearman catapult"],
-	angel: ["빛의 수호병, 빛돌 투척병, 은총의 창병, 깃털 궁수, 천마 전차, 빛의 공성추, 성광 검사, 심판의 명궁, 천마 기병, 별빛 투석기", "clubman bronze-spearman longbowman"],
-	demon: ["뿔몽둥이 전사, 불씨 투척병, 지옥 창병, 저주 궁수, 지옥마 전차, 지옥문 공성추, 마검사, 업화 명궁, 악몽 기병, 업화 투석기", "slinger ram iron-swordsman"],
-	undead: ["해골 몽둥이병, 해골 투척병, 해골 창병, 망령 궁수, 해골마 전차, 관짝 공성추, 죽음의 기사, 망자 명궁, 유령 기병, 역병 투석기", "clubman bronze-archer iron-swordsman"]
+	human: ["곤봉 민병, 투석 민병, 왕국 창병, 왕국 궁병, 왕국 전차, 공성추, 왕국 검사, 장궁병, 왕국 기사, 투석기, 제국 군단병, 제국 궁병, 철갑 기사, 제국 발리스타", "clubman bronze-spearman light-cavalry heavy-cavalry"],
+	elf: ["숲 파수병, 숲 투석꾼, 잎새 창병, 숲 궁수, 사슴 전차, 고목 공성추, 달빛 검사, 은빛 명궁, 사슴 기병, 뿌리 투석기, 은엽 수호병, 은빛 정예 궁수, 은뿔 사슴 기병, 달빛 발리스타", "slinger bronze-archer longbowman elite-archer"],
+	darkelf: ["동굴 파수병, 독돌 투척병, 그림자 창병, 밤의 궁수, 거미 전차, 흑요석 공성추, 그림자 검객, 독화살 저격수, 밤그늘 기병, 독안개 투석기, 흑요석 군단병, 그림자 정예 사수, 흑표 중기병, 맹독 발리스타", "slinger bronze-archer light-cavalry heavy-cavalry"],
+	dwarf: ["망치 광부, 돌팔매 광부, 방패 창병, 산악 사수, 산양 전차, 굴착 공성추, 강철 방패병, 강철 쇠뇌병, 산양 기병, 룬 투석기, 화강암 군단병, 룬 정예 사수, 철갑 산양 기병, 룬 발리스타", "clubman ram catapult ballista"],
+	orc: ["뼈몽둥이 전사, 바위 투척꾼, 붉은 창 전사, 큰활 사냥꾼, 멧돼지 전차, 해골 공성추, 대도 광전사, 거궁 전사, 멧돼지 기병, 바위 투석기, 철가죽 군단병, 피의 정예 궁병, 철갑 멧돼지 기병, 엄니 발리스타", "clubman chariot iron-swordsman legionary"],
+	beast: ["발톱 전사, 돌팔매 사냥꾼, 송곳니 창병, 매눈 사냥꾼, 늑대 전차, 코뿔소 공성추, 사자 검사, 매깃 명궁, 늑대 기병, 코끼리 투석기, 황금갈기 군단병, 독수리눈 정예 궁병, 철갑 늑대 기병, 상아 발리스타", "clubman chariot light-cavalry heavy-cavalry"],
+	dragon: ["비늘 전사, 불돌 투척병, 용아 창병, 화염 궁수, 도마뱀 전차, 용머리 공성추, 용비늘 검사, 용염 명궁, 비룡 기병, 용암 투석기, 용린 군단병, 화염 정예 궁수, 철갑 비룡 기병, 용염 발리스타", "slinger bronze-spearman catapult ballista"],
+	angel: ["빛의 수호병, 빛돌 투척병, 은총의 창병, 깃털 궁수, 천마 전차, 빛의 공성추, 성광 검사, 심판의 명궁, 천마 기병, 별빛 투석기, 성전 군단병, 빛날개 정예 궁수, 성광 천마 기병, 심판의 발리스타", "clubman bronze-spearman longbowman elite-archer"],
+	demon: ["뿔몽둥이 전사, 불씨 투척병, 지옥 창병, 저주 궁수, 지옥마 전차, 지옥문 공성추, 마검사, 업화 명궁, 악몽 기병, 업화 투석기, 지옥 군단병, 업화 정예 궁수, 철갑 악몽 기병, 심연 발리스타", "slinger ram iron-swordsman legionary"],
+	undead: ["해골 몽둥이병, 해골 투척병, 해골 창병, 망령 궁수, 해골마 전차, 관짝 공성추, 죽음의 기사, 망자 명궁, 유령 기병, 역병 투석기, 망자 군단병, 원혼 정예 궁수, 철갑 유령 기병, 저주 발리스타", "clubman bronze-archer iron-swordsman legionary"]
 };
 var UNIT_IDS = [
 	"clubman",
@@ -16205,7 +16292,11 @@ var UNIT_IDS = [
 	"iron-swordsman",
 	"longbowman",
 	"light-cavalry",
-	"catapult"
+	"catapult",
+	"legionary",
+	"elite-archer",
+	"heavy-cavalry",
+	"ballista"
 ];
 var effects = (list) => Object.entries(list).map(([stat, value]) => ({
 	stat,
@@ -16360,7 +16451,7 @@ var job = (id, name, kind, weapon, about, [str, dex, vit, ene], attack, more) =>
 	effects: effects(more)
 });
 var classes = [
-	job("sword", "검사", "전사", "검", "공격과 방어가 고르고 앞줄을 두루 이끕니다.", [
+	job("sword", "검사", "근거리", "검", "공격과 방어가 고르고 앞줄을 두루 이끕니다.", [
 		34,
 		22,
 		32,
@@ -16372,7 +16463,7 @@ var classes = [
 		"front:attack": 6,
 		"front:defense": 6
 	}),
-	job("spear", "창술사", "전사", "창", "긴 창으로 앞줄을 버티게 합니다.", [
+	job("spear", "창술사", "근거리", "창", "긴 창으로 앞줄을 버티게 합니다.", [
 		28,
 		24,
 		38,
@@ -16381,7 +16472,7 @@ var classes = [
 		str: 1.05,
 		dex: .6
 	}, { "front:defense": 14 }),
-	job("blade", "도객", "전사", "도", "빠른 베기로 앞줄의 공격을 끌어올립니다.", [
+	job("blade", "도객", "근거리", "도", "빠른 베기로 앞줄의 공격을 끌어올립니다.", [
 		28,
 		38,
 		24,
@@ -16390,7 +16481,7 @@ var classes = [
 		dex: .95,
 		str: .7
 	}, { "front:attack": 14 }),
-	job("axe", "광전사", "광전사", "도끼", "방어를 버리고 모두를 거칠게 몰아붙입니다.", [
+	job("axe", "광전사", "근거리", "도끼", "방어를 버리고 모두를 거칠게 몰아붙입니다.", [
 		46,
 		18,
 		28,
@@ -16402,7 +16493,7 @@ var classes = [
 		attack: 14,
 		defense: -10
 	}),
-	job("mace", "파쇄자", "광전사", "철퇴", "한 방이 무겁습니다. 앞줄이 강해지지만 몸을 사리지 않습니다.", [
+	job("mace", "파쇄자", "근거리", "철퇴", "한 방이 무겁습니다. 앞줄이 강해지지만 몸을 사리지 않습니다.", [
 		44,
 		10,
 		38,
@@ -16654,7 +16745,7 @@ var reserves = (base) => Array.from({ length: 20 }, (_, i) => {
 	};
 });
 var CONTENT = {
-	version: "14",
+	version: "15",
 	rules: {
 		buildQueue: 3,
 		buildPerAge: 2,
@@ -17043,6 +17134,82 @@ var CONTENT = {
 			},
 			time: 28,
 			population: 1
+		},
+		{
+			id: "legionary",
+			name: "군단병",
+			icon: "🛡️",
+			ageId: "empire",
+			buildingId: "barracks",
+			row: "front",
+			attack: 7,
+			defense: 58,
+			hp: 36,
+			speed: 30,
+			cost: {
+				food: 100,
+				wood: 25,
+				metal: 75
+			},
+			time: 20,
+			population: 1
+		},
+		{
+			id: "elite-archer",
+			name: "정예 궁병",
+			icon: "🏹",
+			ageId: "empire",
+			buildingId: "archery",
+			row: "back",
+			attack: 20,
+			defense: 0,
+			hp: 14,
+			speed: 36,
+			cost: {
+				food: 80,
+				wood: 110,
+				metal: 40
+			},
+			time: 21,
+			population: 1
+		},
+		{
+			id: "heavy-cavalry",
+			name: "중기병",
+			icon: "🏇",
+			ageId: "empire",
+			buildingId: "stable",
+			row: "front",
+			attack: 12,
+			defense: 40,
+			hp: 35,
+			speed: 54,
+			cost: {
+				food: 150,
+				wood: 35,
+				metal: 110
+			},
+			time: 32,
+			population: 1
+		},
+		{
+			id: "ballista",
+			name: "발리스타",
+			icon: "🎯",
+			ageId: "empire",
+			buildingId: "workshop",
+			row: "back",
+			attack: 25,
+			defense: 0,
+			hp: 13,
+			speed: 18,
+			cost: {
+				wood: 220,
+				stone: 150,
+				metal: 95
+			},
+			time: 45,
+			population: 1
 		}
 	],
 	races,
@@ -17348,6 +17515,12 @@ function oath(id, name, city) {
 		text: `${say(voice.open[rest % voice.open.length])} ${say(voice.vow[Math.floor(rest / voice.open.length) % voice.vow.length])}`
 	};
 }
+// src/ui/art.ts
+/** 건물의 그림. 종족과 시대마다 모양이 다르다. 종족이 없으면 숲과 광산이다. 철기의 그림에만 시대가 붙지 않는다. 파일은 public에 있다 */
+function art(id, raceId, ageId) {
+	const early = ageId === "primitive" && CONTENT.buildings.find((b) => b.id === id)?.levels[0].requires.some((r) => r.type === "age") ? "bronze" : ageId;
+	return `${id === "town" ? `c-${raceId}` : `b-${raceId && `${raceId}-`}${id}`}${!early || early === "iron" ? "" : `-${early}`}.webp`;
+}
 // node_modules/react/cjs/react-jsx-runtime.production.js
 /**
 * @license React
@@ -17565,11 +17738,6 @@ function Wall({ state, id }) {
 		]
 	});
 }
-/** 건물의 그림. 종족과 시대마다 모양이 다르다. 종족이 없으면 숲과 광산이다. 철기부터의 그림에는 시대가 붙지 않는다. 파일은 public에 있다 */
-function art(id, raceId, ageId) {
-	const early = ageId === "primitive" && CONTENT.buildings.find((b) => b.id === id)?.levels[0].requires.some((r) => r.type === "age") ? "bronze" : ageId;
-	return `${id === "town" ? `c-${raceId}` : `b-${raceId && `${raceId}-`}${id}`}${early === "primitive" || early === "bronze" ? `-${early}` : ""}.webp`;
-}
 /** 내 성이나 다른 성의 지금 모습 */
 function castleArt(state, id) {
 	const city = state.cities[id], def = realm(state, CONTENT, id);
@@ -17707,7 +17875,7 @@ var sunText = (raceId) => {
 	return `${CONTENT.races.find((r) => r.id === raceId).sun === "day" ? "☀️ 낮" : "🌙 밤"}에 공격·방어 +${CONTENT.rules.sunBonus}%${best.length ? ` · ★ 대표 병종 ${best.map((u) => unitName(CONTENT, raceId, u.id)).join(", ")}` : ""}`;
 };
 // src/ui/Items.tsx
-var SLOTS = [
+var SLOTS$1 = [
 	["weapon", "무기"],
 	["helm", "투구"],
 	["armor", "갑옷"],
@@ -17719,7 +17887,6 @@ var itemArt = (x) => {
 	const k = kindOf(CONTENT, x);
 	return k.classId ? `w-${k.classId}.webp` : `i-${k.id}.webp`;
 };
-var className = (id) => CONTENT.classes.find((c) => c.id === id).name;
 var players = (state) => Object.values(state.heroes).filter((h) => h.ownerId === state.playerFactionId);
 /** 장비 하나의 모든 정보. 옵션 옆에는 그 등급의 최고값을 적는다 */
 function ItemCard({ item, note, children }) {
@@ -17739,7 +17906,7 @@ function ItemCard({ item, note, children }) {
 				/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: [
 					p.attack && `영웅 공격 +${p.attack}`,
 					p.defense && `영웅 방어 +${p.defense}`,
-					k.classId && `${className(k.classId)} 전용`,
+					k.classId && `${armsKind(CONTENT, item)} 무기`,
 					note
 				].filter(Boolean).join(" · ") }),
 				/* @__PURE__ */ import_jsx_runtime.jsx("p", {
@@ -17777,15 +17944,14 @@ function Gear({ state, hero, game }) {
 		if (r.ok) setSlot(null);
 	};
 	const list = bag(state).filter((x) => {
-		const k = kindOf(CONTENT, x);
-		return k.slot === slot && (!k.classId || k.classId === hero.classId);
+		return kindOf(CONTENT, x).slot === slot && fits(CONTENT, x, hero.classId);
 	}).sort((a, b) => b.grade - a.grade || b.plus - a.plus);
 	const now = worn.find((x) => kindOf(CONTENT, x).slot === slot);
 	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "장비" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("div", {
 			className: "slots",
-			children: SLOTS.map(([id, name]) => {
+			children: SLOTS$1.map(([id, name]) => {
 				const x = worn.find((x) => kindOf(CONTENT, x).slot === id);
 				return /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 					className: x ? `g${x.grade} filled` : "",
@@ -17854,13 +18020,13 @@ function Shop({ state, city, game }) {
 		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
 			className: "items",
 			children: city.shop.map((x) => {
-				const { price } = itemGrade(CONTENT, x), need = kindOf(CONTENT, x).classId, buy = (heroId, who) => run(game.command({
+				const { price } = itemGrade(CONTENT, x), buy = (heroId, who) => run(game.command({
 					type: "buy",
 					cityId: city.id,
 					itemId: x.id,
 					heroId
 				}), `${itemName(CONTENT, x)}: ${who}`);
-				const fit = players(state).filter((h) => h.cityId !== null && (!need || need === h.classId));
+				const fit = players(state).filter((h) => h.cityId !== null && fits(CONTENT, x, h.classId));
 				return /* @__PURE__ */ import_jsx_runtime.jsx(ItemCard, {
 					item: x,
 					children: buying !== x.id ? /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
@@ -18802,6 +18968,243 @@ function groves(x0, y0, x1, y1, landAt, spots, water) {
 	}
 	return out.sort((a, b) => a.y - b.y);
 }
+// src/ui/beasts.ts
+/** 몬스터 동작 그림의 칸: 0 자세, 1~2 걷기, 3 움츠림, 4 공격, 5 따라감, 6 맞음, 7 쓰러짐 */
+var BEAST = {
+	w: 560,
+	h: 420,
+	cols: 4
+};
+/** 가장 가까운 자세 하나 */
+var nearest = ([a, b, k]) => k < .5 ? a : b;
+var ease$1 = (p) => {
+	p = Math.max(0, Math.min(1, p));
+	return p * p * (3 - 2 * p);
+};
+var along = (keys, at) => {
+	const i = keys.findIndex(([t]) => t > at);
+	if (i < 1) {
+		const p = keys[i < 0 ? keys.length - 1 : 0][1];
+		return [
+			p,
+			p,
+			0
+		];
+	}
+	const [t0, a] = keys[i - 1], [t1, b] = keys[i];
+	return [
+		a,
+		b,
+		ease$1((at - t0) / (t1 - t0))
+	];
+};
+/** 월드맵에서의 모습: 숨 쉬듯 움츠렸다 펴다가, 이따금 몇 걸음 어슬렁거리고 돌아온다. 공격은 전투 장면에서만 한다. n: 몬스터마다 다른 번호. x: 제자리에서 벗어난 정도(-1~1), face: 보는 쪽(1 오른쪽) */
+function roam(t, n) {
+	const WALK = 2.6, half = 6.6 + n % 4, now = t + n * 1.37, s = now % half, face = Math.floor(now / half) % 2 ? -1 : 1;
+	if (s < WALK) {
+		const step = s / WALK * 4;
+		return {
+			at: [
+				0,
+				1 + Math.floor(step) % 2,
+				Math.sin(Math.PI * step) ** 2
+			],
+			x: face * (2 * ease$1(s / WALK) - 1),
+			face
+		};
+	}
+	const p = (s - WALK) / (half - WALK);
+	return {
+		at: [
+			0,
+			3,
+			.11 * (1 - Math.cos(2 * Math.PI * p * Math.max(1, Math.round((half - WALK) * .45))))
+		],
+		x: face,
+		face
+	};
+}
+/** 이 순간의 모습. was: 앞의 동작이 끝난 자세. 때리는 자세(4)는 fight.ts의 contacts와 같은 때에 온다 */
+function stance(f, was, tall = 1.8) {
+	const s = f.since;
+	switch (f.deed) {
+		case "attack": return along(f.combo ? [
+			[0, was],
+			[.18, 3],
+			[.3, 4],
+			[.44, 3],
+			[.58, 4],
+			[.74, 5],
+			[1, 0]
+		] : [
+			[0, was],
+			[.2, 3],
+			[.3, 3],
+			[.42, 4],
+			[.62, 5],
+			[1, 0]
+		], s / f.span);
+		case "hurt": return along([
+			[0, was],
+			[.07, 6],
+			[.22, 6],
+			[.5, 0]
+		], s);
+		case "fall": return along([
+			[0, was],
+			[.12, 6],
+			[.3, 6],
+			[.72, 7]
+		], s);
+		case "roar":
+		case "dodge":
+		case "block": return along([[0, was], [.2, 3]], s);
+	}
+	if (was && s < .16) return [
+		was,
+		0,
+		ease$1(s / .16)
+	];
+	const on = s - (was ? .16 : 0), step = on * 2.3 / Math.sqrt(tall / 1.8), far = f.deed === "run" ? 1 : f.deed === "step" ? Math.min(1, Math.abs(f.push) * 2) : 0;
+	return far > .05 ? [
+		0,
+		1 + Math.floor(step) % 2,
+		far * Math.sin(Math.PI * step) ** 2
+	] : [
+		0,
+		3,
+		.07 * (1 - Math.cos(on * 2.4))
+	];
+}
+/** 시각 t의 모습. 동작이 바뀌면 앞의 동작이 멈춘 자세에서 이어 간다. at: 그때의 기록, deep: 짧은 동작이 이어질 때 거슬러 올라가는 횟수 */
+function posed(at, t, tall, deep = 4) {
+	const f = at(t), from = t - f.since - .01;
+	return stance(f, from > 0 && deep ? nearest(posed(at, from, tall, deep - 1)) : 0, tall);
+}
+var VERT$1 = `#version 300 es
+in vec2 at; out vec2 u; void main() { u = vec2(at.x, 1. - at.y); gl_Position = vec4(at * 2. - 1., 0., 1.); }`;
+var FRAG$1 = `#version 300 es
+precision highp float; uniform sampler2D img, flow; uniform vec2 a, b; uniform float k, row, dark; in vec2 u; out vec4 o;
+vec4 pose(vec2 c, vec2 p) { return texture(img, (c + clamp(p, .003, .997)) / vec2(4., 2.)); }
+void main() {
+  vec2 d = vec2(0.); if (row >= 0.) d = (texture(flow, vec2(clamp(u.x, .018, .982), (row + clamp(u.y, .024, .976)) / 28.)).rg * 255. - 128.) * 2. / vec2(${BEAST.w}., ${BEAST.h}.);
+  vec4 p = mix(pose(a, u - k * d), pose(b, u + (1. - k) * d), smoothstep(0., 1., k)); o = vec4(p.rgb * (1. - dark), p.a);
+}`;
+/** 움직임 그림에서 두 자세의 짝(a < b)이 놓인 줄 */
+var pairRow = (a, b) => a * (15 - a) / 2 + b - a - 1;
+/** flow: 움직임 그림. 못 읽었으면 겹쳐 섞기만 한다. WebGL을 못 쓰는 기기면 null. slots: list의 내용을 바꿔 가며 쓸 때의 자리 수 */
+function pack(list, slots = list.length) {
+	const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", { alpha: true });
+	if (!gl || !slots) return null;
+	const { w, h } = BEAST;
+	canvas.width = w * slots;
+	canvas.height = h * 1.25;
+	const program = gl.createProgram();
+	for (const [kind, text] of [[gl.VERTEX_SHADER, VERT$1], [gl.FRAGMENT_SHADER, FRAG$1]]) {
+		const s = gl.createShader(kind);
+		gl.shaderSource(s, text);
+		gl.compileShader(s);
+		gl.attachShader(program, s);
+	}
+	gl.linkProgram(program);
+	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+		console.error(gl.getProgramInfoLog(program));
+		return null;
+	}
+	gl.useProgram(program);
+	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+		0,
+		0,
+		1,
+		0,
+		0,
+		1,
+		1,
+		1
+	]), gl.STATIC_DRAW);
+	const at = gl.getAttribLocation(program, "at");
+	gl.enableVertexAttribArray(at);
+	gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+	const U = Object.fromEntries([
+		"img",
+		"flow",
+		"a",
+		"b",
+		"k",
+		"row",
+		"dark"
+	].map((n) => [n, gl.getUniformLocation(program, n)]));
+	gl.uniform1i(U.img, 0);
+	gl.uniform1i(U.flow, 1);
+	const made = /* @__PURE__ */ new Map();
+	const picture = (i, unit, soft) => {
+		gl.activeTexture(gl.TEXTURE0 + unit);
+		const old = made.get(i);
+		if (old) {
+			gl.bindTexture(gl.TEXTURE_2D, old);
+			return;
+		}
+		const t = gl.createTexture();
+		made.set(i, t);
+		gl.bindTexture(gl.TEXTURE_2D, t);
+		gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, soft);
+		gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, soft ? gl.BROWSER_DEFAULT_WEBGL : gl.NONE);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i);
+		for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+	};
+	return {
+		canvas,
+		drop: (i) => {
+			const t = made.get(i);
+			if (t) {
+				gl.deleteTexture(t);
+				made.delete(i);
+			}
+		},
+		close: () => gl.getExtension("WEBGL_lose_context")?.loseContext(),
+		draw: (now) => {
+			gl.clearColor(0, 0, 0, 0);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			list.forEach(({ img, flow }, n) => {
+				if (!img.naturalWidth) return;
+				const [x, y, z] = now[n], [a, b, k] = x <= y ? [
+					x,
+					y,
+					z
+				] : [
+					y,
+					x,
+					1 - z
+				];
+				picture(img, 0, true);
+				if (flow.naturalWidth) picture(flow, 1, false);
+				gl.uniform2f(U.a, a % 4, a >> 2);
+				gl.uniform2f(U.b, b % 4, b >> 2);
+				gl.uniform1f(U.k, k);
+				gl.uniform1f(U.row, a === b || !flow.naturalWidth ? -1 : pairRow(a, b));
+				for (const [vx, vy, vw, vh, dark] of [[
+					n * w,
+					h / 4,
+					w,
+					h,
+					0
+				], [
+					n * w / 4,
+					0,
+					w / 4,
+					h / 4,
+					1
+				]]) {
+					gl.viewport(vx, vy, vw, vh);
+					gl.uniform1f(U.dark, dark);
+					gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+				}
+			});
+		}
+	};
+}
 // src/ui/scatter.ts
 /** 노멀 맵 조명: 높이(high)에서 칸마다 표면이 향하는 방향을 구해, (lx, ly) 쪽 위에서 오는 빛을 얼마나 받는지 잰다. 평평한 땅이 0이고 -1(그늘)에서 1(볕)까지다. 가장자리는 반대쪽과 이어진다.
 rough: 칸마다의 거칠기(0 매끈함, 1 거침). 있으면 매끈한 곳에서 빛 쪽으로 기운 면이 더 반짝인다 */
@@ -18948,6 +19351,105 @@ function spread(hot, to, d) {
 		g.drawImage(c, 0, 0, to.width, to.height);
 		from = c;
 	}
+}
+// src/ui/Herd.tsx
+var SLOTS = 7;
+/** 몬스터 하나의 자리. n: 몬스터마다 다른 번호 */
+var Beast = ({ art, n }) => /* @__PURE__ */ import_jsx_runtime.jsx("canvas", {
+	className: "live",
+	"aria-hidden": "true",
+	"data-art": art,
+	"data-n": n
+});
+/** 선 자세의 몸이 칸의 어디에 있는지 잰다 */
+function measure(img) {
+	const c = document.createElement("canvas"), w = c.width = BEAST.w / 4, h = c.height = BEAST.h / 4, g = c.getContext("2d");
+	g.drawImage(img, 0, 0, BEAST.w, BEAST.h, 0, 0, w, h);
+	const d = g.getImageData(0, 0, w, h).data;
+	let x0 = w, x1 = 0, y0 = h, y1 = 0;
+	for (let i = 3; i < d.length; i += 4) if (d[i] > 90) {
+		const p = i >> 2, x = p % w, y = Math.floor(p / w);
+		x0 = Math.min(x0, x);
+		x1 = Math.max(x1, x);
+		y0 = Math.min(y0, y);
+		y1 = Math.max(y1, y);
+	}
+	return {
+		x: (x0 + x1 + 1) * 2,
+		foot: (y1 + 1) * 4,
+		size: Math.sqrt(Math.max(1, (x1 - x0) * (y1 - y0))) * 4
+	};
+}
+/** box 안의 Beast를 모두 그린다 */
+function Herd() {
+	const ref = import_react.useRef(null);
+	import_react.useEffect(() => {
+		if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		const root = ref.current.parentElement, bodies = /* @__PURE__ */ new Map(), list = [];
+		let frame = 0, gone = false, last = -1, gl = null;
+		const draw = (ms) => {
+			frame = requestAnimationFrame(draw);
+			const step = Math.floor(ms / 42);
+			if (step === last) return;
+			last = step;
+			const all = [...root.querySelectorAll("canvas.live")], used = new Set(all.map((c) => c.dataset.art));
+			for (const art of used) if (!bodies.has(art)) {
+				bodies.set(art, null);
+				Promise.all([load$1(`a-${art}.webp`), load$1(`f-${art}.png`)]).then(([img, flow]) => {
+					if (img && flow && !gone) bodies.set(art, {
+						img,
+						flow,
+						...measure(img)
+					});
+				});
+			}
+			for (const [art, b] of bodies) if (b && !used.has(art)) {
+				gl?.drop(b.img);
+				gl?.drop(b.flow);
+				bodies.delete(art);
+			}
+			const ready = all.filter((c) => bodies.get(c.dataset.art));
+			if (!ready.length) return;
+			if (!(gl ??= pack(list, SLOTS))) {
+				cancelAnimationFrame(frame);
+				return;
+			}
+			const t = ms / 1e3;
+			for (let from = 0; from < ready.length; from += SLOTS) {
+				const part = ready.slice(from, from + SLOTS);
+				list.length = 0;
+				list.push(...part.map((c) => bodies.get(c.dataset.art)));
+				const now = part.map((c) => roam(t, +c.dataset.n));
+				gl.draw(now.map((r) => r.at));
+				part.forEach((c, i) => {
+					const b = bodies.get(c.dataset.art), { x, face } = now[i], still = c.previousElementSibling, fit = Math.min(still.offsetWidth / still.naturalWidth, still.offsetHeight / still.naturalHeight), wide = still.naturalWidth * fit, tall = still.naturalHeight * fit;
+					if (!(wide > 0)) return;
+					const k = Math.sqrt(wide * tall) / b.size, W = BEAST.w * k, H = BEAST.h * k, sharp = Math.min(devicePixelRatio, 1 / k);
+					const w = Math.round(W * sharp), h = Math.round(H * sharp), g = c.getContext("2d");
+					if (c.width !== w || c.height !== h) {
+						c.width = w;
+						c.height = h;
+						c.style.width = `${W}px`;
+						c.style.height = `${H}px`;
+					} else g.clearRect(0, 0, w, h);
+					g.drawImage(gl.canvas, i * BEAST.w, 0, BEAST.w, BEAST.h, 0, 0, w, h);
+					c.style.transform = `translate(${still.offsetLeft + still.offsetWidth / 2 - b.x * k + x * wide * .16}px, ${still.offsetTop + still.offsetHeight - b.foot * k}px)${face > 0 ? " scaleX(-1)" : ""}`;
+					c.style.transformOrigin = `${b.x * k}px 0`;
+					c.dataset.on = "";
+				});
+			}
+		};
+		frame = requestAnimationFrame(draw);
+		return () => {
+			gone = true;
+			cancelAnimationFrame(frame);
+			gl?.close();
+		};
+	}, []);
+	return /* @__PURE__ */ import_jsx_runtime.jsx("i", {
+		ref,
+		hidden: true
+	});
 }
 // src/ui/terrain.ts
 var SIDE = 512, CELLS = 8, SLOT = 256, NOISE = 256, WIDE$1 = 48;
@@ -19660,7 +20162,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 		zIndex: Math.round(p.y) + 1
 	});
 	const shield = (id) => siege(state, CONTENT, id).shield ? "🛡️ " : "";
-	const button = (id, className, src, name, about, width = 62, ink, ride) => {
+	const button = (id, className, src, name, about, width = 62, ink, ride, live) => {
 		const p = at(id);
 		return seen(p) && /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 			className: `spot ${className}`,
@@ -19676,6 +20178,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 			children: [
 				ride,
 				/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src }),
+				live,
 				/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: name }), /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: about })] })
 			]
 		}, id);
@@ -19761,9 +20264,13 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 							const x = state.sites[d.id], mine = ownerOf(state, d.id) === me;
 							return !siteGone(x) && button(d.id, mine ? "mine" : "site", art(siteKind(state, CONTENT, d.id).id, "", ""), placeName(state, CONTENT, d.id), `Lv.${x.level}${mine ? `${garrison(state, CONTENT, d.id).length ? " 🛡️" : ""} · 남은 ${short(siteLeft(state, CONTENT, x))}` : ""}`);
 						}),
-						monsters.map((m) => {
+						/* @__PURE__ */ import_jsx_runtime.jsx(Herd, {}),
+						monsters.map((m, n) => {
 							const left = respawnIn(state, m.id);
-							return button(m.id, `beast${m.boss ? " boss" : ""}${left ? " slain" : ""}`, `${m.art}.webp`, m.name, left ? `${duration(left)} 뒤` : m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : 50);
+							return button(m.id, `beast${m.boss ? " boss" : ""}${left ? " slain" : ""}`, `${m.art}.webp`, m.name, left ? `${duration(left)} 뒤` : m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : 50, void 0, void 0, !left && zoom >= .5 && seen(at(m.id)) && /* @__PURE__ */ import_jsx_runtime.jsx(Beast, {
+								art: m.art,
+								n
+							}));
 						}),
 						Object.values(state.foes).filter((f) => f.goneAt === null).map((f) => {
 							const def = foeHome(state, CONTENT, f), raid = ownerOf(state, f.toId) === me, going = f.arriveAt > state.tick;
@@ -19919,7 +20426,7 @@ var WORK = {
 var face = (h) => `h-${h.raceId}-${h.sex}${h.face ? `-${h.face}` : ""}.webp`;
 /** 영웅 한 명의 모든 정보. children: 고르거나 고용하는 버튼 */
 function Hero({ state, hero, children }) {
-	const job = classOf(CONTENT, hero), role = roleOf(CONTENT, hero), worn = gear(state, CONTENT, hero.id), stats = heroStats(CONTENT, hero, worn), power = heroPower(CONTENT, hero, worn);
+	const job = classOf(CONTENT, hero), arms = CONTENT.classes.find((c) => c.id === armsOf$1(state, CONTENT, hero)), role = roleOf(CONTENT, hero), worn = gear(state, CONTENT, hero.id), stats = heroStats(CONTENT, hero, worn), power = heroPower(CONTENT, hero, worn);
 	const cap = troopCap(state, CONTENT, "ownerId" in hero ? hero : {
 		...hero,
 		ownerId: state.playerFactionId,
@@ -19948,7 +20455,7 @@ function Hero({ state, hero, children }) {
 					className: "job",
 					children: [
 						/* @__PURE__ */ import_jsx_runtime.jsx("img", {
-							src: `w-${job.id}.webp`,
+							src: `w-${arms.id}.webp`,
 							alt: ""
 						}),
 						job.name,
@@ -19956,7 +20463,7 @@ function Hero({ state, hero, children }) {
 						/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
 							job.kind,
 							" · ",
-							job.weapon,
+							arms.weapon,
 							" · ",
 							role.name
 						] })
@@ -21254,9 +21761,9 @@ var STYLES = {
 		roof: "72,92,84"
 	}
 };
-/** 성을 두른 성벽. walls: 성벽이 지나는 꼭짓점들, gate: 성문의 가운데. 석기 시대는 말뚝 울타리, 청동기 시대는 돌벽, 철기 시대는 지붕을 얹은 탑까지 선다. 중앙성 레벨이 오르면 높아지고 탑이 촘촘해진다 */
+/** 성을 두른 성벽. walls: 성벽이 지나는 꼭짓점들, gate: 성문의 가운데. 석기 시대는 말뚝 울타리, 청동기 시대는 돌벽, 철기 시대는 지붕을 얹은 탑까지 서고, 고대 제국은 그보다 높다. 중앙성 레벨이 오르면 높아지고 탑이 촘촘해진다 */
 function rampart(walls, gate, bridge, race, age, level) {
-	const style = STYLES[race] ?? STYLES.human, rank = age === "primitive" ? 0 : age === "bronze" ? 1 : 2, stakes = style.stakes || rank === 0, models = [], parts = [], known = /* @__PURE__ */ new Map();
+	const style = STYLES[race] ?? STYLES.human, rank = age === "primitive" ? 0 : age === "bronze" ? 1 : age === "iron" ? 2 : 3, stakes = style.stakes || rank === 0, models = [], parts = [], known = /* @__PURE__ */ new Map();
 	const tall = .65 + rank * .14 + Math.min(level, 10) * .04, skin = stakes ? "wood" : "wall", every = 13 - Math.min(level, 10) * .6;
 	const put = (x, y, key, make) => {
 		let model = known.get(key);
@@ -21274,7 +21781,7 @@ function rampart(walls, gate, bridge, race, age, level) {
 	const rnd = () => (s = s * 48271 % 0x7fffffff) / 0x7fffffff;
 	const tower = (x, y, r, h) => put(x, y, `tower${r}`, () => {
 		const faces = [...loft(ring(0, 0, style.sides, r * 1.14), ring(0, 0, style.sides, r), 0, h, skin), ...loft(ring(0, 0, style.sides, r * 1.18), ring(0, 0, style.sides, r * 1.18), h, h + .16, skin)];
-		if (rank === 2) style.cap.slice(1).forEach(([b, z], i) => {
+		if (rank > 1) style.cap.slice(1).forEach(([b, z], i) => {
 			const [a, y0] = style.cap[i];
 			faces.push(...loft(ring(0, 0, style.sides, r * a), ring(0, 0, style.sides, r * b), h + .16 + y0 * r, h + .16 + z * r, "roof", null));
 		});
@@ -23225,210 +23732,6 @@ function pleaText(state, p) {
 	return p.kind === "trade" ? `${thing(p.take)}만큼 드릴 테니, ${thing(p.targetId)}만큼 보내 주십시오.` : p.kind === "hunt" ? `가까운 곳에 ${placeName(state, CONTENT, p.targetId)} Lv.${monster(state, CONTENT, p.targetId).level} 무리가 나타나 백성들이 떨고 있습니다. 잡아 주십시오.` : p.kind === "avenge" ? josa(`우리를 위협하는 ${placeName(state, CONTENT, p.targetId)}을(를) 한 번 이겨 혼내 주십시오.`) : "붙잡힌 우리 영웅을 돌려보내 주십시오.";
 }
 var allWords = (state) => Object.keys(state.realms).filter((id) => state.realms[id].word && realm(state, CONTENT, id));
-// src/ui/beasts.ts
-/** 몬스터 동작 그림의 칸: 0 자세, 1~2 걷기, 3 움츠림, 4 공격, 5 따라감, 6 맞음, 7 쓰러짐 */
-var BEAST = {
-	w: 560,
-	h: 420,
-	cols: 4
-};
-/** 가장 가까운 자세 하나 */
-var nearest = ([a, b, k]) => k < .5 ? a : b;
-var ease$1 = (p) => {
-	p = Math.max(0, Math.min(1, p));
-	return p * p * (3 - 2 * p);
-};
-var along = (keys, at) => {
-	const i = keys.findIndex(([t]) => t > at);
-	if (i < 1) {
-		const p = keys[i < 0 ? keys.length - 1 : 0][1];
-		return [
-			p,
-			p,
-			0
-		];
-	}
-	const [t0, a] = keys[i - 1], [t1, b] = keys[i];
-	return [
-		a,
-		b,
-		ease$1((at - t0) / (t1 - t0))
-	];
-};
-/** 이 순간의 모습. was: 앞의 동작이 끝난 자세. 때리는 자세(4)는 fight.ts의 contacts와 같은 때에 온다 */
-function stance(f, was, tall = 1.8) {
-	const s = f.since;
-	switch (f.deed) {
-		case "attack": return along(f.combo ? [
-			[0, was],
-			[.18, 3],
-			[.3, 4],
-			[.44, 3],
-			[.58, 4],
-			[.74, 5],
-			[1, 0]
-		] : [
-			[0, was],
-			[.2, 3],
-			[.3, 3],
-			[.42, 4],
-			[.62, 5],
-			[1, 0]
-		], s / f.span);
-		case "hurt": return along([
-			[0, was],
-			[.07, 6],
-			[.22, 6],
-			[.5, 0]
-		], s);
-		case "fall": return along([
-			[0, was],
-			[.12, 6],
-			[.3, 6],
-			[.72, 7]
-		], s);
-		case "roar":
-		case "dodge":
-		case "block": return along([[0, was], [.2, 3]], s);
-	}
-	if (was && s < .16) return [
-		was,
-		0,
-		ease$1(s / .16)
-	];
-	const on = s - (was ? .16 : 0), step = on * 2.3 / Math.sqrt(tall / 1.8), far = f.deed === "run" ? 1 : f.deed === "step" ? Math.min(1, Math.abs(f.push) * 2) : 0;
-	return far > .05 ? [
-		0,
-		1 + Math.floor(step) % 2,
-		far * Math.sin(Math.PI * step) ** 2
-	] : [
-		0,
-		3,
-		.07 * (1 - Math.cos(on * 2.4))
-	];
-}
-/** 시각 t의 모습. 동작이 바뀌면 앞의 동작이 멈춘 자세에서 이어 간다. at: 그때의 기록, deep: 짧은 동작이 이어질 때 거슬러 올라가는 횟수 */
-function posed(at, t, tall, deep = 4) {
-	const f = at(t), from = t - f.since - .01;
-	return stance(f, from > 0 && deep ? nearest(posed(at, from, tall, deep - 1)) : 0, tall);
-}
-var VERT$1 = `#version 300 es
-in vec2 at; out vec2 u; void main() { u = vec2(at.x, 1. - at.y); gl_Position = vec4(at * 2. - 1., 0., 1.); }`;
-var FRAG$1 = `#version 300 es
-precision highp float; uniform sampler2D img, flow; uniform vec2 a, b; uniform float k, row, dark; in vec2 u; out vec4 o;
-vec4 pose(vec2 c, vec2 p) { return texture(img, (c + clamp(p, .003, .997)) / vec2(4., 2.)); }
-void main() {
-  vec2 d = vec2(0.); if (row >= 0.) d = (texture(flow, vec2(clamp(u.x, .018, .982), (row + clamp(u.y, .024, .976)) / 28.)).rg * 255. - 128.) * 2. / vec2(${BEAST.w}., ${BEAST.h}.);
-  vec4 p = mix(pose(a, u - k * d), pose(b, u + (1. - k) * d), smoothstep(0., 1., k)); o = vec4(p.rgb * (1. - dark), p.a);
-}`;
-/** 움직임 그림에서 두 자세의 짝(a < b)이 놓인 줄 */
-var pairRow = (a, b) => a * (15 - a) / 2 + b - a - 1;
-/** flow: 움직임 그림. 못 읽었으면 겹쳐 섞기만 한다. WebGL을 못 쓰는 기기면 null */
-function pack(list) {
-	const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", { alpha: true });
-	if (!gl || !list.length) return null;
-	const { w, h } = BEAST;
-	canvas.width = w * list.length;
-	canvas.height = h * 1.25;
-	const program = gl.createProgram();
-	for (const [kind, text] of [[gl.VERTEX_SHADER, VERT$1], [gl.FRAGMENT_SHADER, FRAG$1]]) {
-		const s = gl.createShader(kind);
-		gl.shaderSource(s, text);
-		gl.compileShader(s);
-		gl.attachShader(program, s);
-	}
-	gl.linkProgram(program);
-	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-		console.error(gl.getProgramInfoLog(program));
-		return null;
-	}
-	gl.useProgram(program);
-	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
-		0,
-		0,
-		1,
-		0,
-		0,
-		1,
-		1,
-		1
-	]), gl.STATIC_DRAW);
-	const at = gl.getAttribLocation(program, "at");
-	gl.enableVertexAttribArray(at);
-	gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-	const U = Object.fromEntries([
-		"img",
-		"flow",
-		"a",
-		"b",
-		"k",
-		"row",
-		"dark"
-	].map((n) => [n, gl.getUniformLocation(program, n)]));
-	gl.uniform1i(U.img, 0);
-	gl.uniform1i(U.flow, 1);
-	const made = /* @__PURE__ */ new Map();
-	const picture = (i, unit, soft) => {
-		gl.activeTexture(gl.TEXTURE0 + unit);
-		const old = made.get(i);
-		if (old) {
-			gl.bindTexture(gl.TEXTURE_2D, old);
-			return;
-		}
-		const t = gl.createTexture();
-		made.set(i, t);
-		gl.bindTexture(gl.TEXTURE_2D, t);
-		gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, soft);
-		gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, soft ? gl.BROWSER_DEFAULT_WEBGL : gl.NONE);
-		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i);
-		for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-	};
-	return {
-		canvas,
-		close: () => gl.getExtension("WEBGL_lose_context")?.loseContext(),
-		draw: (now) => {
-			gl.clearColor(0, 0, 0, 0);
-			gl.clear(gl.COLOR_BUFFER_BIT);
-			list.forEach(({ img, flow }, n) => {
-				if (!img.naturalWidth) return;
-				const [x, y, z] = now[n], [a, b, k] = x <= y ? [
-					x,
-					y,
-					z
-				] : [
-					y,
-					x,
-					1 - z
-				];
-				picture(img, 0, true);
-				if (flow.naturalWidth) picture(flow, 1, false);
-				gl.uniform2f(U.a, a % 4, a >> 2);
-				gl.uniform2f(U.b, b % 4, b >> 2);
-				gl.uniform1f(U.k, k);
-				gl.uniform1f(U.row, a === b || !flow.naturalWidth ? -1 : pairRow(a, b));
-				for (const [vx, vy, vw, vh, dark] of [[
-					n * w,
-					h / 4,
-					w,
-					h,
-					0
-				], [
-					n * w / 4,
-					0,
-					w / 4,
-					h / 4,
-					1
-				]]) {
-					gl.viewport(vx, vy, vw, vh);
-					gl.uniform1f(U.dark, dark);
-					gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-				}
-			});
-		}
-	};
-}
 // src/ui/bones.ts
 var BONES = {
 	"human-m": [
@@ -29689,6 +29992,123 @@ function stage(dolls) {
 		close: () => gl.getExtension("WEBGL_lose_context")?.loseContext()
 	};
 }
+// src/ui/rage.ts
+var RAGE = {
+	wolf: ["claw", "#fff1dc"],
+	boar: ["slam", "#d9c19a"],
+	goblin: ["swing", "#eef2f5"],
+	skeleton: ["swing", "#dfe8ff"],
+	spider: ["claw", "#c9f08a"],
+	slime: ["breath", "#8fe23c"],
+	troll: ["slam", "#cfe6ff"],
+	golem: ["slam", "#e0cfa0"],
+	salamander: ["breath", "#ff8a2e"],
+	minotaur: ["swing", "#ffe0b8"],
+	boss1: ["swing", "#ffd9c2"],
+	boss2: ["claw", "#d8b8ff"],
+	boss3: ["breath", "#a5e04a"],
+	boss4: ["slam", "#c8e08a"],
+	boss5: ["claw", "#ffd873"],
+	boss6: ["swing", "#a5e6ff"],
+	boss7: ["claw", "#ff5a5a"],
+	boss8: ["slam", "#ff8a2e"],
+	boss9: ["breath", "#8fd6ff"],
+	boss10: ["breath", "#c65bff"]
+};
+/** 공격하는 몸의 쏠림: 뒤로 뺐다가(-) 때리는 순간 앞으로 덮친다(+1). 공격이 아니면 0 */
+function lunge(f) {
+	if (f.deed !== "attack") return 0;
+	const p = f.since / f.span, near = (c, w) => Math.exp(-(((p - c) / w) ** 2)), hits = contacts(f.combo);
+	return Math.min(1, p / .08, (1 - p) / .1) * (Math.max(...hits.map((c) => near(c, .1))) - .45 * near(hits[0] - .2, .08));
+}
+/** 공격의 효과. s: 닿는 순간부터의 시간(초), [x, y]: 맞는 자리, [mx, my]: 공격하는 몸의 입이나 손, floor: 땅의 높이, size: 몸집(px), dir: 공격하는 쪽(1 오른쪽, -1 왼쪽) */
+function rage(g, [how, hue], s, seed, x, y, mx, my, floor, size, dir) {
+	const rand = (n) => {
+		const v = Math.sin(seed * 91.7 + n * 47.3) * 9973;
+		return v - Math.floor(v);
+	};
+	g.save();
+	g.lineCap = "round";
+	if (how === "breath") {
+		g.globalCompositeOperation = "lighter";
+		for (let n = 0; n < 46; n++) {
+			const k = (s - (-.26 + n * .009)) / (.3 + rand(n) * .16);
+			if (k <= 0 || k >= 1) continue;
+			const go = Math.min(1, k / .55), out = Math.max(0, k - .55) / .45, side = rand(n + 50) - .5, px = mx + (x - mx) * go + side * size * (.1 * go + .75 * out) + dir * size * .14 * out, py = my + (y - my) * go + (floor - y) * .8 * out - size * .1 * rand(n + 80) * out, r = size * (.03 + .07 * go + .06 * out) * (.7 + .6 * rand(n + 20)), c = g.createRadialGradient(px, py, 0, px, py, r);
+			c.addColorStop(0, k < .2 ? "#fff" : hue);
+			c.addColorStop(.4, hue);
+			c.addColorStop(1, "#0000");
+			g.globalAlpha = .3 * (1 - k) ** .7;
+			g.fillStyle = c;
+			g.fillRect(px - r, py - r, r * 2, r * 2);
+		}
+	} else if (how === "slam") {
+		const k = s / .5;
+		if (k > 0 && k < 1) {
+			for (const d of [0, .18]) {
+				const q = (k - d) / (1 - d);
+				if (q <= 0) continue;
+				g.globalAlpha = (1 - q) ** 1.5 * .8;
+				g.strokeStyle = hue;
+				g.lineWidth = size * .026 * (1 - q) + 1;
+				g.beginPath();
+				g.ellipse(x, floor, size * (.12 + .55 * q), size * (.03 + .14 * q), 0, 0, 7);
+				g.stroke();
+			}
+			for (let n = 0; n < 14; n++) {
+				const a = (rand(n) - .5) * 2, r = size * (.012 + .022 * rand(n + 9)), px = x + a * size * .55 * k, py = floor - size * (.5 + rand(n + 30) * .45) * (k - k * k) * 1.6;
+				g.globalAlpha = 1 - k ** 3;
+				g.fillStyle = n % 3 ? "#5a4c3c" : hue;
+				g.beginPath();
+				g.moveTo(px - r, py);
+				g.lineTo(px, py - r * 1.2);
+				g.lineTo(px + r, py + r * .4);
+				g.fill();
+			}
+		}
+	} else {
+		const k = (s + .07) / .3;
+		if (k > 0 && k < 1) {
+			const head = Math.min(1, k / .35), tail = Math.max(0, (k - .3) / .7), claw = how === "claw", R = size * (claw ? .34 : .46);
+			g.globalCompositeOperation = "lighter";
+			for (const n of claw ? [
+				-1,
+				0,
+				1
+			] : [0]) {
+				const at = (p, out) => {
+					const a = -1.15 + 2.1 * p;
+					return [x + dir * (Math.cos(a) * (R + out) - R * .72 + n * size * .085), y + Math.sin(a) * (R + out) + n * size * .02];
+				}, N = 14, wide = size * (claw ? .026 : .06), P = (i) => tail + (head - tail) * i / N;
+				for (const [w, color, alpha] of [
+					[
+						2.4,
+						hue,
+						.16
+					],
+					[
+						1.2,
+						hue,
+						.38
+					],
+					[
+						.4,
+						"#fff",
+						.7
+					]
+				]) {
+					g.globalAlpha = alpha * (1 - tail);
+					g.fillStyle = color;
+					g.beginPath();
+					for (let i = 0; i <= N; i++) g.lineTo(...at(P(i), wide * w * Math.sin(Math.PI * i / N) / 2));
+					for (let i = N; i >= 0; i--) g.lineTo(...at(P(i), -wide * w * Math.sin(Math.PI * i / N) / 2));
+					g.fill();
+				}
+			}
+		}
+	}
+	g.restore();
+}
 // src/ui/Scene.tsx
 /** 종족의 키(m): 남, 여 */
 var TALL = {
@@ -29760,7 +30180,7 @@ var ease = (p) => {
 async function cast(state, r) {
 	const prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? ""), list = [];
 	const hero = async (h, side, i, falls) => {
-		const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === "m" ? 0 : 1] ?? 1.8, cell = h.face ?? 0, arms = ARMS[h.classId] ?? ARMS.sword, [img, held] = await Promise.all([load(`a-${key}.webp`), load(`arms-${DARK.includes(h.raceId) ? "dark" : "light"}.webp`)]);
+		const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === "m" ? 0 : 1] ?? 1.8, cell = h.face ?? 0, held = h.arms ?? h.classId, arms = ARMS[held] ?? ARMS.sword, [img, sheet] = await Promise.all([load(`a-${key}.webp`), load(`arms-${DARK.includes(h.raceId) ? "dark" : "light"}.webp`)]);
 		return {
 			img,
 			flow: null,
@@ -29768,8 +30188,8 @@ async function cast(state, r) {
 				img,
 				cell,
 				bones: (BONES[key] ?? BONES["human-m"])[cell],
-				arms: held,
-				classId: h.classId
+				arms: sheet,
+				classId: held
 			},
 			side,
 			tall,
@@ -29793,6 +30213,7 @@ async function cast(state, r) {
 		for (let i = 0; i < n; i++) list.push(Promise.all([load(`a-${prey.art}.webp`), load(`f-${prey.art}.png`)]).then(([img, flow]) => ({
 			img,
 			flow,
+			art: prey.art.slice(2),
 			doll: null,
 			side: 1,
 			tall,
@@ -30163,10 +30584,11 @@ function paint(g, W, H, t, ground, haze, actors, war, dolls, beasts, fx, r, nigh
 		} else if (a.img.naturalWidth) {
 			const big = h * 1.08, wide = big * BEAST.w / BEAST.h, hit = f.deed === "attack" ? f.since / f.span : -1, lean = (hit < 0 ? f.deed === "hurt" ? .06 : 0 : hit < .3 ? .05 * ease(hit / .25) : -.08 * (1 - ease((hit - .45) / .4))) * (a.tall > 4 ? .6 : 1), breath = Math.sin(t * 2.6 + a.seed * 9) * .012 + Math.abs(f.push) * Math.sin(t * 14) * .006;
 			const n = herd.indexOf(i), p = nearest(stances[n]), { w: cw, h: ch } = BEAST;
-			if (beasts) lie(() => g.drawImage(beasts.canvas, n * cw / 4, ch, cw / 4, ch / 4, -wide / 2, -big, wide, big));
+			const go = lunge(f) * Math.min(h * .3, u * .6) * dir, leap = Math.max(0, lunge(f)) * h * (a.tall < 2 ? .16 : .05);
+			if (beasts) lie(() => g.drawImage(beasts.canvas, n * cw / 4, ch, cw / 4, ch / 4, go - wide / 2, -big, wide, big));
 			g.save();
 			g.globalAlpha = gone;
-			g.translate(x, y);
+			g.translate(x + go, y - leap);
 			g.rotate(lean);
 			g.scale(1 - breath * .6, 1 + breath);
 			if (beasts) g.drawImage(beasts.canvas, n * cw, 0, cw, ch, -wide / 2, -big, wide, big);
@@ -30216,6 +30638,10 @@ function paint(g, W, H, t, ground, haze, actors, war, dolls, beasts, fx, r, nigh
 				g.fill();
 			}
 			g.restore();
+		}
+		if (by.art) {
+			const m = spot(b.by, t), big = Math.max(by.tall, 1.7) * q.u;
+			rage(g, RAGE[by.art] ?? ["claw", "#fff1dc"], s, b.at, hx, hy, m.x + dir * by.tall * m.u * .3, m.y - by.tall * m.u * .62, q.y, Math.min(big, W * .9), dir);
 		}
 		if (s < 0 || b.how === "dodge") continue;
 		const clash = b.how === "clash", x = clash ? (spot(b.by, b.at).x + spot(b.to, b.at).x) / 2 : hx, size = q.u * (.9 + b.hard * .7) * Math.max(1, Math.min(2.6, by.tall * .42)) * (b.last ? 1.5 : 1), steel = clash || b.how === "block", f = s / .3;
