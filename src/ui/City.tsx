@@ -9,6 +9,7 @@ import { art, duration, Icon, Needs, num, Pic, Sheet, short, Slots, Tasks, Troop
 import { canAdvance, Progress } from './Progress.tsx';
 import { Hospital, Train } from './Train.tsx';
 import { Building, Village } from './Village.tsx';
+import { heroDoing } from './World.tsx';
 
 type Props = { state: GameState; city: CityState; game: Game };
 const TABS = [['money', '💰', '재정'], ['build', '🔨', '건설'], ['heroes', '🛡️', '영웅'], ['troops', '⚔️', '병력'], ['study', '📜', '연구']] as const;
@@ -124,7 +125,7 @@ function Army({ state, city, game }: Props) {
       <Wall state={state} id={city.id} />
       <h3>성의 병력</h3>
       <Troops troops={city.troops} race={troopRace(state, city.ownerId)} />
-      {out.map(a => <div key={a.id}><h3>{state.heroes[a.heroId]!.name}의 부대 <small>{a.camped ? '들판에서 대기 중' : a.toId === a.homeId ? '돌아오는 중' : '파견 중'}</small></h3><Troops troops={a.troops} race={troopRace(state, city.ownerId)} /></div>)}
+      {out.map(a => <div key={a.id}><h3>{state.heroes[a.heroId]!.name}의 부대 <small>{a.camped ? heroDoing(state, state.heroes[a.heroId]!) : a.toId === a.homeId ? '돌아오는 중' : '파견 중'}</small></h3><Troops troops={a.troops} race={troopRace(state, city.ownerId)} /></div>)}
       <h3>병원</h3>
       {levelOf(city, 'hospital') ? <Hospital state={state} city={city} game={game} /> : <p>건설 탭에서 병원을 지으면 쓰러진 병사의 {CONTENT.rules.woundShare * 100}%를 살려 치료할 수 있습니다.</p>}
       {ready.length > 1 && <div className="pick" role="group" aria-label="훈련소">{ready.map(b => <button key={b.id} aria-pressed={b === now} onClick={() => setCamp(b.id)}>{b.name}</button>)}</div>}

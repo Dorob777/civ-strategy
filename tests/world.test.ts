@@ -61,11 +61,9 @@ test('몬스터를 사냥하면 경험치, 금화, 장비, 자재를 얻고, 시
   assert.equal(respawnIn(s, wild.id), wild.respawn);
   assert(!go(s, m(F, wild.id, 1)).ok, '쓰러진 동안에는 칠 수 없다');
   valid(s);
-  run(s, time);
-  assert(hero.cityId === null && Object.values(s.armies)[0]!.camped, '이기면 들판에 머문다');
-  assert(go(s, { type: 'recall', heroId: A }).ok);
-  run(s, time);
-  assert.equal(hero.cityId, 'home');
+  assert(hero.cityId === null);
+  run(s, 2 * time);
+  assert.equal(hero.cityId, 'home', '이기면 저절로 돌아온다');
   run(s, wild.respawn - 2 * time);
   assert(go(s, m(A, wild.id, 5)).ok);
 });
@@ -117,7 +115,6 @@ test('보스는 여러 성의 영웅이 연합해 함께 도착하고, 모두 �
   assert.equal(s.reports.length, 1);
   assert(s.reports[0]!.won && s.reports[0]!.heroName.includes('외 1명'));
   assert(Object.values(s.heroes).every(h => h.xp === boss1.xp));
-  for (const heroId of [A, F]) assert(go(s, { type: 'recall', heroId }).ok);
   run(s, 400);
   assert.deepEqual([s.heroes[A]!.cityId, s.heroes[F]!.cityId], ['home', 'middle']);
   assert.equal(headcount(s.cities.home!.troops) + headcount(other.troops), 4200 - (200 - headcount(s.reports[0]!.left)));
@@ -225,9 +222,7 @@ test('장비는 영웅의 전투력을 올리고, 행군 중에는 바꿀 수 �
   assert(go(s, m(A, wild.id, 10)).ok);
   assert(!go(s, { type: 'equip', cityId: 'home', itemId: sword.id, heroId: null }).ok);
   assert(!go(s, { type: 'enhance', cityId: 'home', itemId: sword.id }).ok);
-  run(s, 200);
-  assert(go(s, { type: 'recall', heroId: A }).ok);
-  run(s, 200);
+  run(s, 400);
   assert(go(s, { type: 'equip', cityId: 'home', itemId: sword.id, heroId: null }).ok);
   assert.equal(sword.heroId, null);
   assert(go(s, { type: 'equip', cityId: 'home', itemId: sword.id, heroId: A }).ok);
@@ -441,7 +436,7 @@ test('앱을 꺼 두어도 행군, 전투, 사냥, 건설, 훈련이 켜 둔 것
   Object.assign(s.sites['home-quarry']!, { cityId: 'home', until: 9 * 3600 }); // 중간에 다 캐고 다시 생긴다
   go(s, { type: 'league', cityId: 'home', name: '새벽' });
   go(s, { type: 'train', cityId: 'home', unitId: 'clubman', count: 10 });
-  assert(go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok && go(s, m(A, wild.id, 8)).ok && go(s, m(F, 'home-quarry', 5)).ok === false);
+  assert(go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok && go(s, m(A, wild.id, 8)).ok);
   assert(go(s, m(F, 'middle', 5)).ok);
   const slow = structuredClone(s);
   runClosed(s, C, 30 * 3600);
@@ -631,7 +626,6 @@ test('들판에서 적 영웅을 막아서면 영웅끼리 싸우고, 이기면 
   assert(headcount(realmTroops(s, C, def)) < before);
   assert(!go(s, m(F, f.id, 5)).ok, '이미 사라졌다');
   valid(s);
-  assert(go(s, { type: 'recall', heroId: A }).ok);
   run(s, 400); // 움직이는 상대를 따라갔으므로 돌아오는 길이 더 멀 수 있다
   assert.equal(s.heroes[A]!.cityId, 'home');
   assert.deepEqual(s.foes, {});

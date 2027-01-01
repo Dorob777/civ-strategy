@@ -4,7 +4,7 @@ import { createGame } from '../src/app/game.ts';
 import { nextRandom, resolveBattle } from '../src/core/battle.ts';
 import { checkContent, type Content } from '../src/core/content.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { buildBlock, cityStats, cityTasks, execute, headcount, marchTime, preyAt, runClosed, siteGone, siteKind, siteLeft, siteSeconds, tick, troopCap, upgradeBlock, winChance, type Command, type GameState } from '../src/core/sim.ts';
+import { buildBlock, cityStats, cityTasks, execute, garrison, headcount, marchTime, preyAt, runClosed, siteGone, siteKind, siteLeft, siteSeconds, tick, troopCap, upgradeBlock, winChance, type Command, type GameState } from '../src/core/sim.ts';
 import { CONTENT as REAL } from '../src/content/index.ts';
 import { CONTENT, put, toV3, newGame } from './help.ts';
 
@@ -27,10 +27,8 @@ const take = (s: GameState, toId: string, c = C) => {
   s.heroes[heroId]!.level = 30;
   s.cities.home!.troops = { clubman: 170, slinger: 170 };
   assert(go(s, { type: 'march', fromCityId: 'home', toId, heroId, troops: { clubman: 150, slinger: 150 } }, c).ok);
-  run(s, 400, c);
-  assert(go(s, { type: 'recall', heroId }, c).ok, '이기면 그 자리에 머문다');
-  run(s, 400, c);
-  assert.equal(s.heroes[heroId]!.cityId, 'home');
+  run(s, 800, c);
+  assert.equal(s.heroes[heroId]!.cityId, 'home', '차지하면 저절로 돌아온다');
 };
 
 test('건물은 정해진 자리에만 서고, 하나뿐인 건물은 한 채만 짓는다', () => {
@@ -129,7 +127,10 @@ test('숲과 광산은 지키는 몬스터를 이겨야 차지하고, 레벨이 
   assert.deepEqual([r.won, r.placeId, Object.keys(r.enemy)], [true, 'home-quarry', [preyAt(s, C, 'home-quarry')!.id]]);
   assert(r.xp > 0 && r.loot.gold! > 0, '몬스터를 잡은 것과 똑같이 얻는다');
   assert(rate() >= C.siteKinds[1]!.levels[0]!.perMinute * 60);
-  assert(!go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: 'human-attack', troops: { slinger: 1 } }).ok, '이미 내 것');
+  const guard: Command = { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: 'human-attack', troops: { slinger: 1 } };
+  assert(go(s, guard).ok, '내 것이면 지키러 간다');
+  run(s, 400);
+  assert(garrison(s, C, 'home-quarry').length === 1 && s.reports[0] === r && !go(s, guard).ok);
   assert(reload(s).ok);
 });
 
@@ -199,7 +200,7 @@ test('언데드는 전사자 일부가 돌아오고, 승패는 바뀌지 않는�
     s.sites['home-quarry']!.level = 2;
     s.cities.home!.troops = { clubman: 42 };
     assert(go(s, { type: 'march', fromCityId: 'home', toId: 'home-quarry', heroId: `${race}-attack`, troops: { clubman: 40 } }, c).ok);
-    run(s, 200, c);
+    while (!s.reports.length) tick(s, c);
     const r = s.reports[0]!;
     assert.deepEqual(Object.values(s.armies)[0]!.troops, r.left);
     return { won: r.won, n: headcount(r.sent) - headcount(r.left) };

@@ -170,7 +170,7 @@ test('월드맵의 강은 성을 비켜 세계를 가로지르고, 숲은 어떻
   const go = (x0: number, x1: number) => groves(x0, 1000, x1, 2400, x => x < 3400 ? 'forest' : 'lava', all, line), whole = go(3000, 4000);
   assert.deepEqual(whole, [...go(3000, 3500), ...go(3500, 4000)].sort((a, b) => a.y - b.y));
   assert(whole.filter(o => o.n).length > 20 && whole.every(o => all.every(([x, y]) => Math.abs(x - o.x) >= 74 || o.y - y <= -58 || o.y - y >= 50)));
-  for (const w of Object.values(WILDS)) for (const [n] of w.kinds) assert(existsSync(new URL(`../public/v-${w.race}-${n}.webp`, import.meta.url)));
+  for (const [land, w] of Object.entries(WILDS)) for (const f of [`g-${land}.jpg`, `g-${land}-2.jpg`, ...[...w.kinds, ...w.big].map(([n]) => `o-${land}-${n}.webp`)]) assert(existsSync(new URL(`../public/${f}`, import.meta.url)), f);
 });
 
 test('주민은 어느 종족의 도시에서도 길 위만 오가고, 갑자기 건너뛰지 않는다', () => {

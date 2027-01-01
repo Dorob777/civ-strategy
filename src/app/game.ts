@@ -76,7 +76,7 @@ export function createGame(content: Content, store: Store, now: () => number, se
     const before = content.resources.map(r => total(r.id));
     const last = s.reports[0]?.id, done = finished(s, s => runClosed(s, content, seconds));
     const seen = s.reports.findIndex(r => r.id === last), fought = (seen < 0 ? s.reports : s.reports.slice(0, seen)).filter(r => r.ownerId === s.playerFactionId);
-    const raided = fought.filter(r => r.defend && !r.won).length;
+    const raided = fought.filter(r => r.defend && !r.won && !s.sites[r.placeId]).length, robbed = fought.filter(r => !r.won && r.rival && s.sites[r.placeId]).map(r => placeName(s, content, r.placeId));
     const gains = content.resources.flatMap((r, i) => { const n = total(r.id) - before[i]!; return n > 0 ? [`${r.name} +${n.toLocaleString('ko')}`] : []; });
     notice = [
       warning,
@@ -84,6 +84,7 @@ export function createGame(content: Content, store: Store, now: () => number, se
       done,
       fought.length ? `전투 ${fought.length}번: 승리 ${fought.filter(r => r.won).length}번, 패배 ${fought.filter(r => !r.won).length}번` : '',
       raided ? `성이 ${raided}번 약탈당함` : '',
+      robbed.length ? `적에게 빼앗김: ${robbed.join(', ')}` : '',
       ...fought.filter(r => r.defend && r.wall?.left === 0).map(r => `${r.title} 함락됨`),
     ].filter(Boolean).join('. ');
   }

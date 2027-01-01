@@ -7,7 +7,7 @@ import { josa, oath } from '../src/content/lines.ts';
 import type { Content } from '../src/core/content.ts';
 import { realmTroops } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { armyAt, castleBonus, cityHeroes, defence, execute, headcount, lossRate, position, realm, runClosed, siege, tick, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
+import { armyAt, castleBonus, cityHeroes, defence, execute, garrison, headcount, lossRate, position, realm, runClosed, siege, siteKind, siteSeconds, threats, tick, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
 
 const C: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, captiveChance: 100 } }, R = C.rules;
 const A = 'human-attack', F = 'human-finance', S = C.scenarios[0]!, wild = S.monsters.find(m => m.id === 'start-m1')!;
@@ -17,6 +17,8 @@ const valid = (s: GameState) => { assert.deepEqual(checkState(s, C), []); const 
 const m = (heroId: string, toId: string, n = 60, fromCityId = 'home'): March => ({ type: 'march', heroId, fromCityId, toId, troops: { clubman: n, slinger: n } });
 const strong = () => { const s = newGame(C, 'first', 1, 'human'); for (const h of Object.values(s.heroes)) h.level = 30; s.cities.home!.troops = { clubman: 2000, slinger: 2000 }; return s; };
 const foe = (s: GameState, toId = 'home'): FoeState => { const id = `f${s.nextId++}`; return s.foes[id] = { id, realmId: 'middle', name: '적장', sex: 'm', classId: 'sword', level: 2, troops: { clubman: 40, slinger: 40 }, toId, departAt: s.tick, arriveAt: s.tick + 1, goneAt: null }; };
+/** 들판 광산을 내 것으로 한다 */
+const hold = (s: GameState) => Object.assign(s.sites['home-quarry']!, { cityId: 'home', until: s.tick + siteSeconds(siteKind(s, C, 'home-quarry'), s.sites['home-quarry']!.level) });
 
 test('성은 한 번에 함락되지 않는다. 이길 때마다 약탈하고 내구도를 깎고, 15분 보호막 뒤에 다시 칠 수 있다', () => {
   const s = strong(), home = s.cities.home!, { max } = siege(s, C, 'far');
@@ -53,7 +55,8 @@ test('연합공격은 저마다 바로 떠나 기다리다가 가장 늦은 영�
   const s = strong();
   s.cities.middle = { ...structuredClone(s.cities.home!), id: 'middle', name: '둘째 성', resources: {}, troops: { clubman: 60, slinger: 60 } };
   s.heroes[F]!.cityId = 'middle';
-  assert(go(s, m(F, wild.id, 30, 'middle')).ok); // 들판에 머무는 영웅도 함께 간다
+  hold(s);
+  assert(go(s, m(F, 'home-quarry', 30, 'middle')).ok); // 숲과 광산을 지키던 영웅도 함께 간다
   run(s, 400);
   const camped = Object.values(s.armies)[0]!;
   assert(camped.camped);
@@ -64,7 +67,7 @@ test('연합공격은 저마다 바로 떠나 기다리다가 가장 늦은 영�
   assert(list.length === 2 && list.every(a => a.departAt === s.tick && a.fightAt === fightAt));
   valid(s);
   run(s, early.arriveAt - s.tick);
-  assert.equal(s.reports.length, 1, '먼저 온 영웅은 기다린다');
+  assert.equal(s.reports.length, 0, '먼저 온 영웅은 기다린다');
   assert.deepEqual(armyAt(s, C, early), position(s, C, 'far'));
   const slow = structuredClone(s);
   run(s, fightAt - s.tick);
@@ -135,30 +138,57 @@ test('이겨도 상대의 전투력에 견준 만큼 잃고, 지면 영웅만 �
   assert.equal(t.heroes[A]!.cityId, 'home');
 });
 
-test('사냥에서 이기면 들판에 머물며 이어서 싸우고, 부르면 병력이 성으로 돌아온다', () => {
-  const s = strong();
+test('사냥에서 이기면 저절로 돌아온다', () => {
+  const s = strong(), all = headcount(s.cities.home!.troops);
   assert(go(s, m(A, wild.id)).ok);
-  run(s, 200);
-  const a = () => Object.values(s.armies)[0]!, spot = position(s, C, wild.id);
-  assert(a().camped && a().from.x === spot.x && a().from.y === spot.y);
+  while (!s.reports.length) tick(s, C);
+  const a = Object.values(s.armies)[0]!;
+  assert(s.reports[0]!.won && !a.camped && a.toId === 'home' && a.arriveAt > s.tick);
+  valid(s);
+  run(s, a.arriveAt - s.tick);
+  assert.deepEqual([s.heroes[A]!.cityId, headcount(s.cities.home!.troops)], ['home', all - headcount(s.reports[0]!.sent) + headcount(s.reports[0]!.left)]);
+});
+
+test('내 숲과 광산에는 부대를 머물게 해 지키고, 이어서 다른 곳을 치거나 부를 수 있다', () => {
+  const s = strong();
+  hold(s);
+  assert(go(s, m(A, 'home-quarry')).ok);
+  run(s, 400);
+  const [a] = garrison(s, C, 'home-quarry');
+  assert(a!.camped && a!.heroId === A && !s.reports.length);
   valid(s);
   const slow = structuredClone(s);
   runClosed(s, C, 3000); for (let i = 0; i < 3000; i++) tick(slow, C);
   assert.deepEqual(s, slow);
-  assert(!go(s, { ...m(A, 'start-m2'), troops: { clubman: 1 } }).ok, '부대는 모두 함께 움직인다');
-  assert(!go(s, { ...m(A, 'start-m2'), troops: { ...a().troops, clubman: a().troops.clubman! + 1 } }).ok, '없는 병력을 더할 수 없다');
-  const left = headcount(a().troops), next: March = { type: 'march', heroId: A, fromCityId: 'home', toId: 'start-m2', troops: a().troops };
-  assert(go(s, next).ok);
-  assert(!go(s, next).ok, '이미 가고 있다');
-  run(s, 300);
-  assert(s.reports.length === 2 && s.reports[0]!.won && a().camped && headcount(a().troops) <= left);
-  const rest = headcount(a().troops), home = headcount(s.cities.home!.troops);
-  assert(go(s, { type: 'recall', heroId: A }).ok);
+  assert(!go(s, { ...m(A, wild.id), troops: { clubman: 1 } }).ok, '부대는 모두 함께 움직인다');
+  assert(go(s, { ...m(A, wild.id), troops: garrison(s, C, 'home-quarry')[0]!.troops }).ok);
+  run(s, 800);
+  assert(s.reports[0]!.won && s.heroes[A]!.cityId === 'home' && !garrison(s, C, 'home-quarry').length);
+  // 다 캐면 지키던 부대는 저절로 돌아온다
+  assert(go(s, m(A, 'home-quarry')).ok);
   run(s, 400);
-  assert.deepEqual([s.heroes[A]!.cityId, headcount(s.cities.home!.troops)], ['home', home + rest]);
-  // 들판에서 바로 성을 치면, 이긴 뒤에는 돌아온다
-  assert(go(s, m(A, wild.id)).ok || true);
+  s.sites['home-quarry']!.until = s.tick + 1;
+  run(s, 400);
+  assert.equal(s.heroes[A]!.cityId, 'home');
   valid(s);
+});
+
+test('적이 내 숲과 광산을 빼앗으러 온다. 지키는 부대가 이기면 그대로 머물고, 없거나 지면 빼앗긴다', () => {
+  for (const [guard, enemy, kept] of [[0, 5, false], [150, 5, true], [1, 400, false]] as const) {
+    const s = strong(), site = s.sites['home-quarry']!;
+    hold(s);
+    if (guard) { assert(go(s, m(A, site.id, guard)).ok); run(s, 400); }
+    foe(s, site.id).troops = { clubman: enemy };
+    assert.deepEqual(threats(s).map(f => f.toId), [site.id]);
+    valid(s);
+    run(s, 1);
+    const r = s.reports[0]!;
+    assert.deepEqual([r.won, r.placeId, site.cityId, garrison(s, C, site.id).length, threats(s).length], [kept, site.id, kept ? 'home' : null, Number(kept), 0]);
+    valid(s);
+    run(s, 800);
+    assert.equal(s.heroes[A]!.cityId, kept ? null : 'home');
+    valid(s);
+  }
 });
 
 /** far를 함락해 포로를 얻는다 */
@@ -208,8 +238,9 @@ test('내 성도 내구도가 다하면 함락되고, 영웅은 다른 성으로
 test('처음 시작한 성이 함락되면 적이 지키는 성이 되고, 되찾을 수 있다. 밖에 있던 부대는 다른 성으로 돌아간다', () => {
   const s = strong();
   conquer(s);
-  assert(go(s, m(A, wild.id)).ok);
-  run(s, 200);
+  hold(s);
+  assert(go(s, m(A, 'home-quarry')).ok);
+  run(s, 400);
   s.cities.home!.troops = {};
   s.heroes[F]!.cityId = 'far';
   s.sieges.home = { lost: 100000, at: s.tick, shield: 0 };
@@ -218,9 +249,9 @@ test('처음 시작한 성이 함락되면 적이 지키는 성이 되고, 되�
   assert.equal(s.cities.home!.ownerId, null);
   assert.equal(Object.values(s.armies)[0]!.homeId, 'far');
   valid(s);
-  assert(go(s, { type: 'recall', heroId: A }).ok);
+  assert.equal(s.sites['home-quarry']!.cityId, null);
   run(s, 1000);
-  assert.equal(s.heroes[A]!.cityId, 'far');
+  assert.equal(s.heroes[A]!.cityId, 'far', '지키던 곳도 잃어 저절로 돌아온다');
   s.sieges.home = { lost: 100000, at: s.tick, shield: 0 };
   s.cities.far!.troops = { clubman: 500, slinger: 500 };
   assert(go(s, m(A, 'home', 150, 'far')).ok);

@@ -3,9 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { CONTENT } from '../content/index.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmAge, realmLevel, realmState } from '../core/realm.ts';
-import { armyAt, foeHome, friendly, headcount, isNight, lordFace, ownerOf, placeName, position, respawnIn, resting, scenario, scoutAt, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
+import { armyAt, foeHome, friendly, garrison, headcount, isNight, lordFace, ownerOf, placeName, position, respawnIn, resting, scenario, scoutAt, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
-import { homeMap, Land, TILE, X, Y } from './Land.tsx';
+import { Land, TILE, X, Y } from './Land.tsx';
 import { ageName, art, castleArt, duration, num, Pic, short } from './parts.tsx';
 
 export type Point = { x: number; y: number };
@@ -26,7 +26,7 @@ export const heroSpot = (state: GameState, h: HeroState): Point => h.cityId !== 
 export function heroDoing(state: GameState, h: HeroState): string {
   if (h.cityId !== null) return '성 주둔 중';
   const a = Object.values(state.armies).find(a => a.heroId === h.id)!;
-  if (a.camped) return '들판에서 대기 중';
+  if (a.camped) { const site = Object.keys(state.sites).find(id => garrison(state, CONTENT, id).includes(a)); return site ? `${placeName(state, CONTENT, site)} 주둔 중` : '들판에서 대기 중'; }
   if (a.arriveAt <= state.tick) return `${placeName(state, CONTENT, a.toId)} 앞에서 연합을 기다리는 중 · ${duration(a.fightAt - state.tick)} 뒤 공격`;
   return `${a.homeId === a.toId ? '돌아오는 중' : '파견 중'} · ${placeName(state, CONTENT, a.toId)}까지 ${duration(a.arriveAt - state.tick)}`;
 }
@@ -37,6 +37,18 @@ export const noteLevels = (state: GameState) => { for (const h of Object.values(
 
 /** 달리는 사람과 탈것. 그림은 가로 8동작이다. row: 그림의 세로 자리(%). 발굽에 맞춰 들썩이고 뒤로 흙먼지가 날린다 */
 const Ride = ({ src, row, left }: { src: string; row: number; left: boolean }) => <span className={`ride${left ? ' left' : ''}`} style={{ '--row': `${row}%` } as React.CSSProperties}><u /><u /><u /><i style={{ backgroundImage: `url(${src})` }} /></span>;
+
+/** 영웅이 가는 길을 땅에 누운 두꺼운 화살표로 잇는다. 화살표는 목적지에서부터 재므로 영웅이 움직여도 흔들리지 않고, 보이는 것만 그린다. a: 지금 자리, b: 목적지(px) */
+function Route({ a, b, back, seen }: { a: Point; b: Point; back: boolean; seen: (x: number, y: number) => boolean }) {
+  const STEP = 30, FLAT = 0.62, far = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / (far || 1), uy = (b.y - a.y) / (far || 1), turn = Math.atan2(uy / FLAT, ux), out: Point[] = [];
+  for (let d = 46; d < far - 26; d += STEP) { const p = { x: b.x - ux * d, y: b.y - uy * d }; if (seen(p.x, p.y)) out.push(p); }
+  const shape = (x: number, y: number, r: number, dots: number[][]) => dots.map(([u, v]) => `${x + (u! * Math.cos(turn) - v! * Math.sin(turn)) * r},${y + (u! * Math.sin(turn) + v! * Math.cos(turn)) * r * FLAT}`).join(' ');
+  const solid = (key: string, x: number, y: number, r: number, dots: number[][]) => <g key={key}><polygon className="cast" points={shape(x + 4, y + 9, r, dots)} />{[5, 4, 3, 2, 1].map(h => <polygon key={h} className="side" points={shape(x, y + h, r, dots)} />)}<polygon className="top" points={shape(x, y, r, dots)} /></g>;
+  return <g className={back ? 'route back' : 'route'}>
+    <g className="flow" style={{ '--dx': `${ux * STEP}px`, '--dy': `${uy * STEP}px` } as React.CSSProperties}>{out.map(p => solid(`${Math.round(p.x)},${Math.round(p.y)}`, p.x, p.y, 10, [[1, 0], [-0.1, 1], [-0.9, 1], [0.2, 0], [-0.9, -1], [-0.1, -1]]))}</g>
+    {far > 60 && seen(b.x, b.y) && solid('end', b.x - ux * 26, b.y - uy * 26, 17, [[1.1, 0], [-0.3, 1], [-0.3, 0.4], [-1.1, 0.4], [-1.1, -0.4], [-0.3, -0.4], [-0.3, -1]])}
+  </g>;
+}
 
 export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onClear }: { state: GameState; busy: boolean; focus: Point & { n: number }; heroId: string | null; bubble: { at: Point; content: ReactNode } | null; tools: ReactNode; onHero: (h: HeroState, near: boolean) => void; onOpen: (id: string) => void; onClear: () => void }) {
   const box = useRef<HTMLDivElement>(null), drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
@@ -96,8 +108,8 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
   const tile = (key: string, src: string, x: number, y: number, soft: boolean) => {
     const o = soft ? FADE : 0;
     return <div key={key} className={soft ? 'land soft' : 'land'} style={{ left: left(x - o), top: top(y - o), width: (TILE + 2 * o) * ax + 1, height: (TILE + 2 * o) * ay + 1, backgroundImage: paper(src) }} />;
-  }, start = homeMap(state.origin);
-  const tiles = LAND.flatMap((row, r) => [...row].map((c, i) => ({ key: `${r},${i}`, src: `t-${GROUND[c]!}.jpg`, x: i * TILE, y: r * TILE })))
+  };
+  const tiles = LAND.flatMap((row, r) => [...row].map((c, i) => ({ key: `${r},${i}`, src: `g-${GROUND[c]!}.jpg`, x: i * TILE, y: r * TILE })))
     .filter(t => left(t.x + TILE + FADE) > view.left - 40 && left(t.x - FADE) < view.left + view.width + 40 && top(t.y + TILE + FADE) > view.top - 40 && top(t.y - FADE) < view.top + view.height + 40);
 
   return (
@@ -110,8 +122,11 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
         <div className="ground2" style={{ width: size.width * ax + EDGE * 2, height: size.height * ay + EDGE * 2 }}>
           {tiles.map(t => tile(t.key, t.src, t.x, t.y, false))}
           {tiles.map(t => tile(`${t.key}s`, t.src, t.x, t.y, true))}
-          <div className="land soft" style={{ left: EDGE + start.x * zoom, top: EDGE + start.y * zoom, width: start.w * zoom, height: start.h * zoom, backgroundImage: paper('map.jpg') }} />
           <Land landAt={landXY} home={state.origin} fixed={fixed} spots={spots} width={size.width} height={size.height} zoom={zoom} edge={EDGE} view={view} />
+          <svg className="routes" aria-hidden="true">{heroes.map(h => {
+            const a = h.cityId === null ? Object.values(state.armies).find(a => a.heroId === h.id) : undefined, p = a && armyAt(state, CONTENT, a), q = a && at(a.toId);
+            return a && p && q && !a.camped && a.arriveAt > state.tick && <Route key={h.id} a={{ x: left(p.x), y: top(p.y) }} b={{ x: left(q.x), y: top(q.y) }} back={a.toId === a.homeId} seen={(x, y) => x > view.left - 60 && x < view.left + view.width + 60 && y > view.top - 60 && y < view.top + view.height + 60} />;
+          })}</svg>
           {realms.filter(r => !state.cities[r.id] && seen(at(r.id))).map(r => {
             const { ally, favor, vassal } = realmState(state, r.id);
             return button(r.id, 'city', castleArt(state, r.id), placeName(state, CONTENT, r.id), `${shield(r.id)}${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(' 시대', '')} Lv.${realmLevel(state, r)}${vassal ? ' 속국' : ally ? (state.league ? ' 연합' : ' 동맹') : ''}`, 72, tone(ally, favor, vassal));
@@ -119,14 +134,14 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           {Object.values(state.cities).map(c => button(c.id, `city ${c.ownerId === me ? 'mine' : ''}`, castleArt(state, c.id), c.name, `${shield(c.id)}${c.ownerId === me ? '내 성' : '적'} · ${num(headcount(c.troops))}명`, 88, c.ownerId === me ? undefined : tone(false, 0)))}
           {sites.map(d => {
             const x = state.sites[d.id]!, mine = ownerOf(state, d.id) === me;
-            return !siteGone(x) && button(d.id, mine ? 'mine' : 'site', art(siteKind(state, CONTENT, d.id).id, '', ''), placeName(state, CONTENT, d.id), `Lv.${x.level}${mine ? ` · 남은 ${short(siteLeft(state, CONTENT, x))}` : ''}`);
+            return !siteGone(x) && button(d.id, mine ? 'mine' : 'site', art(siteKind(state, CONTENT, d.id).id, '', ''), placeName(state, CONTENT, d.id), `Lv.${x.level}${mine ? `${garrison(state, CONTENT, d.id).length ? ' 🛡️' : ''} · 남은 ${short(siteLeft(state, CONTENT, x))}` : ''}`);
           })}
           {monsters.map(m => {
             const left = respawnIn(state, m.id);
             return button(m.id, `beast${m.boss ? ' boss' : ''}${left ? ' slain' : ''}`, `${m.art}.webp`, m.name, left ? `${duration(left)} 뒤` : m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : 50);
           })}
           {Object.values(state.foes).filter(f => f.goneAt === null).map(f => {
-            const def = foeHome(state, CONTENT, f), raid = state.cities[f.toId]?.ownerId === me, going = f.arriveAt > state.tick;
+            const def = foeHome(state, CONTENT, f), raid = ownerOf(state, f.toId) === me, going = f.arriveAt > state.tick;
             return button(f.id, `foe${friendly(state, f.realmId) ? ' ally' : ''}${going ? ' riding' : ''}`, face({ raceId: def.raceId, sex: f.sex, face: lordFace(CONTENT, f.realmId) }), f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46, undefined, going && <Ride src={`r-${def.raceId}.webp`} row={f.sex === 'm' ? 0 : 100} left={at(f.toId).x < at(f.id).x} />);
           })}
           {realms.filter(r => (state.scouts[r.id]?.back ?? 0) > state.tick).map(r => {
@@ -147,7 +162,7 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
             <button className={`g${h.grade}`} aria-pressed={h.id === heroId} aria-label={`${h.name} 레벨 ${h.level}, ${heroDoing(state, h)}`} onClick={() => onHero(h, false)}>
               {flash[h.id] && <i className="burst" />}<img src={face(h)} alt="" /><b>{h.level}</b>
               <progress max={xpNeeded(CONTENT, h.level)} value={h.level >= CONTENT.rules.heroMaxLevel ? xpNeeded(CONTENT, h.level) : h.xp} aria-hidden="true" />
-              <small>{h.cityId !== null ? h.name : Object.values(state.armies).some(a => a.heroId === h.id && a.camped) ? '대기' : '파견'}</small>
+              <small>{h.cityId !== null ? h.name : Object.values(state.armies).some(a => a.heroId === h.id && a.camped) ? '주둔' : '파견'}</small>
             </button>
           </li>
         ))}

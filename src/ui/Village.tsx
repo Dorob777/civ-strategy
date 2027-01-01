@@ -1,5 +1,5 @@
 /* 도시 화면: 건물마다 정해진 자리가 있는 마을. 빈자리를 누르면 짓고, 건물을 누르면 쓰거나 올린다 */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { layout, VILLAGE } from '../content/village.ts';
@@ -20,7 +20,7 @@ const mirrored = (id: string) => [...id].reduce((n, c) => n + c.charCodeAt(0), 0
 /** focus: 방금 지은 건물의 이름. 그 자리를 화면 가운데로 옮긴다 */
 export function Village({ state, city, game, focus }: { state: GameState; city: CityState; game: Game; focus: string | null }) {
   const [open, setOpen] = useState<{ at: string } | { defId: string; plot: number } | null>(null);
-  const [zoom, setZoom] = useState(0.8);
+  const [scale, setScale] = useState<{ zoom: number; middle: readonly [number, number] | null }>({ zoom: 0.8, middle: null }), { zoom } = scale; // middle: 화면 가운데에 둘 자리. 없으면 중앙성이나 방금 지은 건물
   const box = useRef<HTMLDivElement>(null), glow = useRef<HTMLCanvasElement>(null), race = state.factions[city.ownerId!]!.raceId, age = cityAge(state, CONTENT, city).id, tasks = cityTasks(state, city.id, 'build');
   // 마을 둘레로 보일 풍경까지의 크기. 좌표의 원점은 마을 한가운데이고, 작게 봐도 화면을 채운다
   const [view, setView] = useState({ w: 0, h: 0 });
@@ -29,12 +29,36 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
 
   const turn = mirrored(city.id), plan = layout(race, turn, id => building(id).size), spot = (id: string, plot: number) => plan.spots[id]![plot]!;
   const left = (x: number, y: number) => (x - y) * W / 2, top = (x: number, y: number) => (x + y - VILLAGE) * H / 2;
-  // 처음 열거나 크기가 바뀌면 중앙성을, 새로 지으면 그 건물을 가운데에 보여 준다
+  const clamp = (z: number) => Math.max(0.4, Math.min(1.8, z)), center = () => { const b = box.current!; return [(b.scrollLeft + b.clientWidth / 2 - b.scrollWidth / 2) / zoom, (b.scrollTop + b.clientHeight / 2 - b.scrollHeight / 2) / zoom] as const; };
+  // 처음 열면 중앙성을, 새로 지으면 그 건물을 가운데에 보여 준다
+  useEffect(() => setScale(s => ({ ...s, middle: null })), [city.id, race, focus]);
+  useLayoutEffect(() => {
+    const b = box.current!, one = focus ? city.buildings[focus] : undefined, def = building(one?.defId ?? 'town'), p = spot(def.id, one?.plot ?? 0), s = def.size / 2, [x, y] = scale.middle ?? [left(p.x + s, p.y + s), top(p.x + s, p.y + s)];
+    b.scrollLeft = b.scrollWidth / 2 + x * zoom - b.clientWidth / 2;
+    b.scrollTop = b.scrollHeight / 2 + y * zoom - b.clientHeight / 2;
+  }, [scale, view]);
+  // 두 손가락으로 크게 작게 본다. 벌리는 동안에는 그려 둔 화면만 늘리고, 손을 떼면 그 크기로 다시 그린다
   useEffect(() => {
-    const b = box.current!, one = focus ? city.buildings[focus] : undefined, def = building(one?.defId ?? 'town'), p = spot(def.id, one?.plot ?? 0), s = def.size / 2;
-    b.scrollLeft = b.scrollWidth / 2 + left(p.x + s, p.y + s) * zoom - b.clientWidth / 2;
-    b.scrollTop = b.scrollHeight / 2 + top(p.x + s, p.y + s) * zoom - b.clientHeight / 2;
-  }, [zoom, view, city.id, race, focus]);
+    const b = box.current!; let pinch: { x: number; y: number; wide: number; dx: number; dy: number; by: number } | null = null;
+    const touch = (e: TouchEvent) => {
+      const around = b.firstElementChild as HTMLElement;
+      if (e.touches.length !== 2) {
+        if (!pinch) return;
+        around.style.transform = ''; // 늘어난 채로 재면 스크롤 크기가 틀린다
+        const { x, y, dx, dy, by } = pinch, [cx, cy] = center(), z = zoom * by, mx = x - b.clientWidth / 2, my = y - b.clientHeight / 2;
+        pinch = null; delete b.dataset.pinch;
+        return setScale({ zoom: z, middle: [cx + mx / zoom - (mx + dx) / z, cy + my / zoom - (my + dy) / z] });
+      }
+      if (e.cancelable) e.preventDefault();
+      const r = b.getBoundingClientRect(), [p, q] = [e.touches[0]!, e.touches[1]!], x = (p.clientX + q.clientX) / 2 - r.left, y = (p.clientY + q.clientY) / 2 - r.top, wide = Math.max(20, Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY));
+      if (!pinch) { pinch = { x, y, wide, dx: 0, dy: 0, by: 1 }; b.dataset.pinch = ''; around.style.transformOrigin = `${x + b.scrollLeft}px ${y + b.scrollTop}px`; return; }
+      Object.assign(pinch, { dx: x - pinch.x, dy: y - pinch.y, by: clamp(zoom * wide / pinch.wide) / zoom });
+      around.style.transform = `translate(${pinch.dx}px, ${pinch.dy}px) scale(${pinch.by})`;
+    };
+    const names = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
+    for (const n of names) b.addEventListener(n, touch, { passive: false });
+    return () => { for (const n of names) b.removeEventListener(n, touch); };
+  }, [zoom]);
 
   /** (x, y)에서 시작하는 바닥의 꼭짓점. up만큼 위로 솟은 모양도 만든다 */
   const floor = (x: number, y: number, size: number, up = 0) => {
@@ -93,10 +117,16 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
                 </g>
               );
             })}
+            {/* 짓거나 올리는 건물 위에서 망치가 내려치고 톱이 오간다 */}
+            {spots.map(({ key, def, id, b, x, y }) => {
+              if (!b || !tasks.some(t => t.at === id && t.finishAt !== null)) return null;
+              const w = Math.min(130, W * def.size * 0.72);
+              return <g key={key} className="works" transform={`translate(${left(x, y)} ${top(x, y) + H * def.size - W * def.size * 0.55})`}><image className="saw" href="saw.webp" x={-w * 0.95} y={-w * 0.1} width={w} height={w} /><image className="hammer" href="hammer.webp" x={-w * 0.1} y={-w * 0.8} width={w} height={w} /><circle className="spark" cx={w * 0.05} cy={w * 0.1} r={w * 0.16} /></g>;
+            })}
             {/* 글자는 앞 건물에 가려지지 않게 맨 나중에 그린다 */}
             {spots.map(({ key, def, id, b, look, x, y }) => {
               const task = tasks.find(t => t.at === id), cx = left(x, y), base = top(x, y) + H * def.size;
-              if (b) return <text key={key} x={cx} y={base - 2} className="label">{task ? (task.finishAt === null ? '대기' : duration(task.finishAt - state.tick)) : `${upgradeBlock(state, CONTENT, city, id!) ? '' : '▲ '}${b.level}`}</text>;
+              if (b) return <text key={key} x={cx} y={base - 2} className="label">{task ? (task.finishAt === null ? '대기' : duration(task.finishAt - state.tick)) : `${upgradeBlock(state, CONTENT, city, id!) ? '' : '▲ '}LV.${b.level}`}</text>;
               return (
                 <g key={key} className={`sign ${look}`}>
                   <circle cx={cx} cy={base - H * def.size / 2 - 6} r={15} /><text x={cx} y={base - H * def.size / 2} className="label">{look === 'shut' ? '🔒' : '+'}</text>
@@ -111,8 +141,8 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
           </div>
         </div>
         <div className="tools">
-          <button aria-label="작게 보기" disabled={zoom <= 0.5} onClick={() => setZoom(z => Math.round((z - 0.2) * 10) / 10)}>−</button>
-          <button aria-label="크게 보기" disabled={zoom >= 1.5} onClick={() => setZoom(z => Math.round((z + 0.2) * 10) / 10)}>+</button>
+          <button aria-label="작게 보기" disabled={zoom <= 0.4} onClick={() => setScale({ zoom: clamp(zoom - 0.2), middle: center() })}>−</button>
+          <button aria-label="크게 보기" disabled={zoom >= 1.8} onClick={() => setScale({ zoom: clamp(zoom + 0.2), middle: center() })}>+</button>
         </div>
       </div>
 

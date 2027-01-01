@@ -618,6 +618,10 @@ export function armyAt(state: GameState, content: Content, a: ArmyState): Spot {
 }
 /** 이 영웅이 이끌고 들판에 머무는 부대 */
 export const campOf = (state: GameState, heroId: string): ArmyState | undefined => Object.values(state.armies).find(a => a.heroId === heroId && a.camped);
+/** 이 숲이나 광산에 머물며 지키는 내 부대 */
+export const garrison = (state: GameState, content: Content, siteId: string): ArmyState[] => { const p = position(state, content, siteId); return Object.values(state.armies).filter(a => a.camped && Math.hypot(a.from.x - p.x, a.from.y - p.y) < 0.01); };
+/** 내 성이나 숲과 광산으로 오고 있는 적. 먼저 닿는 순서다 */
+export const threats = (state: GameState): FoeState[] => Object.values(state.foes).filter(f => f.goneAt === null && !friendly(state, f.realmId) && ownerOf(state, f.toId) === state.playerFactionId).sort((a, b) => a.arriveAt - b.arriveAt);
 /** 성의 내구도와 보호막이 남은 시간(초) */
 export function siege(state: GameState, content: Content, id: string): { left: number; max: number; shield: number } {
   const { wallBase, wallLevel, wallHeal } = content.rules, city = own(state.cities, id), x = own(state.sieges, id);
@@ -658,7 +662,7 @@ export function marchBlock(state: GameState, content: Content, actorId: string, 
   if (site && siteGone(site)) return '매장량이 바닥나 사라졌습니다';
   if (prey && respawnIn(state, m.toId)) return '이미 쓰러졌습니다. 다시 나타날 때까지 기다려 주세요';
   if (prey && !used && prey.minHeroes > 1) return `영웅 ${prey.minHeroes}명이 연합해야 도전할 수 있습니다`;
-  if (site && ownerOf(state, m.toId) === actorId) return '이미 차지한 곳입니다';
+  if (site && camp && garrison(state, content, m.toId).includes(camp)) return '이미 이곳을 지키고 있습니다';
   if (ownerOf(state, m.toId) !== actorId && (own(state.cities, m.toId) || realm(state, content, m.toId)) && siege(state, content, m.toId).shield) return `보호막이 있어 ${Math.ceil(siege(state, content, m.toId).shield / 60)}분 동안 공격할 수 없습니다`;
   if (!hero || hero.ownerId !== actorId || (camp ? camp.homeId : hero.cityId) !== from.id) return '이 도시에 있는 영웅을 골라 주세요';
   for (const [id, n] of Object.entries(m.troops))
@@ -883,9 +887,10 @@ function bring(state: GameState, content: Content, city: CityState, loot: Amount
 function arrive(state: GameState, content: Content, army: ArmyState) {
   const group = Object.values(state.armies).filter(a => a === army || (a.rallyId !== null && a.rallyId === army.rallyId));
   const prey = preyAt(state, content, army.toId), site = own(state.sites, army.toId), foe = own(state.foes, army.toId), back = () => group.forEach(a => goBack(state, content, a));
-  if (foe) return foe.goneAt !== null || friendly(state, foe.realmId) ? group.forEach(a => camp(state, content, a)) : hunt(state, content, group, bounty(state, content, foe), foe);
-  // 가는 동안 다른 부대가 차지했거나 다 캤다
-  if (site && (siteGone(site) || ownerOf(state, site.id) === army.ownerId)) return group.forEach(a => camp(state, content, a));
+  if (foe) return foe.goneAt !== null || friendly(state, foe.realmId) ? back() : hunt(state, content, group, bounty(state, content, foe), foe);
+  // 가는 동안 다 캤으면 돌아가고, 내가 차지한 곳이면 머물며 지킨다
+  if (site && siteGone(site)) return back();
+  if (site && ownerOf(state, site.id) === army.ownerId) return group.forEach(a => camp(state, content, a));
   // 가는 동안 영웅을 불러들여 모자라면 싸우지 않고 돌아간다
   if (prey) return group.length < prey.minHeroes ? back() : hunt(state, content, group, prey);
   const other = realm(state, content, army.toId), city = own(state.cities, army.toId), hero = state.heroes[army.heroId]!;
@@ -966,10 +971,12 @@ function sally(state: GameState, content: Content) {
   const around = scenario(state, content).realms.filter(r => !own(state.cities, r.id)).sort((a, b) => far(a.id) - far(b.id)).slice(0, 12);
   const def = pick(around.filter(r => !friendly(state, r.id) && !Object.values(state.foes).some(f => f.realmId === r.id))), others = around.filter(r => r !== def);
   if (!def || !others.length) return;
-  const { name, sex, classId, level } = lord(state, content, def), raid = levelOf(near, 'town') >= rules.foeTown && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
+  const { name, sex, classId, level } = lord(state, content, def), bold = levelOf(near, 'town') >= rules.foeTown, raid = bold && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
   const troops = Object.fromEntries(Object.entries(realmTroops(state, content, def)).map(([u, n]) => [u, Math.ceil(n * rules.foeShare)]).filter(([, n]) => n));
   const prey = scenario(state, content).monsters.filter(m => !m.boss && !respawnIn(state, m.id)).sort((a, b) => far(a.id) - far(b.id)).slice(0, 12);
-  if (headcount(troops)) state.foes[id] = { id, realmId: def.id, name, sex, classId, level, troops, toId: raid ? near.id : prey.length && random() < 0.5 ? pick(prey).id : pick(others).id, departAt: state.tick, arriveAt: state.tick + rules.foeSeconds, goneAt: null };
+  // 닿기 전에 다 캘 곳은 노리지 않는다
+  const held = bold && !raid ? Object.values(state.sites).filter(x => ownerOf(state, x.id) === state.playerFactionId && x.until! > state.tick + rules.foeSeconds) : [], claim = held.length && random() * 100 < rules.foeSite ? pick(held).id : null;
+  if (headcount(troops)) state.foes[id] = { id, realmId: def.id, name, sex, classId, level, troops, toId: raid ? near.id : claim ?? (prey.length && random() < 0.5 ? pick(prey).id : pick(others).id), departAt: state.tick, arriveAt: state.tick + rules.foeSeconds, goneAt: null };
 }
 /** 다른 성이 부대를 내보내 잃은 만큼 수비군이 줄어든다 */
 function bleed(state: GameState, content: Content, def: RealmDef, sent: Amounts, left: Amounts) {
@@ -995,11 +1002,26 @@ function hostile(state: GameState, content: Content, a: RealmDef, b: RealmDef): 
   const { lords } = state.world, friends = [a.id, ...bloc(state, a.id)];
   return !own(lords, a.id) && !friendly(state, b.id) && !friends.includes(b.id) && !friends.includes(own(lords, b.id) ?? '') && !siege(state, content, b.id).shield;
 }
+/** 내 숲이나 광산을 빼앗으러 온 부대. 지키는 부대가 없거나 지면 빼앗기고, 이곳은 주인 없는 곳이 된다 */
+function seize(state: GameState, content: Content, foe: FoeState, site: SiteState) {
+  const guards = garrison(state, content, site.id), from = foeHome(state, content, foe), sent = { ...foe.troops };
+  if (guards.length) {
+    hunt(state, content, guards, bounty(state, content, foe), foe);
+    if (state.reports[0]!.won) return;
+    bleed(state, content, from, sent, foe.troops);
+  } else report(state, {
+    ownerId: state.playerFactionId, heroId: '', heroName: '', placeId: site.id, won: false, defend: true, title: placeName(state, content, site.id), heroes: [], rival: look({ ...foe, raceId: from.raceId }),
+    sent: {}, left: {}, enemy: sent, enemyLeft: sent, rounds: [], xp: 0, levels: 0, loot: {}, health: 100, items: [], wounded: 0, wall: null,
+  });
+  release(state, content, site);
+}
 /** 들판을 지난 부대가 목적지에 닿았다. 몬스터면 사냥하고 성이면 공격한다. 이긴 성에서는 자원의 일부를 빼앗고 내구도를 깎는다 */
 function raid(state: GameState, content: Content, foe: FoeState) {
   foe.goneAt = state.tick;
   const city = own(state.cities, foe.toId), prey = monster(state, content, foe.toId), other = realm(state, content, foe.toId), from = foeHome(state, content, foe);
   if (resting(state, content) || own(state.cities, foe.realmId)) return; // 떠나온 성이 그사이 내 것이 됐으면 흩어진다
+  const site = own(state.sites, foe.toId);
+  if (site) { if (ownerOf(state, site.id) === state.playerFactionId && !friendly(state, foe.realmId)) seize(state, content, foe, site); return; }
   if (prey ? respawnIn(state, prey.id) : other ? !hostile(state, content, from, other) : city?.ownerId !== state.playerFactionId || friendly(state, foe.realmId) || siege(state, content, foe.toId).shield) return;
   const guards = city ? keepers(state, content, city.id) : [], guard = guards[0], sent = { ...city?.troops }, b = fight(state, content, sides(state, content, [], foe.toId, foe));
   if (other) return clash(state, content, from, other, foe.troops, b.attacker, b.defender, b.won);
@@ -1086,11 +1108,11 @@ function submit(state: GameState, content: Content, city: CityState) {
   note(state, 'vassal', city.name);
 }
 
-/** 함께 도착한 부대들이 몬스터나 숲과 광산을 지키는 몬스터나 들판의 적 부대(foe)와 싸운다. 지면 몬스터는 다시 기운을 차린다. 경험치는 모두가 다 받는다 */
+/** 함께 도착한 부대들이나 숲과 광산을 지키던 부대들이 몬스터나 숲과 광산을 지키는 몬스터나 들판의 적 부대(foe)와 싸운다. 지면 몬스터는 다시 기운을 차린다. 경험치는 모두가 다 받는다 */
 function hunt(state: GameState, content: Content, group: ArmyState[], prey: MonsterDef, foe?: FoeState) {
-  const place = group[0]!.toId, site = own(state.sites, place);
-  // 먼저 온 부대가 쓰러뜨렸으면 그 자리에서 기다린다
-  if (respawnIn(state, place)) return group.forEach(a => camp(state, content, a));
+  const place = foe?.id ?? group[0]!.toId, site = own(state.sites, place);
+  // 먼저 온 부대가 쓰러뜨렸으면 그대로 돌아간다
+  if (respawnIn(state, place)) return group.forEach(a => goBack(state, content, a));
   const parties = group.map(a => ({ hero: state.heroes[a.heroId]!, troops: a.troops }));
   const b = fight(state, content, sides(state, content, parties, place));
   const loot: Amounts = {}, items: Item[] = [], left: Amounts = {}, enemy = foe ? foe.troops : { [prey.id]: prey.count };
@@ -1141,28 +1163,28 @@ function hunt(state: GameState, content: Content, group: ArmyState[], prey: Mons
     if (b.won) revive(state, content, a.ownerId, a.troops, after, hero);
     wounded += admit(state, content, state.cities[a.homeId]!, a.troops, after);
     add(left, after);
-    // 이기면 들판에 남아 계속 싸울 수 있고, 지면 영웅만 돌아온다
-    if (b.won) camp(state, content, a, after); else goBack(state, content, a, after);
+    // 모두 제 성으로 돌아간다. 지키던 부대는 이기면 그대로 머문다
+    if (b.won && a.camped) camp(state, content, a, after); else goBack(state, content, a, after);
   }
   const sent: Amounts = {}, first = parties[0]!.hero;
   for (const a of group) add(sent, a.troops);
   report(state, {
-    ownerId: first.ownerId, heroId: first.id, heroName: crew(parties.map(p => p.hero)), placeId: foe ? foe.realmId : place, won: b.won, defend: false, title: site ? placeName(state, content, place) : prey.name, heroes: parties.map(p => look(p.hero)), rival: foe ? look({ ...foe, raceId: foeHome(state, content, foe).raceId }) : null,
+    ownerId: first.ownerId, heroId: first.id, heroName: crew(parties.map(p => p.hero)), placeId: !foe ? place : group[0]!.camped ? foe.toId : foe.realmId, won: b.won, defend: false, title: site ? placeName(state, content, place) : prey.name, heroes: parties.map(p => look(p.hero)), rival: foe ? look({ ...foe, raceId: foeHome(state, content, foe).raceId }) : null,
     sent, left, enemy, enemyLeft: { ...b.defender }, rounds: b.rounds, xp: b.won ? prey.xp : 0, levels, loot, health: Math.ceil(b.health * 100), items, wounded, wall: null,
   });
 }
 /** 보관함에 있는 장비 */
 export const bag = (state: GameState): OwnedItem[] => Object.values(state.items).filter(x => x.heroId === null);
 
-/** 숲이나 광산에서 주인이 손을 뗀다. 남은 매장량은 그대로 있다 */
-const release = (state: GameState, content: Content, site: SiteState) => { Object.assign(site, { left: siteLeft(state, content, site), cityId: null, until: null }); };
+/** 숲이나 광산에서 주인이 손을 뗀다. 남은 매장량은 그대로 있고, 지키던 부대는 제 성으로 돌아간다 */
+const release = (state: GameState, content: Content, site: SiteState) => { for (const a of garrison(state, content, site.id)) goBack(state, content, a); Object.assign(site, { left: siteLeft(state, content, site), cityId: null, until: null }); };
 /** 다 캔 숲과 광산이 사라지고, 때가 되면 내 성 하나의 둘레 어딘가에 다른 레벨로 다시 생긴다. 시작한 곳에서 멀수록, 그 성의 중앙성이 높을수록 높은 레벨이 나온다 */
 function exhaust(state: GameState, content: Content) {
   const { rules } = content, w = scenario(state, content).world, random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]!;
   const far = (p: Spot, q: Spot) => Math.hypot(p.x - q.x, p.y - q.y);
   for (const x of Object.values(state.sites)) {
     if (x.until === null || x.until > state.tick) continue;
-    if (x.cityId !== null) { Object.assign(x, { cityId: null, left: 0, until: state.tick + rules.siteBack }); continue; }
+    if (x.cityId !== null) { release(state, content, x); Object.assign(x, { cityId: null, left: 0, until: state.tick + rules.siteBack }); continue; }
     // 이곳으로 가던 부대가 닿을 때까지는 자리를 옮기지 않는다
     if (Object.values(state.armies).some(a => a.toId === x.id)) continue;
     const { levels } = siteKind(state, content, x.id);
