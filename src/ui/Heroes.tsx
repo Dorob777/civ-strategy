@@ -66,7 +66,9 @@ export function Roster({ state, city, game }: { state: GameState; city: CityStat
         {heroes.map(h => (
           <li key={h.id}><button className={`g${h.grade}`} onClick={() => setOpen(h.id)}>
             <img src={face(h)} alt={gradeOf(CONTENT, h).name} />
-            <span><span><b>{h.name}</b> Lv.{h.level}</span><Vital state={state} hero={h} /><small className={h.cityId === null ? 'away' : 'ready'}>{heroDoing(state, h)}</small></span>
+            <span><span><b>{h.name}</b> Lv.{h.level}</span><Vital state={state} hero={h} />
+              {h.level < CONTENT.rules.heroMaxLevel ? <><small>경험치 {num(h.xp)}/{num(xpNeeded(CONTENT, h.level))}</small><progress max={xpNeeded(CONTENT, h.level)} value={h.xp} aria-label="경험치" /></> : <small>최고 레벨</small>}
+              <small className={h.cityId === null ? 'away' : 'ready'}>{heroDoing(state, h)}</small></span>
           </button></li>
         ))}
       </ul>

@@ -4,7 +4,7 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { layout, VILLAGE } from '../content/village.ts';
 import type { BuildingDef } from '../core/content.ts';
-import { buildBlock, cityAge, cityTasks, levelOf, meets, openPlots, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
+import { buildBlock, cityAge, cityTasks, isNight, levelOf, meets, openPlots, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
 import { Tavern } from './Heroes.tsx';
 import { Shop, Smithy } from './Items.tsx';
 import { Market } from './Market.tsx';
@@ -20,7 +20,7 @@ const mirrored = (id: string) => [...id].reduce((n, c) => n + c.charCodeAt(0), 0
 export function Village({ state, city, game, focus }: { state: GameState; city: CityState; game: Game; focus: string | null }) {
   const [open, setOpen] = useState<{ at: string } | { defId: string; plot: number } | null>(null);
   const [zoom, setZoom] = useState(0.8);
-  const box = useRef<HTMLDivElement>(null), race = state.factions[city.ownerId!]!.raceId, age = cityAge(state, CONTENT, city).id, tasks = cityTasks(state, city.id, 'build');
+  const box = useRef<HTMLDivElement>(null), glow = useRef<HTMLCanvasElement>(null), race = state.factions[city.ownerId!]!.raceId, age = cityAge(state, CONTENT, city).id, tasks = cityTasks(state, city.id, 'build');
   // 마을 둘레로 보일 풍경까지의 크기. 좌표의 원점은 마을 한가운데이고, 작게 봐도 화면을 채운다
   const [view, setView] = useState({ w: 0, h: 0 });
   const width = Math.ceil(Math.max(VILLAGE * W + 420, view.w / zoom)), height = Math.ceil(Math.max(VILLAGE * H + 640, view.h / zoom));
@@ -68,17 +68,17 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
         <Air race={race} />
         <div className="ground" ref={box}>
           <div className="around" style={{ width: width * zoom, height: height * zoom }}>
-          {view.w > 0 && <Scenery race={race} seed={city.id} plan={plan} width={width} height={height} zoom={zoom} />}
+          {view.w > 0 && <Scenery race={race} age={age} level={levelOf(city, 'town')} seed={city.id} plan={plan} glow={glow} casts={JSON.stringify(spots.flatMap(({ def, b, x, y }) => b ? [[art(b.level ? b.defId : 'build', race, age), left(x, y), top(x, y) + H * def.size - 2, W * def.size * 0.95, W * def.size * 1.14]] : []))} width={width} height={height} zoom={zoom} />}
           <svg viewBox={`${-width / 2} ${-height / 2} ${width} ${height}`}>
-            <defs><radialGradient id="shade"><stop offset=".3" stopOpacity=".6" /><stop offset=".6" stopOpacity=".36" /><stop offset=".82" stopOpacity=".12" /><stop offset="1" stopOpacity="0" /></radialGradient><radialGradient id="touch"><stop offset=".72" stopOpacity=".7" /><stop offset="1" stopOpacity="0" /></radialGradient></defs>
+            <defs><radialGradient id="touch"><stop offset=".72" stopOpacity=".7" /><stop offset="1" stopOpacity="0" /></radialGradient></defs>
             {/* 매끈한 땅에는 건물이 옅게 비친다. 비스듬히 내려다보므로 비친 모습은 짧다 */}
             {(ROUGH[race] ?? 1) < 0.6 && spots.map(({ key, def, b, x, y }) => { const line = top(x, y) + H * def.size - 5; return b && b.level > 0 && <g key={key} opacity={0.3 - ROUGH[race]! * 0.3} transform={`matrix(1 0 0 -.55 0 ${line * 1.55})`}>{picture(b.defId, def.size, x, y)}</g>; })}
-            {/* 빛이 왼쪽 위에서 오므로 그림자는 모두 오른쪽 아래로 진다. touch: 건물이 땅에 닿는 곳의 어둠(앰비언트 오클루전) */}
+            {/* 오른쪽 아래로 지는 그림자는 Scenery가 건물의 윤곽대로 그린다. touch: 건물이 땅에 닿는 곳의 어둠(앰비언트 오클루전) */}
             {spots.map(({ key, def, plot, id, b, look, x, y }) => {
               const s = def.size, cx = left(x, y), cy = top(x, y) + H * s / 2;
               return (
                 <g key={key}>
-                  {b ? <><ellipse className="shadow" fill="url(#shade)" cx={cx + 10 * s} cy={cy + 4 * s} rx={W * s * 0.68} ry={H * s * 0.56} /><ellipse className="shadow" fill="url(#touch)" cx={cx} cy={cy + H * s * 0.24} rx={W * s * 0.54} ry={H * s * 0.34} /></> : <ellipse className={`plot ${look}`} cx={cx} cy={cy} rx={W * s * 0.42} ry={H * s * 0.42} />}
+                  {b ? <ellipse className="shadow" fill="url(#touch)" cx={cx} cy={cy + H * s * 0.24} rx={W * s * 0.54} ry={H * s * 0.34} /> : <ellipse className={`plot ${look}`} cx={cx} cy={cy} rx={W * s * 0.42} ry={H * s * 0.42} />}
                   {b ? picture(b.level ? b.defId : 'build', s, x, y) : picture(def.id, s, x, y, 'unbuilt')}
                   <polygon className="hit" points={floor(x, y, s, 11 * s)} {...press(b ? `${def.name} 레벨 ${b.level}` : `${def.name} ${look === 'can' ? '짓기' : look === 'shut' ? '조건 부족' : '아직 지을 수 없음'}`, () => touch(def, plot, id))} />
                 </g>
@@ -96,6 +96,8 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
               );
             })}
           </svg>
+          {isNight(state, CONTENT) && <div className="dusk" />}
+          <canvas ref={glow} className="glow" aria-hidden="true" />
           </div>
         </div>
         <div className="tools">

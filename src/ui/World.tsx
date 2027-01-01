@@ -5,6 +5,7 @@ import type { HeroState } from '../core/hero.ts';
 import { realmAge, realmLevel, realmState } from '../core/realm.ts';
 import { armyAt, foeHome, friendly, headcount, isNight, ownerOf, placeName, position, respawnIn, resting, scenario, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
+import { Land } from './Land.tsx';
 import { ageName, art, castleArt, duration, num, Pic, short } from './parts.tsx';
 
 export type Point = { x: number; y: number };
@@ -17,8 +18,8 @@ export const LANDS: Record<string, string> = { snow: '설원', ice: '빙하 지�
 const landOf = (state: GameState, p: Point): string => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? 'meadow' : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? 'm']!;
 export const landAt = (state: GameState, id: string): string => landOf(state, position(state, CONTENT, id));
 
-/** 성 이름표의 [바탕, 글자] 색. 동맹은 파랑, 속국은 보라, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
-const tone = (ally: boolean, favor: number, vassal = false): [string, string] => vassal ? ['#6a3d9e', '#fff'] : ally ? ['#1f5fbf', '#fff'] : favor >= 100 ? ['#8fd6ff', '#10202c'] : [`color-mix(in srgb, #fff ${favor}%, #b3261e)`, favor < 25 ? '#fff' : '#2a1210'];
+/** 성 이름의 글자색. 동맹은 파랑, 속국은 보라, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
+const tone = (ally: boolean, favor: number, vassal = false): string => vassal ? '#d3a6ff' : ally ? '#7fb4ff' : favor >= 100 ? '#8fe3ff' : `color-mix(in srgb, #fff ${favor}%, #ff6a5c)`;
 
 /** 영웅이 지금 있는 자리 */
 export const heroSpot = (state: GameState, h: HeroState): Point => h.cityId !== null ? position(state, CONTENT, h.cityId) : armyAt(state, CONTENT, Object.values(state.armies).find(a => a.heroId === h.id)!);
@@ -81,11 +82,12 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
 
   const seen = (p: Point, more = 90) => left(p.x) > view.left - more && left(p.x) < view.left + view.width + more && top(p.y) > view.top - more && top(p.y) < view.top + view.height + more;
   const at = (id: string) => position(state, CONTENT, id);
+  const landXY = (x: number, y: number) => landOf(state, { x, y }), px = (d: { id: string }): [number, number] => { const p = at(d.id); return [p.x * X, p.y * Y]; }, fixed = [...scenario(state, CONTENT).cities, ...realms, ...monsters].map(px), spots = [...fixed, ...sites.filter(d => !siteGone(state.sites[d.id]!)).map(px)];
   const spot = (p: Point) => ({ left: left(p.x), top: top(p.y), zIndex: Math.round(p.y) + 1 });
   const shield = (id: string) => siege(state, CONTENT, id).shield ? '🛡️ ' : '';
-  const button = (id: string, className: string, src: string, name: string, about: string, width = 62, [back, ink]: [string?, string?] = []) => {
+  const button = (id: string, className: string, src: string, name: string, about: string, width = 62, ink?: string) => {
     const p = at(id);
-    return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px`, '--back': back, '--ink': ink } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}><Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
+    return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px`, '--ink': ink } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}><Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
   };
   const tile = (key: string, src: string, x: number, y: number, soft: boolean) => {
     const o = soft ? FADE : 0;
@@ -96,7 +98,7 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
 
   return (
     <div className="worldbox">
-      <div className={`world${zoom < 0.5 ? ' small' : ''}`} ref={box}
+      <div className={`world${zoom < 0.5 ? ' small' : ''}${night ? ' night' : ''}`} ref={box}
         onScroll={look}
         onPointerDown={e => { drag.current = null; if (e.pointerType === 'mouse') { const b = box.current!; drag.current = { x: e.clientX, y: e.clientY, left: b.scrollLeft, top: b.scrollTop, moved: false }; } }}
         onClick={e => { if (!drag.current?.moved && !(e.target as Element).closest('button')) onClear(); }}
@@ -106,11 +108,12 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           {tiles.map(t => tile(`${t.key}s`, t.src, t.x, t.y, true))}
           {tile('home', 'map.jpg', state.origin.x, state.origin.y, true)}
           {night && <div className="dark" />}
+          <Land landAt={landXY} home={state.origin} fixed={fixed} spots={spots} width={size.width} height={size.height} zoom={zoom} edge={EDGE} view={view} />
           {realms.filter(r => !state.cities[r.id] && seen(at(r.id))).map(r => {
             const { ally, favor, vassal } = realmState(state, r.id);
             return button(r.id, 'city', castleArt(state, r.id), placeName(state, CONTENT, r.id), `${shield(r.id)}${ageName(realmAge(CONTENT, realmLevel(state, r))).replace(' 시대', '')} Lv.${realmLevel(state, r)}${vassal ? ' 속국' : ally ? (state.league ? ' 연합' : ' 동맹') : ''}`, 72, tone(ally, favor, vassal));
           })}
-          {Object.values(state.cities).map(c => button(c.id, `city ${c.ownerId === me ? 'mine' : ''}`, castleArt(state, c.id), c.name, `${shield(c.id)}${c.ownerId === me ? '내 성' : '적'} · ${num(headcount(c.troops))}명`, 88, c.ownerId === me ? [] : tone(false, 0)))}
+          {Object.values(state.cities).map(c => button(c.id, `city ${c.ownerId === me ? 'mine' : ''}`, castleArt(state, c.id), c.name, `${shield(c.id)}${c.ownerId === me ? '내 성' : '적'} · ${num(headcount(c.troops))}명`, 88, c.ownerId === me ? undefined : tone(false, 0)))}
           {sites.map(d => {
             const x = state.sites[d.id]!, mine = ownerOf(state, d.id) === me;
             return !siteGone(x) && button(d.id, mine ? 'mine' : 'site', art(siteKind(state, CONTENT, d.id).id, '', ''), placeName(state, CONTENT, d.id), `Lv.${x.level}${mine ? ` · 남은 ${short(siteLeft(state, CONTENT, x))}` : ''}`);

@@ -3,9 +3,9 @@ import { useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { BuildingDef } from '../core/content.ts';
-import { buildBlock, cityAge, citySites, cityStats, cityTasks, levelOf, meets, openPlots, siteKind, stock, troopRace, upkeep, type CityState, type GameState } from '../core/sim.ts';
+import { buildBlock, cityAge, citySites, cityStats, cityTasks, levelOf, meets, openPlots, siteKind, stock, troopRace, upgradeBlock, upkeep, type CityState, type GameState } from '../core/sim.ts';
 import { Roster } from './Heroes.tsx';
-import { art, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
+import { art, duration, Needs, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
 import { Hospital, Train } from './Train.tsx';
 import { Building, Village } from './Village.tsx';
@@ -21,7 +21,7 @@ export function City({ state, city, game }: Props) {
     <>
       <Village state={state} city={city} game={game} focus={focus} />
         {tab === 'money' && page('재정', true, <Money state={state} city={city} />)}
-        {tab === 'build' && page('건설', true, <Build state={state} city={city} game={game} onBuilt={() => { setTab(null); setFocus(Object.keys(city.buildings).at(-1)!); }} />)}
+        {tab === 'build' && page('건설', false, <Build state={state} city={city} game={game} onBuilt={() => { setTab(null); setFocus(Object.keys(city.buildings).at(-1)!); }} />)}
         {tab === 'heroes' && page('영웅', false, <Roster state={state} city={city} game={game} />)}
         {tab === 'troops' && page('병력', false, <Army state={state} city={city} game={game} />)}
         {tab === 'study' && page('연구', false, <Progress state={state} city={city} game={game} />)}
@@ -51,6 +51,23 @@ function Money({ state, city }: { state: GameState; city: CityState }) {
   );
 }
 
+/** 중앙성의 지금 레벨과, 다음 레벨로 올리는 조건 */
+function Town({ state, city, game }: Props) {
+  const [at, b] = Object.entries(city.buildings).find(([, b]) => b.defId === 'town')!, def = CONTENT.buildings.find(d => d.id === 'town')!, next = def.levels[b.level];
+  const task = cityTasks(state, city.id, 'build').find(t => t.at === at), block = upgradeBlock(state, CONTENT, city, at);
+  return (
+    <section className="town">
+      <div><Pic src={art('town', state.factions[city.ownerId!]!.raceId, cityAge(state, CONTENT, city).id)} /><p><b>{def.name} Lv.{b.level}</b><br /><small>레벨을 올리면 다른 건물을 더 높이 올리고 더 많이 지을 수 있습니다.</small></p></div>
+      {task ? <p className="can">Lv.{task.level}로 올리는 중 · {task.finishAt === null ? '순서 대기' : `${duration(task.finishAt - state.tick)} 남음`}</p> : next ? <>
+        <h3>Lv.{b.level + 1}로 올리는 조건</h3>
+        <Needs state={state} city={city} step={next} kind="build" />
+        <button className="primary" disabled={!!block} onClick={() => game.command({ type: 'upgrade', cityId: city.id, at })}>Lv.{b.level + 1}로 올리기</button>
+        {block && <p className="short" role="status">{block}</p>}
+      </> : <p>최고 레벨입니다.</p>}
+    </section>
+  );
+}
+
 /** 지을 수 있는 건물. 회색: 레벨이나 시대 같은 조건이 부족함, 붉은색: 자원만 부족함, 제 색: 지을 수 있음 */
 function Build({ state, city, game, onBuilt }: Props & { onBuilt: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -61,6 +78,7 @@ function Build({ state, city, game, onBuilt }: Props & { onBuilt: () => void }) 
   const cmd = (id: string) => ({ type: 'build', cityId: city.id, buildingId: id, plot: openPlots(CONTENT, city, id)[0] ?? 0 }) as const;
   return (
     <>
+      <Town state={state} city={city} game={game} />
       <section className="queue"><Slots state={state} city={city} game={game} kind="build" used={tasks.length} /><Tasks state={state} tasks={tasks} game={game} /></section>
       <ul className="shelf">
         {list.map(d => {

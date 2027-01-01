@@ -6,7 +6,10 @@ import { CONTENT } from '../src/content/index.ts';
 import { armyPower } from '../src/core/battle.ts';
 import { LAYOUTS } from '../src/content/layouts.ts';
 import { layout, VILLAGE } from '../src/content/village.ts';
-import { lit, PIECES, relief, scatter } from '../src/ui/scatter.ts';
+import { groves, riverLine, WILDS } from '../src/ui/ground.ts';
+import { FLORA, grow, plant, rampart, STYLES } from '../src/ui/model.ts';
+import { distance, flowMap, palette, pour, ripple, RIVER } from '../src/ui/flow.ts';
+import { emissive, lit, mist, PIECES, relief, scatter, sow, terrain } from '../src/ui/scatter.ts';
 
 const W = 96, H = 48, size = (id: string) => CONTENT.buildings.find(b => b.id === id)!.size;
 
@@ -35,7 +38,7 @@ test('풍경 조각은 마을을 덮지 않고 도시마다 늘 같은 자리에
   const side = VILLAGE / 2, plan = layout('elf', false, size), spots = CONTENT.buildings.flatMap(b => plan.spots[b.id]!.map(p => ({ x: p.x / 2, y: p.y / 2, s: b.size / 2 })));
   const boxes = spots.map(p => [(p.x - p.y) * W / 2, (p.x + p.y + 2 * p.s - side) * H / 2, p.s * W, p.s * W] as const);
   for (const seed of ['home', 'l1-r4', 'far']) {
-    const go = () => scatter(seed, side, side * W / 2 + 180, side * H / 2 + 310, W, H, () => 1, { boxes, roads: plan.roads.map(r => r.map(n => n / 2)) });
+    const go = () => scatter(seed, side, side * W / 2 + 180, side * H / 2 + 310, W, H, () => 1, { boxes, roads: plan.roads.map(r => r.map(n => n / 2)), walls: [], river: plan.river });
     const all = go();
     assert.deepEqual(all, go());
     assert(all.length >= 12, `마을 둘레가 비어 보인다: ${all.length}`);
@@ -97,4 +100,74 @@ test('자기 종족의 병종과 영웅을 함께 쓰면 어느 종족이든 전
     assert(Math.abs(attack - 100) < 3 && Math.abs(castle - 100) < 7 && Math.abs((attack + castle) / 2 - 100) < 4, `${r.id} ${attack} ${castle}`);
     for (const id of r.classes) assert(Math.abs(average(mine.filter(f => f.classId === id), 'attack') - 100) < 7, `${r.id} ${id}`);
   }
+});
+
+test('노이즈 지형은 마을 안이 평평하고 둘레에만 언덕이 있으며, 같은 도시는 늘 같다', () => {
+  const side = 20, W = 96, H = 48, cell = 8, w = 290, h = 200, a = terrain('home', w, h, cell, side, W, H);
+  assert.deepEqual(a, terrain('home', w, h, cell, side, W, H));
+  assert.notDeepEqual(a, terrain('far', w, h, cell, side, W, H));
+  assert(a.every(n => n >= 0 && n <= 1) && Math.max(...a) > 0.5);
+  assert(a.slice(-w).every(n => n === 0));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = (x - w / 2) * cell * 2 / W, q = (y - h / 2) * cell * 2 / H + side, u = (p + q) / 2, v = (q - p) / 2;
+    if (u >= 0 && v >= 0 && u <= side && v <= side) assert.equal(a[y * w + x], 0);
+  }
+});
+
+test('성벽은 모든 건물 자리를 두르고, 시대와 레벨이 오르면 달라지며, 같은 모양은 한 번만 만든다', () => {
+  for (const r of CONTENT.races) for (const turn of [false, true]) {
+    const { walls, gate, bridge, river, spots } = layout(r.id, turn, size);
+    for (const b of CONTENT.buildings) for (const p of spots[b.id]!) for (const [x, y] of [[p.x, p.y], [p.x + b.size, p.y], [p.x, p.y + b.size], [p.x + b.size, p.y + b.size]] as const)
+      assert(walls.every((a, i) => { const c = walls[(i + 1) % walls.length]!; return (c.x - a.x) * (y - a.y) - (c.y - a.y) * (x - a.x) > 0; }), `${r.id} ${b.id}`);
+    assert(walls.every(p => distance((p.x - p.y) * 24, (p.x + p.y - VILLAGE) * 12, river)[0] > 40), `${r.id}: 성벽이 강에 잠긴다`);
+    const made = rampart(walls, gate, bridge, r.id, 'iron', 5);
+    assert.deepEqual(made, rampart(walls, gate, bridge, r.id, 'iron', 5));
+    assert(STYLES[r.id] && FLORA[r.id] && made.models.length < 30 && made.parts.length > made.models.length * 4, `${r.id}: ${made.models.length}/${made.parts.length}`);
+    assert(made.models.flat().every(f => f.light >= 0 && f.light <= 1 && f.at.flat().every(Number.isFinite)));
+    const top = (age: string, level: number) => { const m = rampart(walls, gate, bridge, r.id, age, level), span = m.parts.find(p => p.x === bridge.x && p.y === bridge.y)!.model; return Math.min(...m.models.filter((_, i) => i !== span).flat().flatMap(f => f.at.map(p => p[1]))); };
+    assert(top('iron', 10) < top('iron', 1) && top('iron', 1) < top('bronze', 1) && top('bronze', 1) < top('primitive', 1));
+  }
+});
+
+test('L-시스템은 규칙대로 가지를 치고, 풀과 덤불은 길과 건물을 비켜 늘 같은 자리에 난다', () => {
+  assert.equal(grow('X', { X: 'F[+X]X', F: 'FF' }, 2), 'FF[+F[+X]X]F[+X]X');
+  for (const f of Object.values(FLORA)) { const p = plant(grow('X', { X: f.rule }, 4), f.turn, 4, 1); assert(p.lines.length > 20 && p.leaves.length >= 81 && p.tall > 15 && p.tall < 120, String(p.tall)); }
+  const go = () => sow('home', 20, 1100, 800, W, H, { boxes: [[0, 50, 100, 100]], roads: [[0, 0, 20, 20]], walls: [], river: [] }, 6), all = go();
+  assert.deepEqual(all, go());
+  assert(all.length > 800 && all.every(p => Math.abs(p.x - p.y) / Math.SQRT2 >= 0.75 || Math.max(p.x, p.y) > 20 || Math.min(p.x, p.y) < 0));
+});
+
+test('플로 맵은 강줄기를 따라 흐르고, 물가로 갈수록 느리며, 시간이 가면 물결이 움직인다', () => {
+  const f = flowMap([[0, 30], [300, 30]], 20, 100, 20, 3, 0, 0), middle = [...f.at].findIndex(i => i === 10 * 100 + 50), bank = [...f.at].findIndex(i => i === 4 * 100 + 50);
+  assert(f.at.length > 1000 && f.vx.every(v => v > 0) && f.vx[middle]! > f.vx[bank]! && f.deep[middle]! > f.deep[bank]!);
+  const tile = ripple(), draw = (s: number) => { const out = new Uint32Array(2000); pour(f, tile, palette('human'), s, out); return out; };
+  assert(tile.every(n => n >= 0 && n <= 1));
+  assert.deepEqual(draw(1), draw(1)); assert.notDeepEqual(draw(1), draw(1.2));
+  assert.equal(draw(1)[0], 0); // 강 밖은 비어 있다
+  assert.deepEqual(Object.keys(RIVER).sort(), CONTENT.races.map(r => r.id).sort());
+});
+
+test('높이 안개는 낮은 곳과 강가에 짙고, 언덕 위와 마을 안은 옅다', () => {
+  const w = 290, h = 200, low = new Float32Array(w * h), river = [[-2000, 600], [2000, 600]], go = (hills: Float32Array) => mist('home', w, h, 8, 20, W, H, hills, river), a = go(low), b = go(low.map(() => 0.5));
+  assert(a.every((n, i) => n >= 0 && n <= 1 && b[i]! <= n));
+  const row = (y: number) => a.slice(y * w, y * w + w).reduce((n, v) => n + v, 0) / w;
+  assert(row(175) > row(130)); assert(a[100 * w + 145]! < 0.1);
+});
+
+test('불과 마법만 스스로 빛나고, 짚과 돌과 그늘은 빛나지 않는다', () => {
+  const at = (...c: number[]) => { const d = new Uint8ClampedArray([...c, 255]); emissive(d); return d[3]!; };
+  assert(at(255, 170, 60) > 200 && at(190, 90, 255) > 100);
+  for (const c of [[214, 176, 96], [200, 196, 180], [255, 255, 255], [90, 40, 20], [60, 90, 160]]) assert.equal(at(...c), 0);
+});
+
+test('월드맵의 강은 성을 비켜 세계를 가로지르고, 숲은 어떻게 나눠 그려도 같은 자리에 선다', () => {
+  const spots = CONTENT.scenarios.find(s => s.world)!, all = [...spots.cities, ...spots.realms].map((p): [number, number] => [p.x * 8, p.y * 12]), line = riverLine(all, 7200, 8400);
+  assert.deepEqual(line, riverLine(all, 7200, 8400));
+  assert(line[0]![0] < 0 && line.at(-1)![0] > 7200 && line.every(([x, y], i) => y > 0 && y < 8400 && (!i || x > line[i - 1]![0])));
+  const wet = all.filter(([x, y]) => distance(x, y, line)[0] < 30).length;
+  assert(wet <= 3, `강에 잠긴 성 ${wet}곳`);
+  const go = (x0: number, x1: number) => groves(x0, 1000, x1, 2400, x => x < 3400 ? 'forest' : 'lava', all, line), whole = go(3000, 4000);
+  assert.deepEqual(whole, [...go(3000, 3500), ...go(3500, 4000)].sort((a, b) => a.y - b.y));
+  assert(whole.filter(o => o.n).length > 20 && whole.every(o => all.every(([x, y]) => Math.abs(x - o.x) >= 74 || o.y - y <= -58 || o.y - y >= 50)));
+  for (const w of Object.values(WILDS)) for (const [n] of w.kinds) assert(existsSync(new URL(`../public/v-${w.race}-${n}.webp`, import.meta.url)));
 });
