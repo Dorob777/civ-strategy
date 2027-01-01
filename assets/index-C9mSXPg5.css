@@ -242,13 +242,28 @@ summary { padding: 6px 0; font-weight: 700; cursor: pointer; }
 .world.small .spot small { display: none; }
 .world.small .pic { width: calc(var(--w) * .8); height: calc(var(--w) * .76); }
 .marker { position: absolute; z-index: 900; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; background: none; transform: translate(-50%, -50%); transition: left 1s linear, top 1s linear; }
-/* 정찰병. 그림의 맨 아랫줄에 달리는 네 동작이 있다 */
+/* 정찰병 */
 .scout { position: absolute; z-index: 890; width: 72px; min-height: 0; padding: 0; border: 0; background: none; display: grid; justify-items: center; transform: translate(-50%, -62%); transition: left 1s linear, top 1s linear; }
-.scout i { width: 72px; height: 72px; background-size: 400% 400%; background-position: 0 100%; animation: run .55s steps(4) infinite; filter: drop-shadow(3px 5px 2px #0007); }
-.scout.left i { transform: scaleX(-1); }
+.ride { position: relative; display: block; width: 72px; height: 72px; }
+.ride.left { transform: scaleX(-1); }
+.ride i { position: absolute; inset: 0; background-size: 800% 100%; background-position: 0 var(--row); animation: run .64s steps(8) infinite, gallop .64s ease-in-out infinite; filter: drop-shadow(3px 5px 2px #0007); }
+.ride u { position: absolute; left: 14px; bottom: 2px; width: 16px; height: 11px; border-radius: 50%; background: radial-gradient(closest-side, #e6d6b4cc, #cdb98e66 60%, #cdb98e00); opacity: 0; animation: dust .84s ease-out infinite; }
+.ride u:nth-child(2) { bottom: 6px; animation-delay: -.28s; }
+.ride u:nth-child(3) { left: 22px; animation-delay: -.56s; }
+.marker.riding { width: 96px; height: 78px; transform: translate(-50%, -72%); }
+.riding .ride { width: 96px; height: 78px; }
+.riding .ride i { background-size: 800% 200%; }
+.marker.riding img { position: absolute; left: 50%; top: -24px; width: 30px; height: 30px; margin-left: -15px; }
+/* 달리는 적 영웅은 얼굴을 탈것 위에 작게 얹는다 */
+.world .spot.riding { transition: left 1s linear, top 1s linear; }
+.world[data-pinch] .spot.riding { transition: none; }
+.world .foe.riding .pic { position: absolute; left: 50%; top: -24px; width: 30px; height: 30px; margin-left: -15px; }
+.marker.riding.chosen::after { inset: auto 12px -2px; height: 20px; }
 .scout small { margin-top: -6px; font-size: 12px; font-weight: 600; white-space: nowrap; color: #a5f08a; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 4px #000; }
 .world[data-pinch] .scout { transition: none; }
-@keyframes run { to { background-position: 133.333% 100%; } }
+@keyframes run { to { background-position: 114.2857% var(--row); } }
+@keyframes gallop { 50% { translate: 0 -4px; } }
+@keyframes dust { 15% { opacity: .9; } to { transform: translate(-26px, -9px) scale(2.1); opacity: 0; } }
 .marker:disabled { opacity: 1; pointer-events: none; }
 .marker img { position: relative; width: 100%; height: 100%; border-radius: 50%; border: 2px solid var(--accent); background: #22301c; object-fit: cover; object-position: top; }
 .marker.chosen::after { content: ''; position: absolute; inset: -7px; border-radius: 50%; border: 3px solid #fff3b0; box-shadow: 0 0 12px #ffe27a; }
@@ -274,7 +289,7 @@ summary { padding: 6px 0; font-weight: 700; cursor: pointer; }
 @keyframes shine { to { box-shadow: 0 0 16px 4px #ffd34d; } }
 .levelup { position: absolute; z-index: 960; left: 74px; right: 14px; top: calc(env(safe-area-inset-top) + 46px); padding: 8px 12px; border-radius: 12px; text-align: center; font-weight: 700; color: #2b1c02; background: linear-gradient(90deg, #ffe58a, #ffc23d); pointer-events: none; }
 .struck { animation: rise .4s ease-out; }
-@media (prefers-reduced-motion: reduce) { .marker, .scout { transition: none; } .scout i { animation: none; } .burst, .marker > b, .party .up button, .struck { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .marker, .scout, .world .spot.riding { transition: none; } .ride i, .ride u { animation: none; } .burst, .marker > b, .party .up button, .struck { animation: none; } }
 
 .world .foe span { color: #ffb648; }
 .world .foe .pic { height: var(--w); border: 2px solid #ffb648; border-radius: 50%; object-fit: cover; object-position: top; background: #2a1c10; }

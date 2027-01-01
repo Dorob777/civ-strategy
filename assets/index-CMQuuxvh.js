@@ -19393,33 +19393,21 @@ function soilOf(race, ground) {
 	};
 	return m;
 }
-/** 규칙으로 만든 PBR 재질. 돌이나 기와를 줄마다 어긋나게 쌓아 색, 높이(노멀 맵), 거칠기, 틈의 어둠(AO)을 따로 만들고 빛을 계산해 입힌다. rough: 평균 거칠기(0~1), metal: 금속이면 반짝임이 제 색을 띤다 */
-function surface(color, wide, tall, rough, metal = false) {
-	const n = 192, c = document.createElement("canvas"), q = c.getContext("2d");
-	c.width = c.height = n;
-	const base = color.split(",").map(Number), skin = q.createImageData(n, n), high = /* @__PURE__ */ new Float32Array(36864), coarse = /* @__PURE__ */ new Float32Array(36864), tone = /* @__PURE__ */ new Float32Array(36864), dark = /* @__PURE__ */ new Float32Array(36864);
-	const rnd = (x, y) => {
-		let v = Math.imul(x + 7, 374761393) ^ Math.imul(y + 13, 668265263);
-		v = Math.imul(v ^ v >>> 13, 0x41c64e6d);
-		return ((v ^ v >>> 16) >>> 0) / 4294967296;
-	};
-	const stain = relief(color, n, n);
-	for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-		const i = y * n + x, row = Math.floor(y / tall), u = (x + row % 2 * wide / 2) % n, col = Math.floor(u / wide), edge = Math.min(u % wide, wide - u % wide, y % tall, tall - y % tall), one = rnd(col, row), grain = rnd(x + 900, y);
-		const round = Math.min(1, edge / 3);
-		high[i] = round * (.5 + one * .25) + grain * .09;
-		coarse[i] = Math.min(1, round < .4 ? 1 : rough * (.75 + one * .4) + grain * .06);
-		tone[i] = .86 + (one - .5) * .3 + (grain - .5) * .1 + stain[i] * .1;
-		dark[i] = .55 + .45 * round;
+/** 블렌더로 돌, 기와, 나무판을 쌓아 구운 흑백 재질(x-*.jpg)에 종족의 색을 입힌다. metal: 금속이면 밝은 곳이 더 반짝인다 */
+function surface(color, skin, metal = false) {
+	const c = document.createElement("canvas"), q = c.getContext("2d"), n = c.width = c.height = 512, base = color.split(",").map(Number);
+	if (!skin) {
+		q.fillStyle = `rgb(${color})`;
+		q.fillRect(0, 0, n, n);
+		return c;
 	}
-	lit(high, n, n, -.5, -.55, 1.6, coarse).forEach((s, i) => {
-		const light = tone[i] * dark[i] * (1 + Math.min(s, .5) * .4), shine = Math.max(0, s - .15) * (1 - coarse[i]) * (metal ? 230 : 120);
-		base.forEach((v, k) => {
-			skin.data[i * 4 + k] = v * light * (metal ? .85 : 1) + shine * (metal ? v / 255 : 1);
-		});
-		skin.data[i * 4 + 3] = 255;
-	});
-	q.putImageData(skin, 0, 0);
+	q.drawImage(skin, 0, 0, n, n);
+	const image = q.getImageData(0, 0, n, n), d = image.data;
+	for (let i = 0; i < d.length; i += 4) {
+		const v = d[i] / 168, shine = Math.max(0, v - 1) * (metal ? 190 : 40);
+		for (let k = 0; k < 3; k++) d[i + k] = base[k] * v + shine;
+	}
+	q.putImageData(image, 0, 0);
 	return c;
 }
 /** width, height: 확대하기 전의 풍경 전체의 크기(px). casts: 그림자를 드리울 건물들 [그림, 가운데 x, 바닥 y, 폭, 높이]의 JSON. 글자로 받아야 값이 같을 때 다시 그리지 않는다. glow: 건물 위에 덮는 빛 번짐(블룸)의 캔버스 */
@@ -19429,7 +19417,15 @@ var Scenery = import_react.memo(function Scenery({ race, age, level, seed, plan,
 	import_react.useEffect(() => {
 		let gone = false;
 		const homes = JSON.parse(casts);
-		Promise.all([Promise.all([load$1(`vg-${race}.jpg`), ...PIECES.map((p) => load$1(`v-${race}-${p.n}.webp`))]), Promise.all(homes.map((h) => load$1(h[0])))]).then(([[ground, ...art], faces]) => {
+		Promise.all([
+			Promise.all([load$1(`vg-${race}.jpg`), ...PIECES.map((p) => load$1(`v-${race}-${p.n}.webp`))]),
+			Promise.all(homes.map((h) => load$1(h[0]))),
+			Promise.all([
+				"wall",
+				"roof",
+				"wood"
+			].map((x) => load$1(`x-${x}.jpg`)))
+		]).then(([[ground, ...art], faces, [stone, tiles, planks]]) => {
 			const c = ref.current;
 			if (gone || !c) return;
 			c.width = Math.round(width * k);
@@ -19535,9 +19531,9 @@ var Scenery = import_react.memo(function Scenery({ race, age, level, seed, plan,
 			};
 			const style = STYLES[race] ?? STYLES.human, tile = (i) => g.createPattern(i, "repeat");
 			const stuff = {
-				wall: tile(surface(style.wall, 32, 16, ROUGH[race] ?? .9)),
-				roof: tile(surface(style.roof, 12, 12, style.metal ? .3 : .65, style.metal)),
-				wood: tile(surface(style.stakes ? style.wall : "122,92,64", 12, 96, .95)),
+				wall: tile(surface(style.wall, stone)),
+				roof: tile(surface(style.roof, tiles, style.metal)),
+				wood: tile(surface(style.stakes ? style.wall : "122,92,64", planks)),
 				trim: `rgb(${style.wall})`,
 				dark: "#120d0a"
 			};
@@ -19547,7 +19543,7 @@ var Scenery = import_react.memo(function Scenery({ race, age, level, seed, plan,
 				for (const [x, y] of at) g.lineTo(x, y);
 				g.closePath();
 				if (typeof fill !== "string") {
-					const w = Math.hypot(b[0] - a[0], (b[1] - a[1]) * 2) || 1, h = Math.hypot(d[0] - a[0], d[1] - a[1]) || 1, k = .3;
+					const w = Math.hypot(b[0] - a[0], (b[1] - a[1]) * 2) || 1, h = Math.hypot(d[0] - a[0], d[1] - a[1]) || 1, k = .18;
 					fill.setTransform(new DOMMatrix([
 						(b[0] - a[0]) / w * k,
 						(b[1] - a[1]) / w * k,
@@ -20295,6 +20291,17 @@ var shown = /* @__PURE__ */ new Map();
 var noteLevels = (state) => {
 	for (const h of Object.values(state.heroes)) shown.set(h.id, h.level);
 };
+/** 달리는 사람과 탈것. 그림은 가로 8동작이다. row: 그림의 세로 자리(%). 발굽에 맞춰 들썩이고 뒤로 흙먼지가 날린다 */
+var Ride = ({ src, row, left }) => /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+	className: `ride${left ? " left" : ""}`,
+	style: { "--row": `${row}%` },
+	children: [
+		/* @__PURE__ */ import_jsx_runtime.jsx("u", {}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("u", {}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("u", {}),
+		/* @__PURE__ */ import_jsx_runtime.jsx("i", { style: { backgroundImage: `url(${src})` } })
+	]
+});
 function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onClear }) {
 	const box = import_react.useRef(null), drag = import_react.useRef(null);
 	const [scale, setScale] = import_react.useState({
@@ -20426,7 +20433,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 		zIndex: Math.round(p.y) + 1
 	});
 	const shield = (id) => siege(state, CONTENT, id).shield ? "🛡️ " : "";
-	const button = (id, className, src, name, about, width = 62, ink) => {
+	const button = (id, className, src, name, about, width = 62, ink, ride) => {
 		const p = at(id);
 		return seen(p) && /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 			className: `spot ${className}`,
@@ -20439,7 +20446,11 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 			onClick: () => {
 				if (!drag.current?.moved) onOpen(id);
 			},
-			children: [/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src }), /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: name }), /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: about })] })]
+			children: [
+				ride,
+				/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src }),
+				/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: name }), /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: about })] })
+			]
 		}, id);
 	};
 	const paper = (src) => `${night ? "linear-gradient(#080e3480, #080e3480), " : ""}url(${src})`;
@@ -20539,17 +20550,21 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 							return button(m.id, `beast${m.boss ? " boss" : ""}${left ? " slain" : ""}`, `${m.art}.webp`, m.name, left ? `${duration(left)} 뒤` : m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : 50);
 						}),
 						Object.values(state.foes).filter((f) => f.goneAt === null).map((f) => {
-							const def = foeHome(state, CONTENT, f), raid = state.cities[f.toId]?.ownerId === me;
-							return button(f.id, `foe${friendly(state, f.realmId) ? " ally" : ""}`, face({
+							const def = foeHome(state, CONTENT, f), raid = state.cities[f.toId]?.ownerId === me, going = f.arriveAt > state.tick;
+							return button(f.id, `foe${friendly(state, f.realmId) ? " ally" : ""}${going ? " riding" : ""}`, face({
 								raceId: def.raceId,
 								sex: f.sex,
 								face: lordFace(CONTENT, f.realmId)
-							}), f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46);
+							}), f.name, `Lv.${f.level} · ${raid ? `${duration(f.arriveAt - state.tick)} 뒤 공격` : `${num(headcount(f.troops))}명`}`, 46, void 0, going && /* @__PURE__ */ import_jsx_runtime.jsx(Ride, {
+								src: `r-${def.raceId}.webp`,
+								row: f.sex === "m" ? 0 : 100,
+								left: at(f.toId).x < at(f.id).x
+							}));
 						}),
 						realms.filter((r) => (state.scouts[r.id]?.back ?? 0) > state.tick).map((r) => {
 							const p = scoutAt(state, CONTENT, r), x = state.scouts[r.id], home = x.at <= state.tick;
 							return seen(p) && /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
-								className: `scout${p.left ? " left" : ""}`,
+								className: "scout",
 								style: {
 									left: left(p.x),
 									top: top(p.y)
@@ -20558,11 +20573,15 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 								onClick: () => {
 									if (!drag.current?.moved) onOpen(r.id);
 								},
-								children: [/* @__PURE__ */ import_jsx_runtime.jsx("i", { style: { backgroundImage: `url(p-${state.factions[me].raceId}.webp)` } }), /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: home ? `복귀 ${duration(x.back - state.tick)}` : `정찰 ${duration(x.at - state.tick)}` })]
+								children: [/* @__PURE__ */ import_jsx_runtime.jsx(Ride, {
+									src: `s-${state.factions[me].raceId}.webp`,
+									row: 0,
+									left: p.left
+								}), /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: home ? `복귀 ${duration(x.back - state.tick)}` : `정찰 ${duration(x.at - state.tick)}` })]
 							}, `s${r.id}`);
 						}),
 						heroes.map((h) => {
-							const p = heroSpot(state, h), up = flash[h.id];
+							const p = heroSpot(state, h), up = flash[h.id], a = h.cityId === null ? Object.values(state.armies).find((a) => a.heroId === h.id) : void 0, going = a && !a.camped && a.arriveAt > state.tick;
 							if (!seen(p) || h.cityId !== null && !up && h.id !== heroId) return null;
 							return /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 								disabled: h.cityId !== null,
@@ -20570,13 +20589,18 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 								onClick: () => {
 									if (!drag.current?.moved) onHero(h, true);
 								},
-								className: `marker${h.id === heroId ? " chosen" : ""}`,
+								className: `marker${h.id === heroId ? " chosen" : ""}${going ? " riding" : ""}`,
 								style: {
 									left: left(p.x),
 									top: top(p.y)
 								},
 								children: [
 									up && /* @__PURE__ */ import_jsx_runtime.jsx("i", { className: "burst" }),
+									going && /* @__PURE__ */ import_jsx_runtime.jsx(Ride, {
+										src: `r-${h.raceId}.webp`,
+										row: h.sex === "m" ? 0 : 100,
+										left: at(a.toId).x < p.x
+									}),
 									h.cityId === null && /* @__PURE__ */ import_jsx_runtime.jsx("img", {
 										src: face(h),
 										alt: ""
