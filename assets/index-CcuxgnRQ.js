@@ -15752,7 +15752,7 @@ var buildings = [
 		gold: 15
 	}, 25, (n) => ({ "produce:food": curve(500, 1.45 ** SMALL, n) }), manyAfterTown, 2),
 	building$1("lumber", "제재소", "🪵", 1, "목재를 생산합니다. 다섯 채까지 지을 수 있습니다. 월드맵의 숲을 차지하면 훨씬 많이 얻습니다.", { food: 80 }, 25, (n) => ({ "produce:wood": curve(240, 1.03, n) }), manyAfterTown, 2),
-	building$1("market", "시장", "🪙", 0, "장사로 금화를 벌고, 자원을 다른 자원으로 바꿉니다. 바꾸는 비율은 6시간마다 달라집니다.", {
+	building$1("market", "시장", "💰", 0, "장사로 금화를 벌고, 자원을 다른 자원으로 바꿉니다. 바꾸는 비율은 6시간마다 달라집니다.", {
 		wood: 50,
 		stone: 40
 	}, 35, (n) => ({ "produce:gold": curve(200, 1.45, n) }), (n) => need("town", Math.max(2, n - 1))),
@@ -15960,7 +15960,7 @@ var techs = [
 		food: 2500,
 		stone: 3e3
 	}, 1.5 * HOUR),
-	study("bronze", "coins", "화폐", "🪙", "같은 무게의 동전으로 장사가 쉬워집니다.", { "boost:gold": 20 }, 4, [], {
+	study("bronze", "coins", "화폐", "💰", "같은 무게의 동전으로 장사가 쉬워집니다.", { "boost:gold": 20 }, 4, [], {
 		gold: 1500,
 		metal: 600
 	}, 1.5 * HOUR),
@@ -16646,7 +16646,7 @@ var CONTENT = {
 		{
 			id: "gold",
 			name: "금화",
-			icon: "🪙",
+			icon: "🟡",
 			ageId: "primitive",
 			start: 400,
 			unlimited: true,
@@ -17410,6 +17410,12 @@ function castleArt(state, id) {
 	const city = state.cities[id], def = realm(state, CONTENT, id);
 	return city ? art("town", city.ownerId ? state.factions[city.ownerId].raceId : "human", cityAge(state, CONTENT, city).id) : art("town", def.raceId, realmAge(CONTENT, realmLevel(state, def)));
 }
+/** 자원의 그림. 아이폰의 동전 이모지는 은색이라 금화만 직접 그린 그림을 쓴다. 그림을 넣을 수 없는 선택 목록에는 icon 글자가 나온다 */
+var Icon = ({ of }) => of.id === "gold" ? /* @__PURE__ */ import_jsx_runtime.jsx("img", {
+	className: "coin",
+	src: "coin.svg",
+	alt: ""
+}) : of.icon;
 var Pic = ({ src }) => /* @__PURE__ */ import_jsx_runtime.jsx("img", {
 	className: "pic",
 	src,
@@ -21585,7 +21591,7 @@ function Market({ state, city, game }) {
 			]
 		}),
 		/* @__PURE__ */ import_jsx_runtime.jsxs("table", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("thead", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("tr", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("th", { children: [name(give), " 100을 주면"] }), /* @__PURE__ */ import_jsx_runtime.jsx("th", { children: "받는 양" })] }) }), /* @__PURE__ */ import_jsx_runtime.jsx("tbody", { children: goods.filter((r) => r.id !== give).map((r) => /* @__PURE__ */ import_jsx_runtime.jsxs("tr", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("th", { children: [
-			r.icon,
+			/* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: r }),
 			" ",
 			r.name
 		] }), /* @__PURE__ */ import_jsx_runtime.jsx("td", {
@@ -22110,7 +22116,7 @@ function Money({ state, city }) {
 		children: [CONTENT.resources.filter((r) => meets(state, CONTENT, city, {
 			type: "age",
 			id: r.ageId
-		}) || (all[r.id] ?? 0) > 0).map((r) => row(r.id, r.icon, r.name, city.resources[r.id] ?? 0, r.unlimited ? null : cap, r.id === "ore" ? `약 ${(stats["find:ore"] ?? 0).toFixed(1)}/시간` : `+${num(stats[`produce:${r.id}`] ?? 0)}/시간`, [
+		}) || (all[r.id] ?? 0) > 0).map((r) => row(r.id, /* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: r }), r.name, city.resources[r.id] ?? 0, r.unlimited ? null : cap, r.id === "ore" ? `약 ${(stats["find:ore"] ?? 0).toFixed(1)}/시간` : `+${num(stats[`produce:${r.id}`] ?? 0)}/시간`, [
 			many && `모든 성을 합쳐 ${num(all[r.id] ?? 0)}`,
 			fields(r.id).length > 0 && `월드맵의 ${siteKind(state, CONTENT, fields(r.id)[0].id).name} ${fields(r.id).length}곳에서 캐는 양 포함`,
 			r.id === "gold" && cost > 0 && `유지비로 생산 -${cost}%(성이 많고 첫 성에서 멀수록 늘고, 가진 금화는 줄지 않음)`
@@ -22218,7 +22224,7 @@ function Build({ state, city, game, onBuilt }) {
 						/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: d.name }),
 						/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: CONTENT.resources.filter((r) => cost[r.id]).map((r) => /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
 							className: (held[r.id] ?? 0) < cost[r.id] ? "short" : "",
-							children: [r.icon, short(cost[r.id])]
+							children: [/* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: r }), short(cost[r.id])]
 						}, r.id)) }),
 						/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: s === "can" ? "지을 수 있음" : s === "poor" ? "자원 부족" : full ? "건설 칸이 참" : openPlots(CONTENT, city, d.id).length ? "조건 부족" : "빈자리 없음" })
 					]
@@ -24454,7 +24460,7 @@ function Resources({ state, city }) {
 			"aria-label": `${r.name} ${short(all[r.id] ?? 0)}`,
 			children: [/* @__PURE__ */ import_jsx_runtime.jsx("span", {
 				"aria-hidden": "true",
-				children: r.icon
+				children: /* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: r })
 			}), /* @__PURE__ */ import_jsx_runtime.jsx("b", { children: short(all[r.id] ?? 0) })]
 		}, r.id))
 	});

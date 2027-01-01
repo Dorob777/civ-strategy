@@ -34,6 +34,7 @@ header :is(button, select) { background: #14201bb3; border-color: #ffffff3d; }
 .resources { display: flex; justify-content: space-between; gap: 4px; min-height: 30px; align-items: center; }
 .resources li { display: flex; align-items: center; gap: 3px; }
 .resources span { font-size: 17px; }
+.coin { width: 1.15em; height: 1.15em; vertical-align: -.2em; }
 .resources b { font-size: 15px; font-variant-numeric: tabular-nums; }
 
 .alert { padding: 12px 14px; border-radius: 12px; background: #5a3a22; }
