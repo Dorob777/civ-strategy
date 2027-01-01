@@ -5,7 +5,7 @@ import { CONTENT } from '../content/index.ts';
 import type { BuildingDef } from '../core/content.ts';
 import { buildBlock, cityAge, citySites, cityStats, cityTasks, levelOf, meets, openPlots, siteKind, stock, troopRace, upgradeBlock, upkeep, type CityState, type GameState } from '../core/sim.ts';
 import { Roster } from './Heroes.tsx';
-import { art, duration, Needs, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
+import { art, duration, Icon, Needs, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
 import { Hospital, Train } from './Train.tsx';
 import { Building, Village } from './Village.tsx';
@@ -35,7 +35,7 @@ function Money({ state, city }: { state: GameState; city: CityState }) {
   const stats = cityStats(state, CONTENT, city), cap = stats.store ?? 0, all = stock(state, city), many = Object.values(state.cities).filter(c => c.ownerId === city.ownerId).length > 1;
   const cost = upkeep(state, CONTENT, city), people = city.population, room = stats.popCap ?? 0;
   const fields = (id: string) => citySites(state, city.id).filter(x => siteKind(state, CONTENT, x.id).resourceId === id);
-  const row = (id: string, icon: string, name: string, have: number, max: number | null, rate: string, note = '') => (
+  const row = (id: string, icon: ReactNode, name: string, have: number, max: number | null, rate: string, note = '') => (
     <li key={id}>
       <span>{icon} {name}</span><span><b>{num(have)}</b>{max !== null && <small> / {num(max)}</small>}</span><span className="ready">{rate}</span>
       {max !== null ? <div className={`bar${have >= max ? ' full' : ''}`} role="img" aria-label={`최대량의 ${Math.floor(have / Math.max(1, max) * 100)}%`}><i style={{ width: `${Math.min(100, have / Math.max(1, max) * 100)}%` }} /><b>{Math.floor(have / Math.max(1, max) * 100)}%</b></div> : <small className="wide">보관 한도 없음</small>}
@@ -45,7 +45,7 @@ function Money({ state, city }: { state: GameState; city: CityState }) {
   return (
     <ul className="money">
       {CONTENT.resources.filter(r => meets(state, CONTENT, city, { type: 'age', id: r.ageId }) || (all[r.id] ?? 0) > 0).map(r =>
-        row(r.id, r.icon, r.name, city.resources[r.id] ?? 0, r.unlimited ? null : cap, r.id === 'ore' ? `약 ${(stats['find:ore'] ?? 0).toFixed(1)}/시간` : `+${num(stats[`produce:${r.id}`] ?? 0)}/시간`, [many && `모든 성을 합쳐 ${num(all[r.id] ?? 0)}`, fields(r.id).length > 0 && `월드맵의 ${siteKind(state, CONTENT, fields(r.id)[0]!.id).name} ${fields(r.id).length}곳에서 캐는 양 포함`, r.id === 'gold' && cost > 0 && `유지비로 생산 -${cost}%(성이 많고 첫 성에서 멀수록 늘고, 가진 금화는 줄지 않음)`].filter(Boolean).join(' · ')))}
+        row(r.id, <Icon of={r} />, r.name, city.resources[r.id] ?? 0, r.unlimited ? null : cap, r.id === 'ore' ? `약 ${(stats['find:ore'] ?? 0).toFixed(1)}/시간` : `+${num(stats[`produce:${r.id}`] ?? 0)}/시간`, [many && `모든 성을 합쳐 ${num(all[r.id] ?? 0)}`, fields(r.id).length > 0 && `월드맵의 ${siteKind(state, CONTENT, fields(r.id)[0]!.id).name} ${fields(r.id).length}곳에서 캐는 양 포함`, r.id === 'gold' && cost > 0 && `유지비로 생산 -${cost}%(성이 많고 첫 성에서 멀수록 늘고, 가진 금화는 줄지 않음)`].filter(Boolean).join(' · ')))}
       {row('people', '👥', '인구', people, room, `+${num(people >= room ? 0 : stats.popGrow ?? 0)}/시간`)}
     </ul>
   );
@@ -86,7 +86,7 @@ function Build({ state, city, game, onBuilt }: Props & { onBuilt: () => void }) 
           return (
             <li key={d.id}><button className={s} onClick={() => s === 'can' && game.command(cmd(d.id)).ok ? onBuilt() : setOpen(d.id)}>
               <Pic src={art(d.id, race, cityAge(state, CONTENT, city).id)} /><b>{d.name}</b>
-              <small>{CONTENT.resources.filter(r => cost[r.id]).map(r => <span key={r.id} className={(held[r.id] ?? 0) < cost[r.id]! ? 'short' : ''}>{r.icon}{short(cost[r.id]!)}</span>)}</small>
+              <small>{CONTENT.resources.filter(r => cost[r.id]).map(r => <span key={r.id} className={(held[r.id] ?? 0) < cost[r.id]! ? 'short' : ''}><Icon of={r} />{short(cost[r.id]!)}</span>)}</small>
               <small>{s === 'can' ? '지을 수 있음' : s === 'poor' ? '자원 부족' : full ? '건설 칸이 참' : openPlots(CONTENT, city, d.id).length ? '조건 부족' : '빈자리 없음'}</small>
             </button></li>
           );

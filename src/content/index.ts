@@ -54,7 +54,7 @@ const buildings: BuildingDef[] = [
   // 식량만 든다. 목재와 석재를 다 쓰고 군대까지 잃어도 여기서부터 다시 일어설 수 있어야 한다
   // 처음에는 이것으로 충분하지만 레벨이 올라도 조금씩만 늘어, 중기부터는 월드맵의 숲을 차지해야 한다(tools/pace.ts로 잰다)
   building('lumber', '제재소', '🪵', 1, '목재를 생산합니다. 다섯 채까지 지을 수 있습니다. 월드맵의 숲을 차지하면 훨씬 많이 얻습니다.', { food: 80 }, 25, n => ({ 'produce:wood': curve(240, 1.03, n) }), manyAfterTown, 2),
-  building('market', '시장', '🪙', 0, '장사로 금화를 벌고, 자원을 다른 자원으로 바꿉니다. 바꾸는 비율은 6시간마다 달라집니다.', { wood: 50, stone: 40 }, 35, n => ({ 'produce:gold': curve(200, 1.45, n) }), n => need('town', Math.max(2, n - 1))),
+  building('market', '시장', '💰', 0, '장사로 금화를 벌고, 자원을 다른 자원으로 바꿉니다. 바꾸는 비율은 6시간마다 달라집니다.', { wood: 50, stone: 40 }, 35, n => ({ 'produce:gold': curve(200, 1.45, n) }), n => need('town', Math.max(2, n - 1))),
   building('warehouse', '창고', '📦', 0, '자원을 더 많이 보관합니다. 가득 찬 자원은 더 쌓이지 않습니다.', { wood: 70, stone: 40 }, 30, n => ({ store: curve(1500, 1.9, n) }), afterTown),
   building('mine', '광산', '⛏️', 0, '금속을 캐고, 가끔 강화석을 찾습니다. 청동기 시대부터 지을 수 있습니다.', { wood: 200, stone: 150, gold: 80 }, 75, n => ({ 'produce:metal': curve(250, 1.45, n), 'find:ore': n }),
     n => [inAge('bronze'), ...need('town', Math.max(4, n - 1))]),
@@ -100,7 +100,7 @@ const techs: TechDef[] = [
   study('primitive', 'axes', '돌도끼', '🪓', '날을 갈아 나무를 빨리 벱니다.', { 'boost:wood': 10 }, 1, [], { wood: 200, stone: 200 }, 3 * MIN),
   study('primitive', 'casting', '청동 주조', '🔥', '구리와 주석을 녹입니다. 청동기 시대를 여는 기술입니다.', { buildSpeed: 5 }, 3, [], { wood: 900, stone: 800, gold: 400 }, 2 * HOUR),
   study('bronze', 'irrigation', '물길', '💧', '강물을 밭까지 끌어옵니다.', { 'boost:food': 15 }, 4, ['farming'], { food: 2500, stone: 3000 }, 1.5 * HOUR),
-  study('bronze', 'coins', '화폐', '🪙', '같은 무게의 동전으로 장사가 쉬워집니다.', { 'boost:gold': 20 }, 4, [], { gold: 1500, metal: 600 }, 1.5 * HOUR),
+  study('bronze', 'coins', '화폐', '💰', '같은 무게의 동전으로 장사가 쉬워집니다.', { 'boost:gold': 20 }, 4, [], { gold: 1500, metal: 600 }, 1.5 * HOUR),
   study('bronze', 'writing', '문자', '✍️', '배운 것을 적어 다음 사람에게 넘깁니다.', { researchSpeed: 20 }, 5, [], { wood: 4000, gold: 2000 }, 2 * HOUR),
   study('bronze', 'smelting', '제철', '⚒️', '더 뜨거운 불로 철을 뽑습니다. 철기 시대를 여는 기술입니다.', { 'boost:metal': 10 }, 6, ['casting'], { wood: 5000, stone: 4000, gold: 2500, metal: 1500 }, 10 * HOUR),
   study('iron', 'deep-mines', '깊은 갱도', '⛏️', '버팀목을 세워 더 깊이 파 내려갑니다.', { 'boost:metal': 25, 'boost:stone': 15 }, 7, [], { wood: 18000, stone: 14000, gold: 6000 }, 5 * HOUR),
@@ -226,7 +226,7 @@ export const CONTENT: Content = {
     { id: 'food', name: '식량', icon: '🌾', ageId: 'primitive', start: 1600, realm: 600 },
     { id: 'wood', name: '목재', icon: '🪵', ageId: 'primitive', start: 2000, realm: 450 },
     { id: 'stone', name: '석재', icon: '🪨', ageId: 'primitive', start: 1200, realm: 400 },
-    { id: 'gold', name: '금화', icon: '🪙', ageId: 'primitive', start: 400, unlimited: true, realm: 200 },
+    { id: 'gold', name: '금화', icon: '🟡', ageId: 'primitive', start: 400, unlimited: true, realm: 200 },
     { id: 'metal', name: '금속', icon: '⛏️', ageId: 'bronze', start: 0, realm: 250 },
     { id: 'ore', name: '강화석', icon: '💎', ageId: 'primitive', start: 0, unlimited: true },
   ],

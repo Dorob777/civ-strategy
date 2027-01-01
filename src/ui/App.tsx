@@ -5,7 +5,7 @@ import { cityAge, meets, stock, vassalBlock, type CityState, type GameState, typ
 import { Prisoners } from './Captives.tsx';
 import { City } from './City.tsx';
 import { Tavern } from './Heroes.tsx';
-import { ageName, art, Ask, Confirm, effectText, Pic, Sheet, short, sunText } from './parts.tsx';
+import { ageName, art, Ask, Confirm, effectText, Icon, Pic, Sheet, short, sunText } from './parts.tsx';
 import { Word } from './Diplomacy.tsx';
 import { Scene } from './Scene.tsx';
 import { War } from './War.tsx';
@@ -59,7 +59,7 @@ export function App({ game }: { game: Game }) {
 /** 가진 자원. 모든 성의 것을 더한 값이다. 자세한 것은 재정 탭에 있다 */
 function Resources({ state, city }: { state: GameState; city: CityState }) {
   const all = stock(state, city);
-  return <ul className="resources" aria-label="가진 자원">{CONTENT.resources.filter(r => meets(state, CONTENT, city, { type: 'age', id: r.ageId }) || (all[r.id] ?? 0) > 0).map(r => <li key={r.id} aria-label={`${r.name} ${short(all[r.id] ?? 0)}`}><span aria-hidden="true">{r.icon}</span><b>{short(all[r.id] ?? 0)}</b></li>)}</ul>;
+  return <ul className="resources" aria-label="가진 자원">{CONTENT.resources.filter(r => meets(state, CONTENT, city, { type: 'age', id: r.ageId }) || (all[r.id] ?? 0) > 0).map(r => <li key={r.id} aria-label={`${r.name} ${short(all[r.id] ?? 0)}`}><span aria-hidden="true"><Icon of={r} /></span><b>{short(all[r.id] ?? 0)}</b></li>)}</ul>;
 }
 
 /** 종족 목록. 누르면 고른 것을 알려 준다 */

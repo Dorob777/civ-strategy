@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { exchangeBlock, marketGain, marketGoods, marketLeft, marketRate, stock, type CityState, type GameState } from '../core/sim.ts';
-import { duration, num } from './parts.tsx';
+import { duration, Icon, num } from './parts.tsx';
 import { Amount } from './Train.tsx';
 
 export function Market({ state, city, game }: { state: GameState; city: CityState; game: Game }) {
@@ -18,7 +18,7 @@ export function Market({ state, city, game }: { state: GameState; city: CityStat
       <div className="trade">{choose('줄 자원', give, id => { if (id === take) setTake(give); setGive(id); setWanted(0); })}<span aria-hidden="true">→</span>{choose('받을 자원', take, id => { if (id === give) { setGive(take); setWanted(0); } setTake(id); })}</div>
       <table>
         <thead><tr><th>{name(give)} 100을 주면</th><th>받는 양</th></tr></thead>
-        <tbody>{goods.filter(r => r.id !== give).map(r => <tr key={r.id}><th>{r.icon} {r.name}</th><td className={r.id === take ? 'ready' : ''}>{num(marketRate(state, CONTENT, give, r.id))}</td></tr>)}</tbody>
+        <tbody>{goods.filter(r => r.id !== give).map(r => <tr key={r.id}><th><Icon of={r} /> {r.name}</th><td className={r.id === take ? 'ready' : ''}>{num(marketRate(state, CONTENT, give, r.id))}</td></tr>)}</tbody>
       </table>
       <Amount label={name(give)} value={amount} max={max} onChange={n => { setWanted(n); setMessage(''); }} />
       <button className="primary" disabled={!!block} onClick={() => { const r = game.command({ type: 'exchange', cityId: city.id, give, take, amount }); setMessage(r.ok ? `${name(take)} ${num(marketGain(game.state!, CONTENT, give, take, amount))}을(를) 받았습니다.` : r.reason); if (r.ok) setWanted(0); }}>{name(give)} {num(amount)} → {name(take)} {num(gain)}</button>
