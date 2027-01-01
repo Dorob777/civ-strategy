@@ -8,6 +8,10 @@ export interface Item { id: string; kindId: string; grade: number; plus: number;
 export interface OwnedItem extends Item { heroId: string | null }
 
 export const kindOf = (content: Content, x: Item): ItemKindDef => content.itemKinds.find(k => k.id === x.kindId)!;
+/** 무기의 계열(근거리, 원거리, 마법). 무기가 아니면 undefined */
+export const armsKind = (content: Content, x: Item): string | undefined => content.classes.find(c => c.id === kindOf(content, x).classId)?.kind;
+/** 이 직업이 쓸 수 있는 장비인지 */
+export const fits = (content: Content, x: Item, classId: string): boolean => { const kind = armsKind(content, x); return !kind || kind === content.classes.find(c => c.id === classId)!.kind; };
 export const itemGrade = (content: Content, x: Item) => content.itemGrades[x.grade - 1]!;
 export const itemName = (content: Content, x: Item): string => `${itemGrade(content, x).name} ${kindOf(content, x).name}${x.plus ? ` +${x.plus}` : ''}`;
 export const sellPrice = (content: Content, x: Item): number => Math.floor(itemGrade(content, x).price * content.rules.sellRate);

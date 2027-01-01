@@ -3,13 +3,12 @@ import { useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { HeroState } from '../core/hero.ts';
-import { enhanceStep, itemGrade, itemName, itemPower, kindOf, optionMax, sellPrice, type Item, type OwnedItem } from '../core/item.ts';
+import { armsKind, enhanceStep, fits, itemGrade, itemName, itemPower, kindOf, optionMax, sellPrice, type Item, type OwnedItem } from '../core/item.ts';
 import { bag, enhanceBlock, heroItems, stock, type CityState, type GameState } from '../core/sim.ts';
 import { Confirm, num } from './parts.tsx';
 
 const SLOTS = [['weapon', '무기'], ['helm', '투구'], ['armor', '갑옷'], ['boots', '장화'], ['ring', '반지'], ['amulet', '목걸이']] as const;
 const itemArt = (x: Item) => { const k = kindOf(CONTENT, x); return k.classId ? `w-${k.classId}.webp` : `i-${k.id}.webp`; };
-const className = (id: string) => CONTENT.classes.find(c => c.id === id)!.name;
 const players = (state: GameState) => Object.values(state.heroes).filter(h => h.ownerId === state.playerFactionId);
 
 /** 장비 하나의 모든 정보. 옵션 옆에는 그 등급의 최고값을 적는다 */
@@ -20,7 +19,7 @@ export function ItemCard({ item, note, children }: { item: Item; note?: string; 
       <img src={itemArt(item)} alt="" />
       <div>
         <p><b className="grade">{itemName(CONTENT, item)}</b></p>
-        <small>{[p.attack && `영웅 공격 +${p.attack}`, p.defense && `영웅 방어 +${p.defense}`, k.classId && `${className(k.classId)} 전용`, note].filter(Boolean).join(' · ')}</small>
+        <small>{[p.attack && `영웅 공격 +${p.attack}`, p.defense && `영웅 방어 +${p.defense}`, k.classId && `${armsKind(CONTENT, item)} 무기`, note].filter(Boolean).join(' · ')}</small>
         <p className="options">{CONTENT.options.filter(o => item.options[o.id]).map(o => <span key={o.id}>{o.name} <b>+{item.options[o.id]}{o.unit}</b><small>/{optionMax(CONTENT, o.id, item.grade)}</small></span>)}</p>
       </div>
       {children}
@@ -35,7 +34,7 @@ export function Gear({ state, hero, game }: { state: GameState; hero: HeroState;
   const worn = heroItems(state, hero.id), away = hero.cityId === null;
   const cityId = Object.values(state.cities).find(c => c.ownerId === hero.ownerId)!.id;
   const equip = (itemId: string, heroId: string | null) => { const r = game.command({ type: 'equip', cityId, itemId, heroId }); setError(r.ok ? '' : r.reason); if (r.ok) setSlot(null); };
-  const list = bag(state).filter(x => { const k = kindOf(CONTENT, x); return k.slot === slot && (!k.classId || k.classId === hero.classId); }).sort((a, b) => b.grade - a.grade || b.plus - a.plus);
+  const list = bag(state).filter(x => { const k = kindOf(CONTENT, x); return k.slot === slot && fits(CONTENT, x, hero.classId); }).sort((a, b) => b.grade - a.grade || b.plus - a.plus);
   const now = worn.find(x => kindOf(CONTENT, x).slot === slot);
   return (
     <>
@@ -69,8 +68,8 @@ export function Shop({ state, city, game }: { state: GameState; city: CityState;
       <div className="row2"><p>금화 <b>{num(gold)}</b></p><button onClick={() => { run(game.command({ type: 'browse', cityId: city.id }), ''); }}>다른 물건 보기</button></div>
       <ul className="items">
         {city.shop.map(x => {
-          const { price } = itemGrade(CONTENT, x), need = kindOf(CONTENT, x).classId, buy = (heroId: string | null, who: string) => run(game.command({ type: 'buy', cityId: city.id, itemId: x.id, heroId }), `${itemName(CONTENT, x)}: ${who}`);
-          const fit = players(state).filter(h => h.cityId !== null && (!need || need === h.classId));
+          const { price } = itemGrade(CONTENT, x), buy = (heroId: string | null, who: string) => run(game.command({ type: 'buy', cityId: city.id, itemId: x.id, heroId }), `${itemName(CONTENT, x)}: ${who}`);
+          const fit = players(state).filter(h => h.cityId !== null && fits(CONTENT, x, h.classId));
           return (
             <ItemCard key={x.id} item={x}>
               {buying !== x.id ? <button className="primary" disabled={gold < price} onClick={() => setBuying(x.id)}>금화 {num(price)}{gold < price ? ' (부족)' : '으로 사기'}</button> : (

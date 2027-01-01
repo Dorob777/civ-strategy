@@ -8,6 +8,7 @@ import { LAYOUTS } from '../src/content/layouts.ts';
 import { layout, VILLAGE } from '../src/content/village.ts';
 import { PACE, RUN, stroll, strolls } from '../src/ui/folk.ts';
 import { groves, riverLine, survey, WILDS } from '../src/ui/ground.ts';
+import { art } from '../src/ui/art.ts';
 import { rampart, STYLES } from '../src/ui/model.ts';
 import { emissive, lit } from '../src/ui/scatter.ts';
 
@@ -37,7 +38,7 @@ test('종족마다 배치가 다르고, 자리의 수는 같으며, 건물끼리
 });
 
 test('모든 종족과 시대에 성과 건물의 그림이 있다', () => {
-  for (const r of CONTENT.races) for (const age of ['-primitive', '-bronze', '']) {
+  for (const r of CONTENT.races) for (const age of ['-primitive', '-bronze', '', '-empire']) {
     assert(existsSync(new URL(`../public/c-${r.id}${age}.webp`, import.meta.url)));
     for (const id of [...CONTENT.buildings.filter(b => b.id !== 'town' && !(age === '-primitive' && b.levels[0]!.requires.some(q => q.type === 'age'))).map(b => b.id), 'build']) assert(existsSync(new URL(`../public/b-${r.id}-${id}${age}.webp`, import.meta.url)), `${r.id} ${id}${age}`);
   }
@@ -93,7 +94,7 @@ test('성벽은 모든 건물 자리를 두르고, 시대와 레벨이 오르면
     assert(STYLES[r.id] && made.models.length < 30 && made.parts.length > made.models.length * 4, `${r.id}: ${made.models.length}/${made.parts.length}`);
     assert(made.models.flat().every(f => f.light >= 0 && f.light <= 1 && f.at.flat().every(Number.isFinite)));
     const top = (age: string, level: number) => { const m = rampart(walls, gate, bridge, r.id, age, level), span = m.parts.find(p => p.x === bridge.x && p.y === bridge.y)!.model; return Math.min(...m.models.filter((_, i) => i !== span).flat().flatMap(f => f.at.map(p => p[1]))); };
-    assert(top('iron', 10) < top('iron', 1) && top('iron', 1) < top('bronze', 1) && top('bronze', 1) < top('primitive', 1));
+    assert(top('empire', 1) < top('iron', 1) && top('iron', 10) < top('iron', 1) && top('iron', 1) < top('bronze', 1) && top('bronze', 1) < top('primitive', 1));
   }
 });
 
@@ -134,4 +135,9 @@ test('주민은 어느 종족의 도시에서도 길 위만 오가고, 갑자기
 
 test('종족과 성별마다 영웅의 얼굴 그림이 정해진 수만큼 있다', () => {
   for (const r of CONTENT.races) for (const sex of ['m', 'f']) for (let i = 0; i < CONTENT.rules.faces; i++) assert(existsSync(`public/h-${r.id}-${sex}${i ? `-${i}` : ''}.webp`), `${r.id} ${sex} ${i}`);
+});
+
+test('월드맵의 숲과 광산, 몬스터의 그림과 동작 그림이 모두 있다', () => {
+  for (const k of CONTENT.siteKinds) assert(existsSync(`public/${art(k.id, '', '')}`), art(k.id, '', ''));
+  for (const a of new Set(CONTENT.scenarios.flatMap(s => s.monsters).map(m => m.art))) for (const f of [`${a}.webp`, `a-${a}.webp`, `f-${a}.png`]) assert(existsSync(`public/${f}`), f);
 });

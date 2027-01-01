@@ -8,6 +8,7 @@ import { BONES } from './bones.ts';
 import { CLASH, FINISH, LAST, fight, sample, type Fight, type Frame } from './fight.ts';
 import { amountText, num } from './parts.tsx';
 import { stage, VIEW, type Doll, type Stage } from './puppet.ts';
+import { lunge, RAGE, rage } from './rage.ts';
 import { ARMS, blend, pose, solve, type Act, type Pose } from './rig.ts';
 import { landAt } from './World.tsx';
 
@@ -24,7 +25,7 @@ const END = LAST + SLOW / DRAG - SLOW;
 const warp = (s: number) => { const a = FELL - 0.2; return s < a ? s : s < a + SLOW / DRAG ? a + (s - a) * DRAG : s - SLOW / DRAG + SLOW; };
 
 /** doll: 뼈대로 움직이는 영웅, flow: 몬스터 자세 사이의 움직임. reach: 무기가 닿는 거리(m) */
-interface Actor { img: HTMLImageElement; flow: HTMLImageElement | null; doll: Doll | null; side: 0 | 1; tall: number; reach: number; seed: number; falls: number; shot: string | null; name: string }
+interface Actor { img: HTMLImageElement; flow: HTMLImageElement | null; doll: Doll | null; side: 0 | 1; tall: number; reach: number; seed: number; falls: number; shot: string | null; name: string; /** 몬스터의 종류 */ art?: string }
 
 const load = (src: string) => new Promise<HTMLImageElement>(done => { const i = new Image(); i.onload = () => done(i); i.onerror = () => done(i); i.src = src; });
 const ease = (p: number) => { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); };
@@ -33,15 +34,15 @@ const ease = (p: number) => { p = Math.max(0, Math.min(1, p)); return p * p * (3
 async function cast(state: GameState, r: Report): Promise<Actor[]> {
   const prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? ''), list: Promise<Actor>[] = [];
   const hero = async (h: Look, side: 0 | 1, i: number, falls: number): Promise<Actor> => {
-    const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === 'm' ? 0 : 1] ?? 1.8, cell = h.face ?? 0, arms = ARMS[h.classId] ?? ARMS.sword!, [img, held] = await Promise.all([load(`a-${key}.webp`), load(`arms-${DARK.includes(h.raceId) ? 'dark' : 'light'}.webp`)]);
-    return { img, flow: null, doll: { img, cell, bones: (BONES[key] ?? BONES['human-m']!)[cell]!, arms: held, classId: h.classId }, side, tall, reach: 0.72 + arms.long * tall * 0.42, seed: i * 0.37 + side * 0.5, falls, shot: arms.shot ?? null, name: h.name };
+    const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === 'm' ? 0 : 1] ?? 1.8, cell = h.face ?? 0, held = h.arms ?? h.classId, arms = ARMS[held] ?? ARMS.sword!, [img, sheet] = await Promise.all([load(`a-${key}.webp`), load(`arms-${DARK.includes(h.raceId) ? 'dark' : 'light'}.webp`)]);
+    return { img, flow: null, doll: { img, cell, bones: (BONES[key] ?? BONES['human-m']!)[cell]!, arms: sheet, classId: held }, side, tall, reach: 0.72 + arms.long * tall * 0.42, seed: i * 0.37 + side * 0.5, falls, shot: arms.shot ?? null, name: h.name };
   };
   // 영웅이 없는 성이나 자원지는 이름 없는 수비대장이 지킨다
   const guard = (raceId: string): Look => ({ name: '', raceId, sex: 'm', classId: 'sword', level: 1 }), ours = r.heroes.length ? r.heroes : [guard(r.raceId ?? state.factions[r.ownerId]!.raceId)];
   ours.forEach((h, i) => list.push(hero(h, 0, i, r.won ? Infinity : FELL + i * 0.12)));
   if (prey) {
     const n = Math.min(5, prey.count), tall = BIG[prey.art.slice(2)] ?? 2;
-    for (let i = 0; i < n; i++) list.push(Promise.all([load(`a-${prey.art}.webp`), load(`f-${prey.art}.png`)]).then(([img, flow]) => ({ img, flow, doll: null, side: 1, tall, reach: 0.9 + tall * 0.3, seed: 0.5 + i * 0.37, falls: r.won ? (prey.count > 1 && i ? CLASH + i * 2 : FELL) : Infinity, shot: null, name: i ? '' : prey.name })));
+    for (let i = 0; i < n; i++) list.push(Promise.all([load(`a-${prey.art}.webp`), load(`f-${prey.art}.png`)]).then(([img, flow]) => ({ img, flow, art: prey.art.slice(2), doll: null, side: 1, tall, reach: 0.9 + tall * 0.3, seed: 0.5 + i * 0.37, falls: r.won ? (prey.count > 1 && i ? CLASH + i * 2 : FELL) : Infinity, shot: null, name: i ? '' : prey.name })));
   } else list.push(hero(r.rival ?? guard('human'), 1, 0, r.won ? FELL : Infinity));
   return Promise.all(list);
 }
@@ -199,8 +200,9 @@ function paint(g: CanvasRenderingContext2D, W: number, H: number, t: number, gro
     } else if (a.img.naturalWidth) {
       const big = h * 1.08, wide = big * BEAST.w / BEAST.h, hit = f.deed === 'attack' ? f.since / f.span : -1, lean = (hit < 0 ? f.deed === 'hurt' ? 0.06 : 0 : hit < 0.3 ? 0.05 * ease(hit / 0.25) : -0.08 * (1 - ease((hit - 0.45) / 0.4))) * (a.tall > 4 ? 0.6 : 1), breath = Math.sin(t * 2.6 + a.seed * 9) * 0.012 + Math.abs(f.push) * Math.sin(t * 14) * 0.006;
       const n = herd.indexOf(i), p = nearest(stances[n]!), { w: cw, h: ch } = BEAST;
-      if (beasts) lie(() => g.drawImage(beasts.canvas, n * cw / 4, ch, cw / 4, ch / 4, -wide / 2, -big, wide, big));
-      g.save(); g.globalAlpha = gone; g.translate(x, y); g.rotate(lean); g.scale(1 - breath * 0.6, 1 + breath);
+      const go = lunge(f) * Math.min(h * 0.3, u * 0.6) * dir, leap = Math.max(0, lunge(f)) * h * (a.tall < 2 ? 0.16 : 0.05); // 작은 몬스터는 뛰어 덮친다
+      if (beasts) lie(() => g.drawImage(beasts.canvas, n * cw / 4, ch, cw / 4, ch / 4, go - wide / 2, -big, wide, big));
+      g.save(); g.globalAlpha = gone; g.translate(x + go, y - leap); g.rotate(lean); g.scale(1 - breath * 0.6, 1 + breath);
       if (beasts) g.drawImage(beasts.canvas, n * cw, 0, cw, ch, -wide / 2, -big, wide, big); else g.drawImage(a.img, p % 4 * cw, (p >> 2) * ch, cw, ch, -wide / 2, -big, wide, big);
       g.restore();
     }
@@ -218,6 +220,7 @@ function paint(g: CanvasRenderingContext2D, W: number, H: number, t: number, gro
       else { const c = g.createLinearGradient(-q.u * 0.9, 0, 0, 0); c.addColorStop(0, '#fff0'); c.addColorStop(1, '#fff5'); g.fillStyle = c; g.fillRect(-q.u * 0.9, -1, q.u * 0.9, 2); g.strokeStyle = '#e9d9b0'; g.lineWidth = Math.max(1.3, q.u * 0.02); g.beginPath(); g.moveTo(-q.u * (by.shot === 'bolt' ? 0.22 : 0.38), 0); g.lineTo(q.u * 0.08, 0); g.stroke(); g.fillStyle = '#dfe6ee'; g.beginPath(); g.moveTo(q.u * 0.14, 0); g.lineTo(q.u * 0.05, -q.u * 0.025); g.lineTo(q.u * 0.05, q.u * 0.025); g.fill(); }
       g.restore();
     }
+    if (by.art) { const m = spot(b.by, t), big = Math.max(by.tall, 1.7) * q.u; rage(g, RAGE[by.art] ?? ['claw', '#fff1dc'], s, b.at, hx, hy, m.x + dir * by.tall * m.u * 0.3, m.y - by.tall * m.u * 0.62, q.y, Math.min(big, W * 0.9), dir); }
     if (s < 0 || b.how === 'dodge') continue;
     const clash = b.how === 'clash', x = clash ? (spot(b.by, b.at).x + spot(b.to, b.at).x) / 2 : hx, size = q.u * (0.9 + b.hard * 0.7) * Math.max(1, Math.min(2.6, by.tall * 0.42)) * (b.last ? 1.5 : 1), steel = clash || b.how === 'block', f = s / 0.3;
     if (f < 1) { const c = g.createRadialGradient(x, hy, 0, x, hy, size * 0.55); c.addColorStop(0, `rgba(255,244,214,${0.9 * (1 - f) ** 2})`); c.addColorStop(0.3, `rgba(${magic ? '150,150,255' : steel ? '200,220,255' : '255,160,70'},${0.45 * (1 - f) ** 2})`); c.addColorStop(1, '#0000'); g.globalCompositeOperation = 'lighter'; g.fillStyle = c; g.fillRect(x - size, hy - size, size * 2, size * 2); g.globalCompositeOperation = 'source-over'; }

@@ -4,7 +4,7 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { STATS } from '../core/content.ts';
 import { classOf, gradeOdds, gradeOf, heroPower, heroStats, roleOf, roleStat, type HeroState, type Recruit } from '../core/hero.ts';
-import { cityHeroes, cityStats, gear, hireCost, housed, rerollCost, stock, troopCap, armyRace, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
+import { armsOf, cityHeroes, cityStats, gear, hireCost, housed, rerollCost, stock, troopCap, armyRace, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
 import { Captives, Cinema, type Moment } from './Captives.tsx';
 import { Gear } from './Items.tsx';
 import { amountText, Confirm, duration, effectText, num, Sheet, Troops } from './parts.tsx';
@@ -17,14 +17,14 @@ export const face = (h: Pick<Recruit, 'raceId' | 'sex' | 'face'>) => `h-${h.race
 
 /** 영웅 한 명의 모든 정보. children: 고르거나 고용하는 버튼 */
 export function Hero({ state, hero, children }: { state: GameState; hero: HeroState | Recruit; children?: ReactNode }) {
-  const job = classOf(CONTENT, hero), role = roleOf(CONTENT, hero), worn = gear(state, CONTENT, hero.id), stats = heroStats(CONTENT, hero, worn), power = heroPower(CONTENT, hero, worn);
+  const job = classOf(CONTENT, hero), arms = CONTENT.classes.find(c => c.id === armsOf(state, CONTENT, hero))!, role = roleOf(CONTENT, hero), worn = gear(state, CONTENT, hero.id), stats = heroStats(CONTENT, hero, worn), power = heroPower(CONTENT, hero, worn);
   const cap = troopCap(state, CONTENT, 'ownerId' in hero ? hero : { ...hero, ownerId: state.playerFactionId, cityId: null });
   return (
     <li className={`hero g${hero.grade}`}>
       <img className="portrait" src={face(hero)} alt="" />
       <div>
         <p><b className="grade">{gradeOf(CONTENT, hero).name}</b> <b>{hero.name}</b> Lv.{hero.level}</p>
-        <p className="job"><img src={`w-${job.id}.webp`} alt="" />{job.name} <small>{job.kind} · {job.weapon} · {role.name}</small></p>
+        <p className="job"><img src={`w-${arms.id}.webp`} alt="" />{job.name} <small>{job.kind} · {arms.weapon} · {role.name}</small></p>
         <p>공격 <b>{num(power.attack)}</b> · 방어 <b>{num(power.defense)}</b> · 병력 {num(cap)}명</p>
       </div>
       <dl>{STATS.map(s => <div key={s}><dt>{STAT[s]}</dt><dd>{stats[s]}</dd></div>)}</dl>

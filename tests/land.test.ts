@@ -57,7 +57,7 @@ test('민가 자리는 중앙성의 레벨에 따라 하나씩 열리고, 다 �
   assert.deepEqual(checkState(s, C), []);
 });
 
-test('민가와 농장은 여러 채를 따로 레벨 20까지 올리고 효과를 더한다', () => {
+test('민가와 농장은 여러 채를 따로 레벨 22까지 올리고 효과를 더한다', () => {
   const s = fresh(), c = s.cities.home!, food = () => cityStats(s, C, c)['produce:food']!, one = food();
   c.buildings.town!.level = 2;
   assert(build(s, 'farm', 1).ok && build(s, 'farm', 2).ok);
@@ -65,12 +65,12 @@ test('민가와 농장은 여러 채를 따로 레벨 20까지 올리고 효과�
   run(s, 200);
   assert.equal(Object.values(c.buildings).filter(b => b.defId === 'farm' && b.level === 1).length, 3);
   assert(Math.abs(food() - one * 3) <= 2);
-  put(C, c, { town: 12 });
-  c.buildings.farm!.level = 19;
+  put(C, c, { town: 13 });
+  c.buildings.farm!.level = 21;
   assert(go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok);
-  c.buildings.house!.level = 20;
+  c.buildings.house!.level = 22;
   assert.equal(upgradeBlock(s, C, c, 'house'), '최고 레벨입니다');
-  assert.equal(C.buildings.filter(b => b.plots.length > 1).map(b => `${b.id}${b.levels.length}`).join(), 'house20,farm20,lumber20');
+  assert.equal(C.buildings.filter(b => b.plots.length > 1).map(b => `${b.id}${b.levels.length}`).join(), 'house22,farm22,lumber22');
 });
 
 test('처음 짓다가 취소하면 자리가 비고, 올리다가 취소하면 건물은 남는다', () => {
@@ -100,10 +100,10 @@ test('타일이 있던 버전 11의 저장은 건물이 저마다의 자리로 �
   assert(!('land' in home));
 });
 
-test('제재소는 도시에 다섯 채까지 레벨 20까지 짓고, 같은 레벨의 숲이 더 많이 낸다', () => {
+test('제재소는 도시에 다섯 채까지 레벨 22까지 짓고, 같은 레벨의 숲이 더 많이 낸다', () => {
   const s = fresh(REAL), c = s.cities.home!, def = REAL.buildings.find(b => b.id === 'lumber')!;
   assert.deepEqual(Object.values(c.buildings).map(b => [b.defId, b.level]), [['town', 1], ['house', 1], ['farm', 1], ['lumber', 1], ['tavern', 1]], '처음에는 성과 민가, 농장, 제재소, 선술집 한 채씩이다');
-  assert.deepEqual([def.plots.length, def.levels.length], [5, 20]);
+  assert.deepEqual([def.plots.length, def.levels.length], [5, 22]);
   c.buildings.town!.level = 12;
   for (let plot = 1; plot < 5; plot++) { assert(build(s, 'lumber', plot).ok); run(s, 200); }
   assert(!build(s, 'lumber', 4).ok);
@@ -223,7 +223,7 @@ test('병종 강화는 자기 줄에만 쓰이고 단계 순서대로 배운다'
   assert(!study('front-attack-2') && study('front-attack-1'));
   run(s, 400);
   assert(study('front-attack-2') && !study('front-attack-3'), '3단계는 청동기부터');
-  for (const x of new Set(CONTENT.techs.flatMap(t => t.series ?? []))) assert.equal(CONTENT.techs.filter(t => t.series === x).length, 6);
+  for (const x of new Set(CONTENT.techs.flatMap(t => t.series ?? []))) assert.equal(CONTENT.techs.filter(t => t.series === x).length, CONTENT.ages.length * 2);
 });
 
 test('공개했던 버전의 저장에서 건물, 제재소, 채석장, 짓던 것이 잃는 것 없이 옮겨진다', () => {

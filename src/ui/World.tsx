@@ -6,6 +6,7 @@ import { realmAge, realmLevel, realmState } from '../core/realm.ts';
 import { armyAt, foeHome, friendly, garrison, headcount, isNight, lordFace, ownerOf, placeName, position, respawnIn, resting, scenario, scoutAt, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
 import { survey } from './ground.ts';
+import { Beast, Herd } from './Herd.tsx';
 import { fieldOf, Land } from './Land.tsx';
 import { ageName, art, castleArt, duration, num, Pic, short } from './parts.tsx';
 
@@ -107,9 +108,9 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
   const land = `${state.origin.x},${state.origin.y}`, make = () => survey(places(), size.width * X, size.height * Y), afloat = (p: Point) => fieldOf(land, make).water(p.x * X, p.y * Y) < -8;
   const spot = (p: Point) => ({ left: left(p.x), top: top(p.y), zIndex: Math.round(p.y) + 1 });
   const shield = (id: string) => siege(state, CONTENT, id).shield ? '🛡️ ' : '';
-  const button = (id: string, className: string, src: string, name: string, about: string, width = 62, ink?: string, ride?: ReactNode) => {
+  const button = (id: string, className: string, src: string, name: string, about: string, width = 62, ink?: string, ride?: ReactNode, live?: ReactNode) => {
     const p = at(id);
-    return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px`, '--ink': ink } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}>{ride}<Pic src={src} /><span><b>{name}</b><small>{about}</small></span></button>;
+    return seen(p) && <button key={id} className={`spot ${className}`} style={{ ...spot(p), '--w': `${width}px`, '--ink': ink } as React.CSSProperties} aria-label={`${name} ${about}`} onClick={() => { if (!drag.current?.moved) onOpen(id); }}>{ride}<Pic src={src} />{live}<span><b>{name}</b><small>{about}</small></span></button>;
   };
 
   return (
@@ -134,9 +135,10 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
             const x = state.sites[d.id]!, mine = ownerOf(state, d.id) === me;
             return !siteGone(x) && button(d.id, mine ? 'mine' : 'site', art(siteKind(state, CONTENT, d.id).id, '', ''), placeName(state, CONTENT, d.id), `Lv.${x.level}${mine ? `${garrison(state, CONTENT, d.id).length ? ' 🛡️' : ''} · 남은 ${short(siteLeft(state, CONTENT, x))}` : ''}`);
           })}
-          {monsters.map(m => {
+          <Herd />
+          {monsters.map((m, n) => {
             const left = respawnIn(state, m.id);
-            return button(m.id, `beast${m.boss ? ' boss' : ''}${left ? ' slain' : ''}`, `${m.art}.webp`, m.name, left ? `${duration(left)} 뒤` : m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : 50);
+            return button(m.id, `beast${m.boss ? ' boss' : ''}${left ? ' slain' : ''}`, `${m.art}.webp`, m.name, left ? `${duration(left)} 뒤` : m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : 50, undefined, undefined, !left && zoom >= 0.5 && seen(at(m.id)) && <Beast art={m.art} n={n} />);
           })}
           {Object.values(state.foes).filter(f => f.goneAt === null).map(f => {
             const def = foeHome(state, CONTENT, f), raid = ownerOf(state, f.toId) === me, going = f.arriveAt > state.tick;

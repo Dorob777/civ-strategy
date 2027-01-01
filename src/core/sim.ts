@@ -3,7 +3,7 @@ import { armyPower, nextRandom, resolveBattle, type BattleResult, type BattleUni
 import { unitName } from './content.ts';
 import type { AgeDef, Amounts, Content, Effect, MonsterDef, RealmDef, Requirement, ScenarioDef, SiteKindDef, Step, WorldDef } from './content.ts';
 import { baseCap, classOf, gradeOf, heroPower, heroStats, recruit, roleStat, type HeroState, type Recruit } from './hero.ts';
-import { enhanceStep, gearSum, itemGrade, itemOdds, kindOf, rollItem, sellPrice, type Item, type OwnedItem } from './item.ts';
+import { armsKind, enhanceStep, fits, gearSum, itemGrade, itemOdds, kindOf, rollItem, sellPrice, type Item, type OwnedItem } from './item.ts';
 import { bloc, freshWorld, mood, realmAge, realmHero, realmIncome, realmLevel, realmState, realmTroops, type News, type RealmState, type Why, type WorldState } from './realm.ts';
 
 export const SCHEMA = 16;
@@ -66,7 +66,7 @@ export interface Incident { id: string; until: number; done: { choice: number; w
 export const ANNALS = ['take', 'vassal', 'free', 'lost', 'ally', 'broke', 'league', 'boss', 'age'] as const;
 export interface Annal { tick: number; kind: typeof ANNALS[number]; a: string }
 /** 전투 장면에 나올 영웅의 모습 */
-export interface Look { name: string; raceId: string; sex: 'm' | 'f'; classId: string; level: number; face?: number }
+export interface Look { name: string; raceId: string; sex: 'm' | 'f'; classId: string; level: number; face?: number; /** 직업과 다른 무기를 들었을 때 그 무기 */ arms?: string }
 /** 플레이어가 본 전투 기록. defend: 내 성을 지킨 싸움. title: 상대나 장소의 이름. heroes: 우리 영웅들. rival: 상대 영웅. rounds: 라운드마다 남은 [우리, 상대]. xp: 영웅마다 얻은 경험치. levels: 오른 레벨의 합. health: 상대에게 남은 체력(%). items: 주운 장비. wounded: 부상병으로 살아남아 병원에 간 우리 병사. wall: 성이 졌을 때 남은 내구도. 0이면 함락됐다 */
 export interface Report {
   id: string; tick: number; ownerId: string; heroId: string; heroName: string; placeId: string; won: boolean; defend: boolean; title: string; heroes: Look[]; rival: Look | null;
@@ -917,7 +917,7 @@ function arrive(state: GameState, content: Content, army: ArmyState) {
   }
   // 가는 동안 동맹이 됐거나, 다른 부대에 져서 보호막이 있다
   if ((other && friendly(state, other.id)) || siege(state, content, army.toId).shield) return back();
-  const guard = city && keepers(state, content, city.id)[0], rival = other ? lord(state, content, other) : guard ? look(guard) : null;
+  const guard = city && keepers(state, content, city.id)[0], rival = other ? lord(state, content, other) : guard ? armed(state, content, guard) : null;
   const enemy = other ? realmTroops(state, content, other) : { ...city!.troops };
   const parties = group.map(a => ({ hero: state.heroes[a.heroId]!, troops: a.troops, raceId: armyRace(state, a) })), b = fight(state, content, sides(state, content, parties, army.toId));
   const xp = headcount(enemy) - headcount(b.defender); // 쓰러뜨린 적 1명에 1. 함께 간 영웅이 모두 받는다
@@ -948,7 +948,7 @@ function arrive(state: GameState, content: Content, army: ArmyState) {
   // 성을 친 부대는 이기든 지든 제 성으로 돌아온다
   for (const [i, a] of group.entries()) goBack(state, content, a, b.parties[i]!);
   report(state, {
-    raceId: parties[0]!.raceId, ownerId: army.ownerId, heroId: hero.id, heroName: crew(parties.map(p => p.hero)), placeId: army.toId, won: b.won, defend: false, title, heroes: parties.map(p => look(p.hero)), rival,
+    raceId: parties[0]!.raceId, ownerId: army.ownerId, heroId: hero.id, heroName: crew(parties.map(p => p.hero)), placeId: army.toId, won: b.won, defend: false, title, heroes: parties.map(p => armed(state, content, p.hero)), rival,
     sent, left, enemy, enemyLeft: { ...b.defender }, rounds: b.rounds, xp, levels, loot, health: Math.ceil(b.health * 100), items: [], wounded, wall,
   });
 }
@@ -960,10 +960,13 @@ function report(state: GameState, r: Omit<Report, 'id' | 'tick'>) {
 }
 
 const look = ({ name, raceId, sex, classId, level, face = 0 }: Look): Look => ({ name, raceId, sex, classId, level, face });
+/** 영웅이 손에 든 무기(직업의 ID). 입은 무기가 없으면 자기 직업의 무기다 */
+export const armsOf = (state: GameState, content: Content, h: Pick<Recruit, 'id' | 'classId'>): string => heroItems(state, h.id).map(x => kindOf(content, x).classId).find(Boolean) ?? h.classId;
+const armed = (state: GameState, content: Content, h: HeroState): Look => { const arms = armsOf(state, content, h); return { ...look(h), ...(arms !== h.classId && { arms }) }; };
 /** 다른 성을 지키는 장수의 얼굴. 성마다 늘 같다 */
 export const lordFace = (content: Content, realmId: string): number => Math.floor(luckAt(realmId, 4) * content.rules.faces);
 /** 다른 성을 지키는 장수의 모습. 성마다 늘 같다 */
-function lord(state: GameState, content: Content, def: RealmDef): Required<Look> {
+function lord(state: GameState, content: Content, def: RealmDef): Look & { face: number } {
   const race = content.races.find(r => r.id === def.raceId)!, sex = luckAt(def.id, 1) < 0.5 ? 'm' : 'f', pick = <T>(list: T[], mark: number) => list[Math.floor(luckAt(def.id, mark) * list.length)]!;
   return { name: pick(race.names[sex], 2), raceId: race.id, sex, classId: pick(race.classes, 3), level: realmLevel(state, def), face: lordFace(content, def.id) };
 }
@@ -1052,7 +1055,7 @@ function raid(state: GameState, content: Content, foe: FoeState) {
     state.sieges[mine.id]!.lost = wall.max - 1;
   }
   report(state, {
-    raceId: mine.raceId, ownerId: mine.ownerId!, heroId: guard?.id ?? '', heroName: crew(guards), placeId: mine.id, won: !b.won, defend: true, title, heroes: guards.map(look), rival: look({ ...foe, raceId: from.raceId, face: lordFace(content, foe.realmId) }),
+    raceId: mine.raceId, ownerId: mine.ownerId!, heroId: guard?.id ?? '', heroName: crew(guards), placeId: mine.id, won: !b.won, defend: true, title, heroes: guards.map(h => armed(state, content, h)), rival: look({ ...foe, raceId: from.raceId, face: lordFace(content, foe.realmId) }),
     sent, left: { ...b.defender }, enemy: foe.troops, enemyLeft: { ...b.attacker }, rounds: b.rounds.map(([a, d]): [number, number] => [d, a]), xp, levels, loot, health: Math.ceil(headcount(b.attacker) / headcount(foe.troops) * 100), items: [], wounded: fallen ? 0 : admit(state, content, mine, sent, b.defender), wall,
   });
   if (fallen) lose(state, content, mine, foe, b.attacker);
@@ -1179,7 +1182,7 @@ function hunt(state: GameState, content: Content, group: ArmyState[], prey: Mons
   const sent: Amounts = {}, first = parties[0]!.hero;
   for (const a of group) add(sent, a.troops);
   report(state, {
-    raceId: parties[0]!.raceId, ownerId: first.ownerId, heroId: first.id, heroName: crew(parties.map(p => p.hero)), placeId: !foe ? place : group[0]!.camped ? foe.toId : foe.realmId, won: b.won, defend: false, title: site ? placeName(state, content, place) : prey.name, heroes: parties.map(p => look(p.hero)), rival: foe ? look({ ...foe, raceId: foeHome(state, content, foe).raceId, face: lordFace(content, foe.realmId) }) : null,
+    raceId: parties[0]!.raceId, ownerId: first.ownerId, heroId: first.id, heroName: crew(parties.map(p => p.hero)), placeId: !foe ? place : group[0]!.camped ? foe.toId : foe.realmId, won: b.won, defend: false, title: site ? placeName(state, content, place) : prey.name, heroes: parties.map(p => armed(state, content, p.hero)), rival: foe ? look({ ...foe, raceId: foeHome(state, content, foe).raceId, face: lordFace(content, foe.realmId) }) : null,
     sent, left, enemy, enemyLeft: { ...b.defender }, rounds: b.rounds, xp: b.won ? prey.xp : 0, levels, loot, health: Math.ceil(b.health * 100), items, wounded, wall: null,
   });
 }
@@ -1553,10 +1556,10 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
   };
   /** 이 장비를 이 영웅에게 줄 수 없는 이유 */
   const wearBlock = (x: Item, heroId: string): string | null => {
-    const hero = own(state.heroes, heroId), need = kindOf(content, x).classId;
+    const hero = own(state.heroes, heroId), need = armsKind(content, x);
     if (!hero || hero.ownerId !== actorId) return '내 영웅이 아닙니다';
     if (hero.cityId === null) return '행군 중인 영웅의 장비는 바꿀 수 없습니다';
-    return need && need !== hero.classId ? `${content.classes.find(c => c.id === need)!.name}만 쓸 수 있습니다` : null;
+    return fits(content, x, hero.classId) ? null : `${need} 무기는 ${need} 영웅만 쓸 수 있습니다`;
   };
   /** 장비를 입힌다. 같은 자리에 있던 것은 보관함으로 간다 */
   const wear = (x: OwnedItem, heroId: string) => {

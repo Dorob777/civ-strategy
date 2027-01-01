@@ -85,7 +85,7 @@ function rivals(day: number) {
 session(15 * 60, 5);
 const firstIdle = idle;
 session(45 * 60, 60);
-for (let day = 0; day < 28; day++) for (const gap of [2.5, 2.5, 2.5, 2.5, 9]) { runClosed(s, CONTENT, gap * 3600); note(); session(3600, 60); if (gap === 9 && [1, 2, 3, 5, 7, 10, 14, 18, 22].includes(day + 1)) rivals(day + 1); }
+for (let day = 0; day < 45; day++) for (const gap of [2.5, 2.5, 2.5, 2.5, 9]) { runClosed(s, CONTENT, gap * 3600); note(); session(3600, 60); if (gap === 9 && [1, 2, 3, 5, 7, 10, 14, 18, 22, 30, 38, 45].includes(day + 1)) rivals(day + 1); }
 
 for (const b of CONTENT.buildings) console.log(b.name.padEnd(6), (seen.get(b.id) ?? []).map((t, i) => `${i + 1}:${t}`).join('  '));
 console.log(`연구   ${learned.join('  ')}`);

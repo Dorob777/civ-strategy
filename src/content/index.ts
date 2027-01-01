@@ -6,7 +6,7 @@ import type { AgeDef, Amounts, BuildingDef, ClassDef, Content, GradeDef, RaceDef
 import { events } from './events.ts';
 import { PLOTS, VILLAGE } from './village.ts';
 
-const LEVELS = 12;
+const LEVELS = 13, MANY = 22, SMITHY = 10; // 대장간은 강화가 20단계에서 끝나 10레벨까지다
 /** base에서 레벨마다 growth배. 읽기 쉽게 앞 두 자리만 남긴다 */
 const curve = (base: number, growth: number, n: number) => {
   const v = base * growth ** (n - 1);
@@ -16,19 +16,20 @@ const curve = (base: number, growth: number, n: number) => {
 const need = (id: string, level: number): Requirement[] => level > 0 ? [{ type: 'building', id, level }] : [];
 
 /** 비용과 시간의 증가율은 모든 건물이 같다. 그래야 한 건물만 앞서거나 뒤처지지 않는다.
-    여러 채를 짓는 건물은 레벨 20까지 있고 한 레벨의 폭이 좁아서, 중앙성이 12까지 가는 동안 20까지 간다 */
+    여러 채를 짓는 건물은 레벨 22까지 있고 한 레벨의 폭이 좁아서, 중앙성이 13까지 가는 동안 22까지 간다 */
 const SMALL = 0.6;
-/** 레벨마다 비용과 시간이 몇 배가 되는지. 하루 5시간쯤 하면 철기 시대까지 2~3주가 걸리게 맞췄다(tools/pace.ts로 잰다) */
-const COST = 1.95, TIME = 2.85;
+/** 레벨마다 비용과 시간이 몇 배가 되는지. 하루 5시간쯤 하면 철기 시대까지 열흘, 고대 제국까지 4주쯤 걸리게 맞췄다(tools/pace.ts로 잰다).
+    중앙성 9레벨부터는 시간이 LATE배씩만 는다. 그대로 늘리면 한 레벨에 한 달이 넘는다 */
+const COST = 1.95, TIME = 2.85, LATE = 1.6, EASE = 7;
 function building(id: string, name: string, icon: string, startLevel: number, about: string,
   cost: Amounts, time: number, effects: (n: number) => Amounts, requires: (n: number) => Requirement[], size = 3): BuildingDef {
   const plots = PLOTS[id]!, many = plots.length > 1, pace = many ? SMALL : 1;
   return {
     id, name, icon, about, startLevel, size, plots,
-    levels: Array.from({ length: many ? 20 : LEVELS }, (_, i) => ({
+    levels: Array.from({ length: many ? MANY : id === 'smithy' ? SMITHY : LEVELS }, (_, i) => ({
       // 목재는 중기부터 더 가파르게 든다. 도시의 제재소만으로는 모자라 월드맵의 숲이 필요하다
       cost: Object.fromEntries(Object.entries(cost).map(([r, base]) => [r, curve(r === 'wood' ? base * Math.min(2.2, 1 + 0.4 * Math.max(0, i * pace - 3)) : base, COST ** pace, i + 1)])),
-      time: curve(time * 2.5, TIME ** pace, i + 1),
+      time: curve(time * 2.5 * TIME ** Math.min(EASE, i * pace) * LATE ** Math.max(0, i * pace - EASE), 1, 1),
       requires: requires(i + 1),
       effects: Object.entries(effects(i + 1)).map(([stat, value]) => ({ stat, value })),
     })),
@@ -47,13 +48,13 @@ const buildings: BuildingDef[] = [
   building('town', '중앙성', '🏰', 1, '도시의 중심입니다. 레벨을 올리면 다른 건물을 더 높이 올릴 수 있고 건설이 빨라집니다.',
     { wood: 90, stone: 60, food: 60 }, 45, n => ({ store: 2500, buildSpeed: 5 * n, 'produce:gold': curve(100, 1.4, n) }),
     // 다른 건물은 모두 중앙성을 따라가므로 시대의 벽은 중앙성에만 둔다
-    n => n < 2 ? [] : [...(n > 8 ? [inAge('iron')] : n > 5 ? [inAge('bronze')] : []), ...need('house', n - 1), ...need('warehouse', n - 2), ...need('farm', n - 1), { type: 'population', min: Math.floor(people(n - 1) * 0.8) }], 5),
+    n => n < 2 ? [] : [...(n > 10 ? [inAge('empire')] : n > 8 ? [inAge('iron')] : n > 5 ? [inAge('bronze')] : []), ...need('house', n - 1), ...need('warehouse', n - 2), ...need('farm', n - 1), { type: 'population', min: Math.floor(people(n - 1) * 0.8) }], 5),
   building('house', '민가', '🛖', 1, '주민이 사는 곳입니다. 인구 한도가 늘고 주민이 더 빨리 모입니다. 여러 채 지을 수 있습니다.',
     { wood: 60, food: 50 }, 25, n => ({ popCap: curve(80, 1.4 ** SMALL, n), popGrow: curve(80, 1.4 ** SMALL, n) }), manyAfterTown, 2),
   building('farm', '농장', '🌾', 1, '식량을 생산합니다. 여러 채 지을 수 있습니다.', { wood: 60, gold: 15 }, 25, n => ({ 'produce:food': curve(500, 1.45 ** SMALL, n) }), manyAfterTown, 2),
   // 식량만 든다. 목재와 석재를 다 쓰고 군대까지 잃어도 여기서부터 다시 일어설 수 있어야 한다
   // 처음에는 이것으로 충분하지만 레벨이 올라도 조금씩만 늘어, 중기부터는 월드맵의 숲을 차지해야 한다(tools/pace.ts로 잰다)
-  building('lumber', '제재소', '🪵', 1, '목재를 생산합니다. 다섯 채까지 지을 수 있습니다. 월드맵의 숲을 차지하면 훨씬 많이 얻습니다.', { food: 80 }, 25, n => ({ 'produce:wood': curve(240, 1.03, n) }), manyAfterTown, 2),
+  building('lumber', '제재소', '🪵', 1, '목재를 생산합니다. 다섯 채까지 지을 수 있습니다. 월드맵의 숲을 차지하면 훨씬 많이 얻습니다.', { food: 80 }, 25, n => ({ 'produce:wood': Math.round(240 * 1.03 ** (n - 1)) }), manyAfterTown, 2),
   building('market', '시장', '💰', 0, '장사로 금화를 벌고, 자원을 다른 자원으로 바꿉니다. 바꾸는 비율은 6시간마다 달라집니다.', { wood: 50, stone: 40 }, 35, n => ({ 'produce:gold': curve(320, 1.45, n) }), n => need('town', Math.max(2, n - 1))),
   building('warehouse', '창고', '📦', 0, '자원을 더 많이 보관합니다. 가득 찬 자원은 더 쌓이지 않습니다.', { wood: 70, stone: 40 }, 30, n => ({ store: curve(1500, 1.9, n) }), afterTown),
   building('mine', '광산', '⛏️', 0, '금속을 캐고, 가끔 강화석을 찾습니다. 청동기 시대부터 지을 수 있습니다.', { wood: 200, stone: 150, gold: 80 }, 75, n => ({ 'produce:metal': curve(250, 1.45, n), 'find:ore': n }),
@@ -61,7 +62,7 @@ const buildings: BuildingDef[] = [
   building('lab', '연구소', '📜', 0, '새 기술을 배웁니다. 배운 기술은 모든 도시가 함께 쓰고, 다음 시대를 여는 데 필요합니다.', { wood: 70, stone: 50, gold: 20 }, 35, n => ({ researchSpeed: 10 * n }), n => need('town', Math.max(2, n - 1))),
   building('tavern', '선술집', '🍺', 1, '떠돌이 영웅이 찾아옵니다. 능력치를 보고 고용하세요. 레벨이 오르면 높은 등급이 더 자주 옵니다.', { food: 80, wood: 60, gold: 30 }, 40, n => ({ heroLuck: n }), n => need('town', Math.max(2, n - 1))),
   building('shop', '상점', '🏪', 0, '영웅의 장비를 사고팝니다. 찾아갈 때마다 물건이 달라지고, 레벨이 오르면 높은 등급이 더 자주 나옵니다.', { wood: 80, stone: 40, gold: 40 }, 40, n => ({ shopLuck: n }), n => need('town', Math.max(2, n - 1))),
-  building('smithy', '대장간', '🔨', 0, '금화와 강화석으로 장비를 강화합니다. 레벨이 오르면 더 높이 강화할 수 있습니다.', { wood: 60, stone: 80, gold: 40 }, 45, n => ({ enhanceMax: Math.min(20, n * 2) }), n => need('town', Math.max(2, n - 1))),
+  building('smithy', '대장간', '🔨', 0, '금화와 강화석으로 장비를 강화합니다. 레벨이 오르면 더 높이 강화할 수 있습니다.', { wood: 60, stone: 80, gold: 40 }, 45, n => ({ enhanceMax: n * 2 }), n => need('town', Math.max(2, n - 1))),
   // 청동기부터 병종마다 훈련소가 생긴다. 훈련소마다 따로 훈련한다
   // 석재는 광산을 차지해야 나오므로, 처음 병력을 모으는 이곳에는 석재가 들지 않는다
   building('barracks', '보병 훈련소', '⚔️', 0, '보병을 훈련합니다. 레벨을 올리면 이곳의 훈련이 빨라집니다.', { food: 60, wood: 120 }, 35, drill('barracks'), afterTown),
@@ -84,6 +85,11 @@ const ages: AgeDef[] = [
     nation: { cost: { food: 9000, wood: 9000, stone: 8000, gold: 5000, metal: 3000 }, time: 16 * HOUR, requires: [...need('town', 8), ...need('lab', 7), tech('smelting')] },
     city: { cost: { food: 4000, wood: 6000, stone: 6000, metal: 2000 }, time: 8 * HOUR, requires: need('town', 8) },
   },
+  {
+    id: 'empire', order: 40, name: '고대 제국',
+    nation: { cost: { food: 60000, wood: 60000, stone: 50000, gold: 40000, metal: 30000 }, time: 30 * HOUR, requires: [...need('town', 10), ...need('lab', 9), tech('imperial-law')] },
+    city: { cost: { food: 25000, wood: 35000, stone: 40000, metal: 15000 }, time: 14 * HOUR, requires: need('town', 10) },
+  },
 ];
 
 /** lab: 필요한 연구소 레벨. after: 먼저 배워야 하는 연구 */
@@ -91,7 +97,7 @@ const study = (ageId: string, id: string, name: string, icon: string, about: str
   ({ id, name, icon, about, ageId, cost, time, requires: [...need('lab', lab), ...after.map(tech)], effects: Object.entries(effects).map(([stat, value]) => ({ stat, value })) });
 /** 병종 강화: 시대마다 두 단계씩, 단계마다 +10% */
 const drills = (id: string, series: string, icon: string, about: string, stat: string, resource: string): TechDef[] =>
-  ([['primitive', 1, 300, 6 * MIN], ['primitive', 3, 900, 25 * MIN], ['bronze', 4, 3000, 1.5 * HOUR], ['bronze', 6, 7000, 3 * HOUR], ['iron', 7, 16000, 5 * HOUR], ['iron', 9, 32000, 9 * HOUR]] as const)
+  ([['primitive', 1, 300, 6 * MIN], ['primitive', 3, 900, 25 * MIN], ['bronze', 4, 3000, 1.5 * HOUR], ['bronze', 6, 7000, 3 * HOUR], ['iron', 7, 16000, 5 * HOUR], ['iron', 9, 32000, 9 * HOUR], ['empire', 10, 64000, 14 * HOUR], ['empire', 12, 120000, 22 * HOUR]] as const)
     .map(([ageId, lab, cost, time], i) => ({
       ...study(ageId, `${id}-${i + 1}`, `${series} ${i + 1}단계`, icon, about, { [stat]: 10 }, lab, i ? [`${id}-${i}`] : [], { [resource]: cost, gold: Math.round(cost * 0.4), ...(ageId === 'primitive' ? {} : { metal: Math.round(cost * 0.3) }) }, time), series,
     }));
@@ -106,6 +112,12 @@ const techs: TechDef[] = [
   study('iron', 'deep-mines', '깊은 갱도', '⛏️', '버팀목을 세워 더 깊이 파 내려갑니다.', { 'boost:metal': 25, 'boost:stone': 15 }, 7, [], { wood: 18000, stone: 14000, gold: 6000 }, 5 * HOUR),
   study('iron', 'roads', '돌길과 수레', '🛞', '무거운 자재를 쉽게 나릅니다.', { buildSpeed: 20 }, 7, [], { wood: 15000, stone: 20000, gold: 7000 }, 6 * HOUR),
   study('iron', 'drill', '상비군', '🎖️', '농사철에도 쉬지 않고 훈련합니다.', { trainSpeed: 30 }, 7, [], { food: 22000, gold: 8000 }, 6 * HOUR),
+  study('iron', 'imperial-law', '제국의 법', '⚖️', '여러 민족을 하나의 법으로 다스립니다. 고대 제국 시대를 여는 기술입니다.', { 'boost:gold': 10 }, 9, ['writing', 'smelting'], { food: 30000, wood: 30000, gold: 20000, metal: 10000 }, 16 * HOUR),
+  study('empire', 'aqueduct', '수도교', '🌉', '먼 산의 물을 도시와 밭까지 끌어옵니다.', { 'boost:food': 25 }, 10, ['irrigation'], { stone: 70000, gold: 25000 }, 10 * HOUR),
+  study('empire', 'concrete', '콘크리트', '🏛️', '돌처럼 굳는 반죽으로 돔과 아치를 올립니다.', { buildSpeed: 25 }, 10, ['roads'], { wood: 50000, stone: 80000, gold: 30000 }, 12 * HOUR),
+  study('empire', 'census', '인구 조사', '📋', '집집마다 세어 세금을 고르게 걷습니다.', { 'boost:gold': 30 }, 10, ['coins'], { food: 60000, gold: 35000 }, 10 * HOUR),
+  study('empire', 'academy', '학술원', '🎓', '제국의 학자들이 한곳에 모입니다.', { researchSpeed: 25 }, 10, ['writing'], { wood: 35000, gold: 20000 }, 5 * HOUR),
+  study('empire', 'legions', '군단 편제', '🦅', '백 명씩 묶어 한 몸처럼 훈련합니다.', { trainSpeed: 30 }, 11, ['drill'], { food: 90000, gold: 40000, metal: 40000 }, 14 * HOUR),
   ...drills('front-attack', '보병 무기', '⚔️', '앞줄 병종의 무기를 벼립니다.', 'front:attack', 'food'),
   ...drills('front-defense', '보병 갑옷', '🛡️', '앞줄 병종의 방패와 갑옷을 두껍게 합니다.', 'front:defense', 'wood'),
   ...drills('back-attack', '원거리 무기', '🏹', '뒷줄 병종의 활과 돌을 다듬습니다.', 'back:attack', 'wood'),
@@ -133,18 +145,18 @@ techs.push(
 /** 종족마다의 병종 이름(UNIT_IDS의 순서)과, 시대마다 하나씩 있는 대표 병종. 병종의 능력치는 모든 종족이 같고 대표 병종만 STAR%만큼 세다 */
 const STAR = 10;
 const TROOPS: Record<string, [names: string, stars: string]> = {
-  human: ['곤봉 민병, 투석 민병, 왕국 창병, 왕국 궁병, 왕국 전차, 공성추, 왕국 검사, 장궁병, 왕국 기사, 투석기', 'clubman bronze-spearman light-cavalry'],
-  elf: ['숲 파수병, 숲 투석꾼, 잎새 창병, 숲 궁수, 사슴 전차, 고목 공성추, 달빛 검사, 은빛 명궁, 사슴 기병, 뿌리 투석기', 'slinger bronze-archer longbowman'],
-  darkelf: ['동굴 파수병, 독돌 투척병, 그림자 창병, 밤의 궁수, 거미 전차, 흑요석 공성추, 그림자 검객, 독화살 저격수, 밤그늘 기병, 독안개 투석기', 'slinger bronze-archer light-cavalry'],
-  dwarf: ['망치 광부, 돌팔매 광부, 방패 창병, 산악 사수, 산양 전차, 굴착 공성추, 강철 방패병, 강철 쇠뇌병, 산양 기병, 룬 투석기', 'clubman ram catapult'],
-  orc: ['뼈몽둥이 전사, 바위 투척꾼, 붉은 창 전사, 큰활 사냥꾼, 멧돼지 전차, 해골 공성추, 대도 광전사, 거궁 전사, 멧돼지 기병, 바위 투석기', 'clubman chariot iron-swordsman'],
-  beast: ['발톱 전사, 돌팔매 사냥꾼, 송곳니 창병, 매눈 사냥꾼, 늑대 전차, 코뿔소 공성추, 사자 검사, 매깃 명궁, 늑대 기병, 코끼리 투석기', 'clubman chariot light-cavalry'],
-  dragon: ['비늘 전사, 불돌 투척병, 용아 창병, 화염 궁수, 도마뱀 전차, 용머리 공성추, 용비늘 검사, 용염 명궁, 비룡 기병, 용암 투석기', 'slinger bronze-spearman catapult'],
-  angel: ['빛의 수호병, 빛돌 투척병, 은총의 창병, 깃털 궁수, 천마 전차, 빛의 공성추, 성광 검사, 심판의 명궁, 천마 기병, 별빛 투석기', 'clubman bronze-spearman longbowman'],
-  demon: ['뿔몽둥이 전사, 불씨 투척병, 지옥 창병, 저주 궁수, 지옥마 전차, 지옥문 공성추, 마검사, 업화 명궁, 악몽 기병, 업화 투석기', 'slinger ram iron-swordsman'],
-  undead: ['해골 몽둥이병, 해골 투척병, 해골 창병, 망령 궁수, 해골마 전차, 관짝 공성추, 죽음의 기사, 망자 명궁, 유령 기병, 역병 투석기', 'clubman bronze-archer iron-swordsman'],
+  human: ['곤봉 민병, 투석 민병, 왕국 창병, 왕국 궁병, 왕국 전차, 공성추, 왕국 검사, 장궁병, 왕국 기사, 투석기, 제국 군단병, 제국 궁병, 철갑 기사, 제국 발리스타', 'clubman bronze-spearman light-cavalry heavy-cavalry'],
+  elf: ['숲 파수병, 숲 투석꾼, 잎새 창병, 숲 궁수, 사슴 전차, 고목 공성추, 달빛 검사, 은빛 명궁, 사슴 기병, 뿌리 투석기, 은엽 수호병, 은빛 정예 궁수, 은뿔 사슴 기병, 달빛 발리스타', 'slinger bronze-archer longbowman elite-archer'],
+  darkelf: ['동굴 파수병, 독돌 투척병, 그림자 창병, 밤의 궁수, 거미 전차, 흑요석 공성추, 그림자 검객, 독화살 저격수, 밤그늘 기병, 독안개 투석기, 흑요석 군단병, 그림자 정예 사수, 흑표 중기병, 맹독 발리스타', 'slinger bronze-archer light-cavalry heavy-cavalry'],
+  dwarf: ['망치 광부, 돌팔매 광부, 방패 창병, 산악 사수, 산양 전차, 굴착 공성추, 강철 방패병, 강철 쇠뇌병, 산양 기병, 룬 투석기, 화강암 군단병, 룬 정예 사수, 철갑 산양 기병, 룬 발리스타', 'clubman ram catapult ballista'],
+  orc: ['뼈몽둥이 전사, 바위 투척꾼, 붉은 창 전사, 큰활 사냥꾼, 멧돼지 전차, 해골 공성추, 대도 광전사, 거궁 전사, 멧돼지 기병, 바위 투석기, 철가죽 군단병, 피의 정예 궁병, 철갑 멧돼지 기병, 엄니 발리스타', 'clubman chariot iron-swordsman legionary'],
+  beast: ['발톱 전사, 돌팔매 사냥꾼, 송곳니 창병, 매눈 사냥꾼, 늑대 전차, 코뿔소 공성추, 사자 검사, 매깃 명궁, 늑대 기병, 코끼리 투석기, 황금갈기 군단병, 독수리눈 정예 궁병, 철갑 늑대 기병, 상아 발리스타', 'clubman chariot light-cavalry heavy-cavalry'],
+  dragon: ['비늘 전사, 불돌 투척병, 용아 창병, 화염 궁수, 도마뱀 전차, 용머리 공성추, 용비늘 검사, 용염 명궁, 비룡 기병, 용암 투석기, 용린 군단병, 화염 정예 궁수, 철갑 비룡 기병, 용염 발리스타', 'slinger bronze-spearman catapult ballista'],
+  angel: ['빛의 수호병, 빛돌 투척병, 은총의 창병, 깃털 궁수, 천마 전차, 빛의 공성추, 성광 검사, 심판의 명궁, 천마 기병, 별빛 투석기, 성전 군단병, 빛날개 정예 궁수, 성광 천마 기병, 심판의 발리스타', 'clubman bronze-spearman longbowman elite-archer'],
+  demon: ['뿔몽둥이 전사, 불씨 투척병, 지옥 창병, 저주 궁수, 지옥마 전차, 지옥문 공성추, 마검사, 업화 명궁, 악몽 기병, 업화 투석기, 지옥 군단병, 업화 정예 궁수, 철갑 악몽 기병, 심연 발리스타', 'slinger ram iron-swordsman legionary'],
+  undead: ['해골 몽둥이병, 해골 투척병, 해골 창병, 망령 궁수, 해골마 전차, 관짝 공성추, 죽음의 기사, 망자 명궁, 유령 기병, 역병 투석기, 망자 군단병, 원혼 정예 궁수, 철갑 유령 기병, 저주 발리스타', 'clubman bronze-archer iron-swordsman legionary'],
 };
-const UNIT_IDS = ['clubman', 'slinger', 'bronze-spearman', 'bronze-archer', 'chariot', 'ram', 'iron-swordsman', 'longbowman', 'light-cavalry', 'catapult'];
+const UNIT_IDS = ['clubman', 'slinger', 'bronze-spearman', 'bronze-archer', 'chariot', 'ram', 'iron-swordsman', 'longbowman', 'light-cavalry', 'catapult', 'legionary', 'elite-archer', 'heavy-cavalry', 'ballista'];
 // 이름과 수치는 임시다. 자기 종족의 병종과 영웅을 함께 쓸 때의 전투력이 평균의 ±7%를 넘지 않게 맞췄다. 바꾸면 node tools/balance.ts로 잰다
 const effects = (list: Amounts) => Object.entries(list).map(([stat, value]) => ({ stat, value }));
 const race = (id: string, name: string, icon: string, about: string, more: Amounts, classes: string[]): RaceDef => ({ sun: ['human', 'elf', 'dwarf', 'dragon', 'angel'].includes(id) ? 'day' : 'night', id, name, icon, about, effects: [...effects(more), ...TROOPS[id]![1].split(' ').map(u => ({ stat: `unit:${u}`, value: STAR }))], troops: Object.fromEntries(TROOPS[id]![0].split(', ').map((n, i) => [UNIT_IDS[i]!, n])), classes, names: { m: HEROES[id]![0].split(' '), f: HEROES[id]![1].split(' ') } });
@@ -164,11 +176,11 @@ const races: RaceDef[] = [
 const job = (id: string, name: string, kind: string, weapon: string, about: string, [str, dex, vit, ene]: [number, number, number, number], attack: ClassDef['attack'], more: Amounts): ClassDef =>
   ({ id, name, kind, weapon, about, stats: { str, dex, vit, ene }, attack, effects: effects(more) });
 const classes: ClassDef[] = [
-  job('sword', '검사', '전사', '검', '공격과 방어가 고르고 앞줄을 두루 이끕니다.', [34, 22, 32, 12], { str: 1.15, dex: 0.5 }, { 'front:attack': 6, 'front:defense': 6 }),
-  job('spear', '창술사', '전사', '창', '긴 창으로 앞줄을 버티게 합니다.', [28, 24, 38, 10], { str: 1.05, dex: 0.6 }, { 'front:defense': 14 }),
-  job('blade', '도객', '전사', '도', '빠른 베기로 앞줄의 공격을 끌어올립니다.', [28, 38, 24, 10], { dex: 0.95, str: 0.7 }, { 'front:attack': 14 }),
-  job('axe', '광전사', '광전사', '도끼', '방어를 버리고 모두를 거칠게 몰아붙입니다.', [46, 18, 28, 8], { str: 1.2, dex: 0.2 }, { attack: 14, defense: -10 }),
-  job('mace', '파쇄자', '광전사', '철퇴', '한 방이 무겁습니다. 앞줄이 강해지지만 몸을 사리지 않습니다.', [44, 10, 38, 8], { str: 1.05 }, { 'front:attack': 18, 'front:defense': -6 }),
+  job('sword', '검사', '근거리', '검', '공격과 방어가 고르고 앞줄을 두루 이끕니다.', [34, 22, 32, 12], { str: 1.15, dex: 0.5 }, { 'front:attack': 6, 'front:defense': 6 }),
+  job('spear', '창술사', '근거리', '창', '긴 창으로 앞줄을 버티게 합니다.', [28, 24, 38, 10], { str: 1.05, dex: 0.6 }, { 'front:defense': 14 }),
+  job('blade', '도객', '근거리', '도', '빠른 베기로 앞줄의 공격을 끌어올립니다.', [28, 38, 24, 10], { dex: 0.95, str: 0.7 }, { 'front:attack': 14 }),
+  job('axe', '광전사', '근거리', '도끼', '방어를 버리고 모두를 거칠게 몰아붙입니다.', [46, 18, 28, 8], { str: 1.2, dex: 0.2 }, { attack: 14, defense: -10 }),
+  job('mace', '파쇄자', '근거리', '철퇴', '한 방이 무겁습니다. 앞줄이 강해지지만 몸을 사리지 않습니다.', [44, 10, 38, 8], { str: 1.05 }, { 'front:attack': 18, 'front:defense': -6 }),
   job('bow', '궁수', '원거리', '활', '뒷줄의 화살을 날카롭게 합니다.', [16, 50, 22, 12], { dex: 1.1, str: 0.2 }, { 'back:attack': 7 }),
   job('crossbow', '석궁수', '원거리', '석궁', '뒷줄을 단단하게 지키며 쏩니다.', [24, 40, 26, 10], { dex: 1, str: 0.3 }, { 'back:attack': 6, 'back:defense': 14 }),
   job('mage', '마법사', '마법', '지팡이', '혼자서 큰 피해를 주지만 몸이 약합니다.', [8, 16, 20, 56], { ene: 1.35 }, { attack: 3 }),
@@ -211,7 +223,7 @@ const site = (id: string, name: string, kindId: string, level: number, x: number
 const reserves = (base: number) => Array.from({ length: 20 }, (_, i) => { const perMinute = curve(base, 1.2, i + 1); return { perMinute, reserve: perMinute * 60 * (8 + (i + 1) / 2) }; });
 
 export const CONTENT: Content = {
-  version: '14',
+  version: '15',
   rules: {
     buildQueue: 3, buildPerAge: 2, refundStarted: 0.5, startPopulation: 80,
     village: VILLAGE,
@@ -248,6 +260,10 @@ export const CONTENT: Content = {
     { id: 'longbowman', name: '장궁병', icon: '🎯', ageId: 'iron', buildingId: 'archery', row: 'back', attack: 13, defense: 0, hp: 10, speed: 36, cost: { food: 45, wood: 60, metal: 18 }, time: 13, population: 1 },
     { id: 'light-cavalry', name: '경기병', icon: '🐎', ageId: 'iron', buildingId: 'stable', row: 'front', attack: 8, defense: 30, hp: 25, speed: 60, cost: { food: 90, wood: 20, metal: 50 }, time: 20, population: 1 },
     { id: 'catapult', name: '투석기', icon: '☄️', ageId: 'iron', buildingId: 'workshop', row: 'back', attack: 16, defense: 0, hp: 9, speed: 18, cost: { wood: 120, stone: 90, metal: 45 }, time: 28, population: 1 },
+    { id: 'legionary', name: '군단병', icon: '🛡️', ageId: 'empire', buildingId: 'barracks', row: 'front', attack: 7, defense: 58, hp: 36, speed: 30, cost: { food: 100, wood: 25, metal: 75 }, time: 20, population: 1 },
+    { id: 'elite-archer', name: '정예 궁병', icon: '🏹', ageId: 'empire', buildingId: 'archery', row: 'back', attack: 20, defense: 0, hp: 14, speed: 36, cost: { food: 80, wood: 110, metal: 40 }, time: 21, population: 1 },
+    { id: 'heavy-cavalry', name: '중기병', icon: '🏇', ageId: 'empire', buildingId: 'stable', row: 'front', attack: 12, defense: 40, hp: 35, speed: 54, cost: { food: 150, wood: 35, metal: 110 }, time: 32, population: 1 },
+    { id: 'ballista', name: '발리스타', icon: '🎯', ageId: 'empire', buildingId: 'workshop', row: 'back', attack: 25, defense: 0, hp: 13, speed: 18, cost: { wood: 220, stone: 150, metal: 95 }, time: 45, population: 1 },
   ],
   races,
   roles: [

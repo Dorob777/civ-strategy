@@ -24,6 +24,7 @@ C.techs = [
 const step = (time: number, ...requires: any[]) => ({ cost: { food: 100 }, time, requires });
 Object.assign(C.ages[1]!, { nation: step(60, { type: 'building', id: 'town', level: 2 }, tech('casting')), city: step(30) });
 Object.assign(C.ages[2]!, { nation: step(60, tech('smelting')), city: step(30) });
+Object.assign(C.ages[3]!, { nation: step(60, { type: 'age', id: 'iron' }), city: step(30) });
 
 const fresh = (built = true) => {
   const s = newGame(C, 'first', 1), c = s.cities.home!;
@@ -110,7 +111,7 @@ test('조건이 모자라면 발전할 수 없고, 나라가 연 다음 도시�
 
 test('마지막 시대에서는 더 발전하지 않는다', () => {
   const s = fresh();
-  s.factions.player!.ageId = s.cities.home!.ageId = 'iron';
+  s.factions.player!.ageId = s.cities.home!.ageId = 'empire';
   assert(!advance(s, 'nation').ok && !advance(s, 'age').ok);
 });
 
@@ -213,7 +214,7 @@ test('연구와 시대가 어긋난 저장을 거절한다', () => {
 
 test('시대와 병종을 자료로만 더해도 진행 중이던 저장에서 그 시대까지 간다', () => {
   const more = structuredClone(C);
-  more.ages.push({ id: 'star', order: 40, name: '별', nation: step(10, { type: 'age', id: 'iron' }), city: step(10) });
+  more.ages.push({ id: 'star', order: 50, name: '별', nation: step(10, { type: 'age', id: 'empire' }), city: step(10) });
   more.ages.push({ id: 'copper', order: 15, name: '구리', nation: step(10), city: step(10) }); // 이미 있는 시대 사이에 끼운다
   more.units.push({ ...more.units[0]!, id: 'star-guard', ageId: 'star' });
   assert.deepEqual(checkContent(more), []);
@@ -256,5 +257,9 @@ test('무작위로 연구하고 발전하고 취소해도 자원이 음수가 �
     }
     reached.add(s.factions.player!.ageId);
   }
-  assert(reached.has('iron'), '시험이 끝 시대까지 가 보아야 한다');
+  assert(reached.has('empire'), '시험이 끝 시대까지 가 보아야 한다');
+});
+
+test('건물은 레벨을 올릴 때마다 좋아지는 것이 있다', () => {
+  for (const b of CONTENT.buildings) b.levels.forEach((l, i) => assert(!i || l.effects.some(e => e.value > (b.levels[i - 1]!.effects.find(x => x.stat === e.stat)?.value ?? 0)), `${b.name} ${i + 1}`));
 });

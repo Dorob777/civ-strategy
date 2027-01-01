@@ -140,6 +140,7 @@ export type RoleStat = 'attack' | 'defense' | 'produce' | 'research' | 'march';
 /** 영웅의 유형. 하는 일과 이끄는 병력의 수를 정한다 */
 export interface RoleDef { id: string; name: string; about: string; troopCap: Growth; effects: Partial<Record<RoleStat, Growth>> }
 /** 영웅의 직업. kind: 화면에 쓰는 계열. stats: 능력치의 비율(합이 100). attack: 공격 전투력에 쓰는 능력치와 배율. effects: 이끄는 병력에 주는 효과(연구와 같은 이름, 음수도 된다) */
+/** kind: 근거리, 원거리, 마법. 같은 계열의 무기는 서로 바꿔 쓴다. weapon: 무기가 없을 때 드는 것 */
 export interface ClassDef { id: string; name: string; kind: string; weapon: string; about: string; stats: Record<Stat, number>; attack: Partial<Record<Stat, number>>; effects: Effect[] }
 /** 낮은 등급부터 놓는다. points: 레벨 1의 능력치 합. perLevel: 레벨마다 느는 능력치 합. odds: 선술집에 올 비율(운이 1 오를 때마다 perLevel) */
 export interface GradeDef { name: string; points: number; perLevel: number; cost: Amounts; odds: Growth }
@@ -152,7 +153,7 @@ export interface RaceDef { troops: Record<string, string>; sun: 'day' | 'night';
 export interface SiteKindDef { id: string; name: string; icon: string; resourceId: string; levels: { perMinute: number; reserve: number }[]; find?: { resourceId: string } & Growth }
 /** level: 처음의 레벨. 다 캐면 사라졌다가 다른 자리에 다른 레벨로 다시 생긴다. 같은 레벨의 몬스터가 지킨다 */
 export interface SiteDef { id: string; name: string; kindId: string; x: number; y: number; level: number }
-/** 장비의 종류. classId: 이 직업만 쓰는 무기. attack, defense: 가장 높은 등급의 강화 전 전투력 */
+/** 장비의 종류. classId: 무기의 모양과 쓰는 동작. 이 직업과 같은 계열이면 누구나 쓴다. attack, defense: 가장 높은 등급의 강화 전 전투력 */
 export interface ItemKindDef { id: string; name: string; slot: string; classId?: string; attack: number; defense: number }
 /** 낮은 등급부터 놓는다. power, option: 가장 높은 등급에 견준 전투력과 옵션의 크기(%). options: 옵션의 수. enhance: 강화 비용의 바탕. shop: 상점에 나올 비율 */
 export interface ItemGradeDef { name: string; power: number; option: number; options: number; price: number; enhance: number; shop: Growth }

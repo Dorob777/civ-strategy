@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
+import { art } from './art.ts';
 import { josa } from '../content/lines.ts';
 import { unitName, type Amounts, type Effect, type Requirement, type Step } from '../core/content.ts';
 import { realmAge, realmLevel } from '../core/realm.ts';
@@ -73,12 +74,7 @@ export function Wall({ state, id }: { state: GameState; id: string }) {
   const power = seen(state, CONTENT, id) ? defence(state, CONTENT, id) : null;
   return <div className="wall"><div className="amount"><span>🧱 내구도</span><b>{num(left)}/{num(max)}</b><progress max={max} value={left} aria-label="성의 내구도" /></div><p>방어 전투력 <b>{power ? `공격 ${num(power.attack)} · 방어 ${num(power.defense)}` : '정찰해야 알 수 있습니다'}</b><br /><small>성 안의 모든 영웅과 병력에 성 보너스 +{castleBonus(state, CONTENT, id)}%(성 레벨과 시대)를 더한 값입니다.</small></p>{shield > 0 && <p className="can">🛡️ 보호막 {duration(shield)} 남음. 그동안 아무도 공격할 수 없습니다.</p>}</div>;
 }
-/** 건물의 그림. 종족과 시대마다 모양이 다르다. 종족이 없으면 숲과 광산이다. 철기부터의 그림에는 시대가 붙지 않는다. 파일은 public에 있다 */
-export function art(id: string, raceId: string, ageId: string): string {
-  // 청동기에 처음 짓는 건물은 원시 시대의 그림이 없다
-  const early = ageId === 'primitive' && CONTENT.buildings.find(b => b.id === id)?.levels[0]!.requires.some(r => r.type === 'age') ? 'bronze' : ageId;
-  return `${id === 'town' ? `c-${raceId}` : `b-${raceId && `${raceId}-`}${id}`}${early === 'primitive' || early === 'bronze' ? `-${early}` : ''}.webp`;
-}
+export { art };
 /** 내 성이나 다른 성의 지금 모습 */
 export function castleArt(state: GameState, id: string): string {
   const city = state.cities[id], def = realm(state, CONTENT, id);

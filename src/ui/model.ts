@@ -47,15 +47,15 @@ export const STYLES: Record<string, Style> = {
   undead: { sides: 6, cap: SPIRE, wall: '128,132,120', roof: '72,92,84' },
 };
 
-/** 성을 두른 성벽. walls: 성벽이 지나는 꼭짓점들, gate: 성문의 가운데. 석기 시대는 말뚝 울타리, 청동기 시대는 돌벽, 철기 시대는 지붕을 얹은 탑까지 선다. 중앙성 레벨이 오르면 높아지고 탑이 촘촘해진다 */
+/** 성을 두른 성벽. walls: 성벽이 지나는 꼭짓점들, gate: 성문의 가운데. 석기 시대는 말뚝 울타리, 청동기 시대는 돌벽, 철기 시대는 지붕을 얹은 탑까지 서고, 고대 제국은 그보다 높다. 중앙성 레벨이 오르면 높아지고 탑이 촘촘해진다 */
 export function rampart(walls: { x: number; y: number }[], gate: { x: number; y: number }, bridge: { x: number; y: number }, race: string, age: string, level: number): { models: Face[][]; parts: Part[] } {
-  const style = STYLES[race] ?? STYLES.human!, rank = age === 'primitive' ? 0 : age === 'bronze' ? 1 : 2, stakes = style.stakes || rank === 0, models: Face[][] = [], parts: Part[] = [], known = new Map<string, number>();
+  const style = STYLES[race] ?? STYLES.human!, rank = age === 'primitive' ? 0 : age === 'bronze' ? 1 : age === 'iron' ? 2 : 3, stakes = style.stakes || rank === 0, models: Face[][] = [], parts: Part[] = [], known = new Map<string, number>();
   const tall = 0.65 + rank * 0.14 + Math.min(level, 10) * 0.04, skin: Stuff = stakes ? 'wood' : 'wall', every = 13 - Math.min(level, 10) * 0.6;
   const put = (x: number, y: number, key: string, make: () => Face[]) => { let model = known.get(key); if (model === undefined) { model = models.push(make()) - 1; known.set(key, model); } parts.push({ x, y, model }); };
   let s = 5; const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647;
   const tower = (x: number, y: number, r: number, h: number) => put(x, y, `tower${r}`, () => {
     const faces = [...loft(ring(0, 0, style.sides, r * 1.14), ring(0, 0, style.sides, r), 0, h, skin), ...loft(ring(0, 0, style.sides, r * 1.18), ring(0, 0, style.sides, r * 1.18), h, h + 0.16, skin)];
-    if (rank === 2) style.cap.slice(1).forEach(([b, z], i) => { const [a, y0] = style.cap[i]!; faces.push(...loft(ring(0, 0, style.sides, r * a), ring(0, 0, style.sides, r * b), h + 0.16 + y0 * r, h + 0.16 + z * r, 'roof', null)); });
+    if (rank > 1) style.cap.slice(1).forEach(([b, z], i) => { const [a, y0] = style.cap[i]!; faces.push(...loft(ring(0, 0, style.sides, r * a), ring(0, 0, style.sides, r * b), h + 0.16 + y0 * r, h + 0.16 + z * r, 'roof', null)); });
     else faces.push(...ring(0, 0, style.sides, r).sort((a, b) => a[0] + a[1] - b[0] - b[1]).flatMap(([a, b]) => loft(ring(a, b, 4, 0.2), ring(a, b, 4, stakes ? 0 : 0.2), h + 0.16, h + 0.42, skin)));
     return faces;
   });

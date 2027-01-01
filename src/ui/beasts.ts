@@ -10,6 +10,13 @@ export const nearest = ([a, b, k]: Stance) => k < 0.5 ? a : b;
 
 const ease = (p: number) => { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); };
 const along = (keys: [number, number][], at: number): Stance => { const i = keys.findIndex(([t]) => t > at); if (i < 1) { const p = keys[i < 0 ? keys.length - 1 : 0]![1]; return [p, p, 0]; } const [t0, a] = keys[i - 1]!, [t1, b] = keys[i]!; return [a, b, ease((at - t0) / (t1 - t0))]; };
+/** 월드맵에서의 모습: 숨 쉬듯 움츠렸다 펴다가, 이따금 몇 걸음 어슬렁거리고 돌아온다. 공격은 전투 장면에서만 한다. n: 몬스터마다 다른 번호. x: 제자리에서 벗어난 정도(-1~1), face: 보는 쪽(1 오른쪽) */
+export function roam(t: number, n: number): { at: Stance; x: number; face: 1 | -1 } {
+  const WALK = 2.6, half = WALK + 4 + n % 4, now = t + n * 1.37, s = now % half, face = Math.floor(now / half) % 2 ? -1 : 1;
+  if (s < WALK) { const step = s / WALK * 4; return { at: [0, 1 + Math.floor(step) % 2, Math.sin(Math.PI * step) ** 2], x: face * (2 * ease(s / WALK) - 1), face }; }
+  const p = (s - WALK) / (half - WALK);
+  return { at: [0, 3, 0.11 * (1 - Math.cos(2 * Math.PI * p * Math.max(1, Math.round((half - WALK) * 0.45))))], x: face, face };
+}
 /** 이 순간의 모습. was: 앞의 동작이 끝난 자세. 때리는 자세(4)는 fight.ts의 contacts와 같은 때에 온다 */
 export function stance(f: Frame, was: number, tall = 1.8): Stance {
   const s = f.since;
@@ -43,11 +50,11 @@ void main() {
 /** 움직임 그림에서 두 자세의 짝(a < b)이 놓인 줄 */
 export const pairRow = (a: number, b: number) => a * (15 - a) / 2 + b - a - 1;
 
-export interface Pack { canvas: HTMLCanvasElement; /** i번째 몬스터의 자리는 [i * w, 0, w, h], 그림자는 [i * w / 4, h, w / 4, h / 4]이다 */ draw(now: Stance[]): void; close(): void }
-/** flow: 움직임 그림. 못 읽었으면 겹쳐 섞기만 한다. WebGL을 못 쓰는 기기면 null */
-export function pack(list: { img: HTMLImageElement; flow: HTMLImageElement }[]): Pack | null {
-  const canvas = document.createElement('canvas'), gl = canvas.getContext('webgl2', { alpha: true }); if (!gl || !list.length) return null;
-  const { w, h } = BEAST; canvas.width = w * list.length; canvas.height = h * 1.25;
+export interface Pack { canvas: HTMLCanvasElement; /** i번째 몬스터의 자리는 [i * w, 0, w, h], 그림자는 [i * w / 4, h, w / 4, h / 4]이다 */ draw(now: Stance[]): void; /** 다시 쓰지 않을 그림을 그래픽 메모리에서 내린다 */ drop(img: HTMLImageElement): void; close(): void }
+/** flow: 움직임 그림. 못 읽었으면 겹쳐 섞기만 한다. WebGL을 못 쓰는 기기면 null. slots: list의 내용을 바꿔 가며 쓸 때의 자리 수 */
+export function pack(list: { img: HTMLImageElement; flow: HTMLImageElement }[], slots = list.length): Pack | null {
+  const canvas = document.createElement('canvas'), gl = canvas.getContext('webgl2', { alpha: true }); if (!gl || !slots) return null;
+  const { w, h } = BEAST; canvas.width = w * slots; canvas.height = h * 1.25;
   const program = gl.createProgram()!; for (const [kind, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]] as const) { const s = gl.createShader(kind)!; gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(program, s); }
   gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(program)); return null; }
   gl.useProgram(program); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
@@ -60,7 +67,7 @@ export function pack(list: { img: HTMLImageElement; flow: HTMLImageElement }[]):
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   };
   return {
-    canvas, close: () => gl.getExtension('WEBGL_lose_context')?.loseContext(),
+    canvas, drop: i => { const t = made.get(i); if (t) { gl.deleteTexture(t); made.delete(i); } }, close: () => gl.getExtension('WEBGL_lose_context')?.loseContext(),
     draw: now => {
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       list.forEach(({ img, flow }, n) => {

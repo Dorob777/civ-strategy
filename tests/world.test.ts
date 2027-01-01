@@ -8,7 +8,7 @@ import { heroPower } from '../src/core/hero.ts';
 import { enhanceStep, gearSum, itemPower, optionMax, rollItem, sellPrice, type OwnedItem } from '../src/core/item.ts';
 import { realmIncome, realmLevel, realmTroops } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { allied, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, placeName, position, powers, rallyBlock, realm, researchBlock, respawnIn, siege, resting, runClosed, SCHEMA, stock, sunPower, tick, tradeGoods, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
+import { allied, armsOf, armyAt, bag, cityStats, execute, gear, headcount, leagueIncome, isNight, levelOf, marchTime, placeName, position, powers, rallyBlock, realm, researchBlock, respawnIn, siege, resting, runClosed, SCHEMA, stock, sunPower, tick, tradeGoods, untilTurn, troopCap, winChance, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
 import { CONTENT as OLD, put, newGame } from './help.ts';
 
 /** 다른 시험에 끼어들지 않게, 들판에 나오는 부대는 WILD로 하는 시험에서만 본다 */
@@ -204,7 +204,7 @@ test('상점은 열 때마다 물건이 바뀌고, 사면서 영웅에게 바로
   assert(!go(s, { type: 'buy', cityId: 'home', itemId: one!.id, heroId: A }).ok, '한 번만 산다');
   assert(go(s, { type: 'buy', cityId: 'home', itemId: two!.id, heroId: A }).ok);
   assert.deepEqual([s.items[one!.id]!.heroId, s.items[two!.id]!.heroId], [null, A], '같은 자리의 것은 보관함으로');
-  assert(!go(s, { type: 'buy', cityId: 'home', itemId: bow!.id, heroId: A }).ok, '활은 궁수만');
+  assert(!go(s, { type: 'buy', cityId: 'home', itemId: bow!.id, heroId: A }).ok, '활은 원거리 영웅만');
   assert(go(s, { type: 'buy', cityId: 'home', itemId: bow!.id, heroId: null }).ok);
   assert(!go(s, { type: 'sell', cityId: 'home', itemId: two!.id }).ok, '입은 것은 팔 수 없다');
   const before = c.resources.gold!;
@@ -239,7 +239,7 @@ test('강화는 10까지 실패하지 않고, 그 뒤로는 실패할 수 있으
   put(C, c, { smithy: 1 });
   assert.deepEqual([step(), step()], [[true, 1], [true, 1]]);
   assert(!step()[0], '대장간 레벨의 한도');
-  put(C, c, { smithy: 12 });
+  put(C, c, { smithy: 10 });
   while (x.plus < 10) assert.deepEqual(step(), [true, 1]);
   let tries = 0;
   const rounds = 200;
@@ -786,4 +786,25 @@ test('빼앗은 성은 본래의 종족을 지킨다: 특색, 병력, 선술집�
   const d = decode(JSON.stringify({ seq: 1, savedAt: 1, state: old }), C);
   assert(d.ok, (d as any).error);
   assert.deepEqual([d.file.state.cities.far!.raceId, d.file.state.cities.home!.raceId], [from, 'human']);
+});
+
+test('무기는 같은 계열(근거리, 원거리, 마법)의 영웅이면 누구나 쓰고, 전투에는 든 무기로 나온다', () => {
+  const KINDS = { 근거리: ['sword', 'spear', 'blade', 'axe', 'mace'], 원거리: ['bow', 'crossbow'], 마법: ['mage', 'warlock'] };
+  for (const [kind, ids] of Object.entries(KINDS)) assert.deepEqual(C.classes.filter(c => c.kind === kind).map(c => c.id).sort(), [...ids].sort());
+  const s = fresh(), h = s.heroes[A]!;
+  for (const c of C.classes) for (const w of C.classes) {
+    h.classId = c.id; const x = give(s, w.id), r = go(s, { type: 'equip', cityId: 'home', itemId: x.id, heroId: A });
+    assert.equal(r.ok, c.kind === w.kind, `${c.name}: ${w.weapon}`);
+    valid(s);
+    for (const y of Object.values(s.items)) y.heroId = null;
+    delete s.items[x.id];
+  }
+  h.classId = 'sword';
+  assert.equal(armsOf(s, C, h), 'sword', '무기가 없으면 자기 무기');
+  const axe = give(s, 'axe'); assert(go(s, { type: 'equip', cityId: 'home', itemId: axe.id, heroId: A }).ok);
+  assert.equal(armsOf(s, C, h), 'axe');
+  assert(go(s, m(A, wild.id, 10)).ok); run(s, 400);
+  assert.equal(s.reports[0]!.heroes[0]!.arms, 'axe');
+  valid(s);
+  s.reports[0]!.heroes[0]!.arms = 'x'; assert(checkState(s, C).length, '없는 무기는 저장 검사에 걸린다');
 });

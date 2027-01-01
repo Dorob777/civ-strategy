@@ -1,7 +1,7 @@
 /* 저장 내용의 변환과 검사. 어디에 저장하는지는 모른다(app/storage.ts) */
 import { STATS, type Content } from './content.ts';
 import { startHeroes } from './hero.ts';
-import { kindOf, optionMax } from './item.ts';
+import { fits, kindOf, optionMax } from './item.ts';
 import { ANNALS, baseTime, laneOf, luckAt, newGame, ownerOf, position, realm, SCHEMA, scoutStep, settle, siteSeconds, startSlots, type GameState, type Annal } from './sim.ts';
 import { freshWorld, WHYS, type Why } from './realm.ts';
 
@@ -329,7 +329,7 @@ export function checkState(s: any, content: Content): string[] {
   const lead: any = isObj(s.league) && typeof s.league.cityId === 'string' && Object.hasOwn(cities, s.league.cityId) ? cities[s.league.cityId] : null;
   if (s.league !== null && !(lead?.ownerId === s.playerFactionId && typeof (s.league as any).name === 'string' && (s.league as any).name)) errors.push('연합의 내용이 잘못됐습니다');
   const isMonster = (id: unknown) => scenario.monsters.some(m => m.id === id);
-  const isLook = (x: any) => isObj(x) && typeof x.name === 'string' && !!x.name && (x.sex === 'm' || x.sex === 'f') && content.classes.some(c => c.id === x.classId) && isInt(x.level) && (x.level as number) > 0 && (x.face === undefined || (isInt(x.face) && x.face < content.rules.faces));
+  const isLook = (x: any) => isObj(x) && typeof x.name === 'string' && !!x.name && (x.sex === 'm' || x.sex === 'f') && content.classes.some(c => c.id === x.classId) && isInt(x.level) && (x.level as number) > 0 && (x.face === undefined || (isInt(x.face) && x.face < content.rules.faces)) && (x.arms === undefined || content.classes.some(c => c.id === x.arms));
   if (!isObj(s.foes) || !Object.entries<any>(s.foes).every(([id, f]) => isLook(f) && f.id === id && numbered('f', id) && isRealm(f.realmId) && (isRealm(f.toId) || isMonster(f.toId) || Object.hasOwn(cities, f.toId) || Object.hasOwn(sites, f.toId)) && f.toId !== f.realmId && amounts(f.troops, isUnit)
     && isInt(f.departAt) && isInt(f.arriveAt) && f.arriveAt > f.departAt && (f.goneAt === null || (isInt(f.goneAt) && f.goneAt >= f.departAt)))) return [...errors, '들판의 부대가 잘못됐습니다'];
   if (!isObj(s.pleas) || !Object.entries<any>(s.pleas).every(([id, p]) => isObj(p) && p.id === id && numbered('p', id) && isRealm(p.realmId) && isInt(p.until) && ['asked', 'taken', 'done', 'failed'].includes(p.state as string)
@@ -375,7 +375,7 @@ export function checkState(s: any, content: Content): string[] {
   for (const [id, x] of Object.entries<any>(s.items)) {
     const hero: any = isObj(x) && typeof x.heroId === 'string' && Object.hasOwn(s.heroes, x.heroId) ? s.heroes[x.heroId] : null, kind = isItem(x, id) ? kindOf(content, x) : null;
     const place = `${x?.heroId}/${kind?.slot}`;
-    if (!kind || (x.heroId !== null && (!hero || hero.ownerId !== s.playerFactionId || worn.has(place) || (kind.classId && kind.classId !== hero.classId)))) errors.push(`장비 "${id}"의 내용이 잘못됐습니다`);
+    if (!kind || (x.heroId !== null && (!hero || hero.ownerId !== s.playerFactionId || worn.has(place) || !fits(content, x, hero.classId)))) errors.push(`장비 "${id}"의 내용이 잘못됐습니다`);
     else if (hero) worn.add(place);
   }
   for (const c of Object.values<any>(cities))
