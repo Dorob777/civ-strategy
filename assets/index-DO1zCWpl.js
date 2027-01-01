@@ -11637,10 +11637,10 @@ function resolveBattle(units, attackers, defender, retreat, rng) {
 var roleOf = (content, h) => content.roles.find((r) => r.id === h.roleId);
 var classOf = (content, h) => content.classes.find((c) => c.id === h.classId);
 var gradeOf = (content, h) => content.grades[h.grade - 1];
-var grown$1 = (g, level) => g ? g.base + g.perLevel * (level - 1) : 0;
+var grown = (g, level) => g ? g.base + g.perLevel * (level - 1) : 0;
 /** 유형이 주는 효과(%) */
-var roleStat = (content, h, stat) => grown$1(roleOf(content, h).effects[stat], h.level);
-var baseCap = (content, h) => grown$1(roleOf(content, h).troopCap, h.level);
+var roleStat = (content, h, stat) => grown(roleOf(content, h).effects[stat], h.level);
+var baseCap = (content, h) => grown(roleOf(content, h).troopCap, h.level);
 /** 레벨마다 등급의 점수를 직업의 비율대로 나눠 올린다. 1점씩 가장 모자란 곳에 주므로 합이 정확하고 레벨이 올라 줄어드는 능력치가 없다 */
 /** gear: 입은 장비의 합(item.ts의 gearSum) */
 function heroStats(content, h, gear = {}) {
@@ -12041,15 +12041,15 @@ var friendly = (state, id) => {
 	return r.ally || r.vassal;
 };
 /** 이 성들이 한 시간에 버는 자원의 percent% */
-function cut(state, content, ids, percent) {
+function cut$1(state, content, ids, percent) {
 	const sum = {};
 	for (const def of scenario(state, content).realms) if (ids.includes(def.id)) add(sum, realmIncome(state, content, def));
 	return Object.fromEntries(Object.entries(sum).map(([id, n]) => [id, Math.floor(n * percent / 100)]));
 }
 /** 연합장이 한 시간에 받는 자원: 연합에 든 성들의 수입 가운데 정해진 몫 */
-var leagueIncome = (state, content) => state.league ? cut(state, content, allied(state), content.rules.leagueShare) : {};
+var leagueIncome = (state, content) => state.league ? cut$1(state, content, allied(state), content.rules.leagueShare) : {};
 /** 속국들이 한 시간에 바치는 자원 */
-var tribute = (state, content, ids = vassals(state)) => cut(state, content, ids, content.rules.vassalShare);
+var tribute = (state, content, ids = vassals(state)) => cut$1(state, content, ids, content.rules.vassalShare);
 /** 이 성의 금화 생산에서 빠지는 유지비(%). 성이 많고 첫 성에서 멀수록 크다. 이미 가진 자원은 줄이지 않는다 */
 function upkeep(state, content, city) {
 	if (city.ownerId === null) return 0;
@@ -12650,7 +12650,7 @@ function lossRate(state, content, m) {
 	return toll(content, force(units, a), force(units, [d]));
 }
 /** 싸운다. 진 쪽은 병력을 모두 잃고, 이긴 쪽은 전투력에 견준 만큼 잃는다. 누구의 싸움이든 같다 */
-function fight(state, content, [units, a, d]) {
+function fight$1(state, content, [units, a, d]) {
 	const b = resolveBattle(units, a, d, content.rules.retreat, state.rng), ours = force(units, a), theirs = force(units, [d]), rate = b.won ? toll(content, ours, theirs) : toll(content, theirs, ours);
 	state.rng = b.rng;
 	const parties = a.map((s) => b.won ? thin(s.troops, rate) : {}), attacker = {}, defender = b.won ? {} : thin(d.troops, rate);
@@ -12821,7 +12821,7 @@ function arrive(state, content, army) {
 	const parties = group.map((a) => ({
 		hero: state.heroes[a.heroId],
 		troops: a.troops
-	})), b = fight(state, content, sides(state, content, parties, army.toId));
+	})), b = fight$1(state, content, sides(state, content, parties, army.toId));
 	const xp = headcount(enemy) - headcount(b.defender);
 	const levels = parties.reduce((n, p) => n + gainXp(state, content, p.hero, xp), 0), sent = {}, left = {};
 	let wounded = 0;
@@ -12890,12 +12890,13 @@ function report(state, r) {
 	});
 	state.reports.splice(REPORTS_MAX);
 }
-var look = ({ name, raceId, sex, classId, level }) => ({
+var look = ({ name, raceId, sex, classId, level, face = 0 }) => ({
 	name,
 	raceId,
 	sex,
 	classId,
-	level
+	level,
+	face
 });
 /** 다른 성을 지키는 장수의 얼굴. 성마다 늘 같다 */
 var lordFace = (content, realmId) => Math.floor(luckAt(realmId, 4) * content.rules.faces);
@@ -12907,7 +12908,8 @@ function lord(state, content, def) {
 		raceId: race.id,
 		sex,
 		classId: pick(race.classes, 3),
-		level: realmLevel(state, def)
+		level: realmLevel(state, def),
+		face: lordFace(content, def.id)
 	};
 }
 /** 들판에 나온 영웅을 이겼을 때 얻는 것: 레벨이 가장 가까운 몬스터의 두 배 */
@@ -13006,7 +13008,8 @@ function seize(state, content, foe, site) {
 		heroes: [],
 		rival: look({
 			...foe,
-			raceId: from.raceId
+			raceId: from.raceId,
+			face: lordFace(content, foe.realmId)
 		}),
 		sent: {},
 		left: {},
@@ -13034,7 +13037,7 @@ function raid(state, content, foe) {
 		return;
 	}
 	if (prey ? respawnIn(state, prey.id) : other ? !hostile(state, content, from, other) : city?.ownerId !== state.playerFactionId || friendly(state, foe.realmId) || siege(state, content, foe.toId).shield) return;
-	const guards = city ? keepers(state, content, city.id) : [], guard = guards[0], sent = { ...city?.troops }, b = fight(state, content, sides(state, content, [], foe.toId, foe));
+	const guards = city ? keepers(state, content, city.id) : [], guard = guards[0], sent = { ...city?.troops }, b = fight$1(state, content, sides(state, content, [], foe.toId, foe));
 	if (other) return clash(state, content, from, other, foe.troops, b.attacker, b.defender, b.won);
 	bleed(state, content, from, foe.troops, b.attacker);
 	if (prey) {
@@ -13065,7 +13068,8 @@ function raid(state, content, foe) {
 		heroes: guards.map(look),
 		rival: look({
 			...foe,
-			raceId: from.raceId
+			raceId: from.raceId,
+			face: lordFace(content, foe.realmId)
 		}),
 		sent,
 		left: { ...b.defender },
@@ -13144,7 +13148,7 @@ function vassalBlock(state, content, city) {
 }
 /** 점령했던 성을 돌려주고 속국으로 삼는다. 영웅과 병력, 창고에 들어가는 만큼의 자원은 가까운 내 성으로 옮기고, 남은 포로는 풀려난다 */
 function submit(state, content, city) {
-	const rest = near$1(state, content, city.id, Object.values(state.cities).filter((c) => c !== city && c.ownerId === city.ownerId)), to = rest[0];
+	const rest = near(state, content, city.id, Object.values(state.cities).filter((c) => c !== city && c.ownerId === city.ownerId)), to = rest[0];
 	for (const t of Object.values(state.tasks)) if (t.cityId === city.id) {
 		delete state.tasks[t.id];
 		add(city.resources, t.paid);
@@ -13176,7 +13180,7 @@ function hunt(state, content, group, prey, foe) {
 		hero: state.heroes[a.heroId],
 		troops: a.troops
 	}));
-	const b = fight(state, content, sides(state, content, parties, place));
+	const b = fight$1(state, content, sides(state, content, parties, place));
 	const loot = {}, items = [], left = {}, enemy = foe ? foe.troops : { [prey.id]: prey.count };
 	if (foe) foe.troops = { ...b.defender };
 	if (b.won) {
@@ -13249,7 +13253,8 @@ function hunt(state, content, group, prey, foe) {
 		heroes: parties.map((p) => look(p.hero)),
 		rival: foe ? look({
 			...foe,
-			raceId: foeHome(state, content, foe).raceId
+			raceId: foeHome(state, content, foe).raceId,
+			face: lordFace(content, foe.realmId)
 		}) : null,
 		sent,
 		left,
@@ -13391,7 +13396,7 @@ function found(state, content, army, def) {
 		shop: []
 	};
 	add(state.cities[def.id].resources, { gold: 100 * level });
-	const kin = near$1(state, content, def.id, neutral(state, content).filter((r) => r !== def && r.raceId === def.raceId))[0];
+	const kin = near(state, content, def.id, neutral(state, content).filter((r) => r !== def && r.raceId === def.raceId))[0];
 	if (captives[0] && kin && !resting(state, content)) ask(state, content, {
 		kind: "ransom",
 		realmId: kin.id,
@@ -13408,10 +13413,7 @@ function found(state, content, army, def) {
 }
 /** 함락한 성을 지키던 영웅 가운데 사로잡은 이들. 레벨이 높은 성일수록 여럿이 지킨다. 첫째는 전투에 나온 장수다 */
 function capturedHeroes(state, content, def) {
-	const boss = {
-		...lord(state, content, def),
-		face: lordFace(content, def.id)
-	}, level = Math.min(content.rules.heroMaxLevel, boss.level), list = [];
+	const boss = lord(state, content, def), level = Math.min(content.rules.heroMaxLevel, boss.level), list = [];
 	for (let i = 0; i < realmHeroes(level); i++) {
 		const [roll, next] = nextRandom(state.rng);
 		state.rng = next;
@@ -13496,7 +13498,7 @@ function barter(state, content, city, def, give, take, kind, favor) {
 /** 내 것이 아닌 다른 성 */
 var neutral = (state, content) => scenario(state, content).realms.filter((r) => !own(state.cities, r.id));
 /** 이곳에서 가까운 순서 */
-function near$1(state, content, id, list) {
+function near(state, content, id, list) {
 	const p = position(state, content, id), far = (x) => {
 		const q = position(state, content, x.id);
 		return Math.hypot(p.x - q.x, p.y - q.y);
@@ -13522,15 +13524,15 @@ function plead(state, content) {
 	}, pick = (list) => list[Math.floor(random() * list.length)];
 	if (resting(state, content) || random() * 100 >= rules.pleaChance) return;
 	const home = Object.values(state.cities).find((c) => c.ownerId === state.playerFactionId), best = Math.max(...Object.values(state.heroes).filter((h) => h.ownerId === state.playerFactionId).map((h) => h.level));
-	const def = pick(near$1(state, content, home.id, neutral(state, content)).slice(0, 12).filter((r) => !own(state.world.lords, r.id) && !realmState(state, r.id).word && !open.some((p) => p.realmId === r.id || p.targetId === r.id) && !state.reports.some((x) => x.placeId === r.id)));
+	const def = pick(near(state, content, home.id, neutral(state, content)).slice(0, 12).filter((r) => !own(state.world.lords, r.id) && !realmState(state, r.id).word && !open.some((p) => p.realmId === r.id || p.targetId === r.id) && !state.reports.some((x) => x.placeId === r.id)));
 	if (!def) return;
 	const goods = Object.keys(tradeGoods(state, content, home, def));
 	const swap = pick(goods.flatMap((give) => goods.filter((take) => !tradeBlock(state, content, home, def, give, take)).map((take) => ({
 		give,
 		take
 	}))));
-	const prey = pick(near$1(state, content, def.id, scenario(state, content).monsters.filter((m) => !m.boss && m.level <= best && !respawnIn(state, m.id) && !open.some((p) => p.targetId === m.id))).slice(0, 3));
-	const rival = near$1(state, content, def.id, neutral(state, content).filter((r) => r !== def && realmLevel(state, r) <= best && realmState(state, r.id).favor < rules.proposeFavor && !open.some((p) => p.realmId === r.id || p.targetId === r.id) && hostile(state, content, def, r)))[0];
+	const prey = pick(near(state, content, def.id, scenario(state, content).monsters.filter((m) => !m.boss && m.level <= best && !respawnIn(state, m.id) && !open.some((p) => p.targetId === m.id))).slice(0, 3));
+	const rival = near(state, content, def.id, neutral(state, content).filter((r) => r !== def && realmLevel(state, r) <= best && realmState(state, r.id).favor < rules.proposeFavor && !open.some((p) => p.realmId === r.id || p.targetId === r.id) && hostile(state, content, def, r)))[0];
 	const wish = pick([
 		swap && {
 			kind: "trade",
@@ -13615,7 +13617,7 @@ function settleEvent(state, content, choice) {
 	if (x.xp) {
 		for (const h of Object.values(state.heroes)) if (h.ownerId === state.playerFactionId) gainXp(state, content, h, x.xp * scale);
 	}
-	if (x.favor) for (const r of near$1(state, content, home.id, neutral(state, content).filter((r) => !friendly(state, r.id))).slice(0, 3)) warm(state, content, r.id, "event", x.favor);
+	if (x.favor) for (const r of near(state, content, home.id, neutral(state, content).filter((r) => !friendly(state, r.id))).slice(0, 3)) warm(state, content, r.id, "event", x.favor);
 	if (x.item) {
 		const [item, rng] = rollItem(content, `i${state.nextId++}`, itemOdds(content, scale), state.rng);
 		state.rng = rng;
@@ -14693,7 +14695,7 @@ function checkState(s, content) {
 	const lead = isObj(s.league) && typeof s.league.cityId === "string" && Object.hasOwn(cities, s.league.cityId) ? cities[s.league.cityId] : null;
 	if (s.league !== null && !(lead?.ownerId === s.playerFactionId && typeof s.league.name === "string" && s.league.name)) errors.push("연합의 내용이 잘못됐습니다");
 	const isMonster = (id) => scenario.monsters.some((m) => m.id === id);
-	const isLook = (x) => isObj(x) && typeof x.name === "string" && !!x.name && (x.sex === "m" || x.sex === "f") && content.classes.some((c) => c.id === x.classId) && isInt(x.level) && x.level > 0;
+	const isLook = (x) => isObj(x) && typeof x.name === "string" && !!x.name && (x.sex === "m" || x.sex === "f") && content.classes.some((c) => c.id === x.classId) && isInt(x.level) && x.level > 0 && (x.face === void 0 || isInt(x.face) && x.face < content.rules.faces);
 	if (!isObj(s.foes) || !Object.entries(s.foes).every(([id, f]) => isLook(f) && f.id === id && numbered("f", id) && isRealm(f.realmId) && (isRealm(f.toId) || isMonster(f.toId) || Object.hasOwn(cities, f.toId) || Object.hasOwn(sites, f.toId)) && f.toId !== f.realmId && amounts(f.troops, isUnit) && isInt(f.departAt) && isInt(f.arriveAt) && f.arriveAt > f.departAt && (f.goneAt === null || isInt(f.goneAt) && f.goneAt >= f.departAt))) return [...errors, "들판의 부대가 잘못됐습니다"];
 	if (!isObj(s.pleas) || !Object.entries(s.pleas).every(([id, p]) => isObj(p) && p.id === id && numbered("p", id) && isRealm(p.realmId) && isInt(p.until) && [
 		"asked",
@@ -18144,539 +18146,449 @@ function Annals({ state }) {
 		] }) }, i)), /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: ["🏰 나라를 세움", /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: day(0) })] }) })] })]
 	});
 }
-// src/ui/flow.ts
-/** 꺾은선(line)까지의 거리와 가장 가까운 토막의 번호 */
-function distance(x, y, line) {
-	let best = 1e400, at = 0;
-	for (let i = 0; i + 1 < line.length; i++) {
-		const [ax, ay] = line[i], dx = line[i + 1][0] - ax, dy = line[i + 1][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
-		if (d < best) {
-			best = d;
-			at = i;
-		}
-	}
-	return [best, at];
-}
-/** w x h칸(한 칸 cell px)이고 왼쪽 위가 (x0, y0)인 그림의 플로 맵. half: 강폭의 절반(px) */
-function flowMap(line, half, w, h, cell, x0, y0) {
-	const ox = Math.round(x0 / cell), oy = Math.round(y0 / cell), at = [], vx = [], vy = [], deep = [];
-	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-		const [d, i] = distance(x0 + (x + .5) * cell, y0 + (y + .5) * cell, line);
-		if (d >= half) continue;
-		const [a, b] = [line[i], line[i + 1]], dx = b[0] - a[0], dy = b[1] - a[1], long = Math.hypot(dx, dy) || 1, k = 1 - (d / half) ** 2, pace = .3 + .7 * k, swirl = Math.sin((x + ox) * .11) * Math.cos((y + oy) * .23) * .3;
-		at.push(y * w + x);
-		vx.push(dx / long * pace);
-		vy.push((dy / long + swirl) * pace);
-		deep.push(k);
-	}
-	return {
-		w,
-		h,
-		ox,
-		oy,
-		at: Int32Array.from(at),
-		vx: Float32Array.from(vx),
-		vy: Float32Array.from(vy),
-		deep: Float32Array.from(deep)
-	};
-}
-/** 이음매 없이 되풀이되는 물결 무늬(0~1). 흐르는 쪽으로 길쭉하다 */
-function ripple() {
-	const out = /* @__PURE__ */ new Float32Array(16384), ease = (t) => t * t * (3 - 2 * t);
-	const at = (x, y, o) => {
-		let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(o + 5, 0x4bf19f61);
-		n = Math.imul(n ^ n >>> 13, 0x41c64e6d);
-		return ((n ^ n >>> 16) >>> 0) / 4294967296;
-	};
-	for (let o = 0, part = .5; o < 3; o++, part /= 2) {
-		const nx = 4 << o, ny = 10 << o;
-		for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
-			const u = x / 128 * nx, v = y / 128 * ny, i = Math.floor(u), j = Math.floor(v), a = ease(u - i), b = ease(v - j), p = (i, j) => at(i % nx, j % ny, o);
-			out[y * 128 + x] += part / .875 * (1 - Math.abs(2 * ((p(i, j) * (1 - a) + p(i + 1, j) * a) * (1 - b) + (p(i, j + 1) * (1 - a) + p(i + 1, j + 1) * a) * b) - 1));
-		}
-	}
-	return out;
-}
-/** 종족마다의 강: [깊은 곳, 얕은 곳, 물마루]의 색. 용족과 악마는 용암이 흐른다 */
-var RIVER = {
-	human: [
-		"26,58,68",
-		"66,110,112",
-		"206,230,226"
-	],
-	elf: [
-		"12,70,72",
-		"42,134,126",
-		"196,242,220"
-	],
-	darkelf: [
-		"34,16,66",
-		"92,48,156",
-		"214,160,255"
-	],
-	dwarf: [
-		"34,54,70",
-		"92,122,138",
-		"226,238,246"
-	],
-	orc: [
-		"66,32,22",
-		"128,70,46",
-		"214,158,120"
-	],
-	beast: [
-		"32,72,80",
-		"78,126,120",
-		"238,226,190"
-	],
-	dragon: [
-		"44,12,10",
-		"176,48,18",
-		"255,178,70"
-	],
-	angel: [
-		"44,104,124",
-		"126,188,196",
-		"255,252,232"
-	],
-	demon: [
-		"48,8,6",
-		"206,58,12",
-		"255,206,84"
-	],
-	undead: [
-		"26,40,34",
-		"72,92,74",
-		"164,184,150"
-	]
-};
-/** 밝기(0~255)마다의 색. 밝은 쪽이 물마루다 */
-function palette(race) {
-	const [deep, mid, crest] = (RIVER[race] ?? RIVER.human).map((c) => c.split(",").map(Number));
-	return Uint32Array.from({ length: 256 }, (_, i) => {
-		const n = i / 255, [a, b, t] = n < .68 ? [
-			deep,
-			mid,
-			n / .68
-		] : [
-			mid,
-			crest,
-			((n - .68) / .32) ** 1.6
-		], [r, g, l] = a.map((v, k) => Math.round(v + (b[k] - v) * t));
-		return (255 << 24 | l << 16 | g << 8 | r) >>> 0;
-	});
-}
-/** 흐른 시간(초)의 강을 out에 그린다. 무늬를 끝없이 밀면 늘어지므로, 반 박자 어긋난 두 벌을 번갈아 되돌리며 섞는다 */
-function pour(f, tile, colors, seconds, out) {
-	const p = seconds * .45 % 1, q = (p + .5) % 1, mix = Math.abs(1 - 2 * p), far = 34, m = 127;
-	for (let n = 0; n < f.at.length; n++) {
-		const i = f.at[n], x = i % f.w + f.ox, y = (i / f.w | 0) + f.oy, vx = f.vx[n] * far, vy = f.vy[n] * far;
-		const a = tile[(y * 2 - vy * p & m) * 128 + (x - vx * p & m)], b = tile[(y * 2 - vy * q + 61 & m) * 128 + (x - vx * q + 37 & m)], deep = f.deep[n];
-		out[i] = colors[Math.max(0, Math.min(255, ((a * (1 - mix) + b * mix) * 1.25 - .22 + (1 - deep) * .22) * 255 | 0))];
-	}
-}
-/** 땅마다: 안개와 풀의 색을 빌려 올 종족, [그림 번호, 폭(px), 몫]들, 빽빽함, 풀의 양, 언덕의 높이, 안개의 짙기(모두 0~1). 그림은 o-<땅>-<번호>.webp다: 1~3 나무, 4 절벽, 5 바위, 6 잔돌, 7 덤불, 8 못. big: 절벽과 못처럼 넓은 것 */
+// src/ui/ground.ts
+/** 땅마다: [그림 번호, 폭(px), 몫, 바람에 흔들리는 정도(0~1)]들, 빽빽함(0~1). 그림은 o-<땅>-<번호>.webp다: 1~3과 8 나무, 4 절벽, 5 바위, 6 잔돌, 7 덤불 */
 var WILDS = {
 	snow: {
-		race: "dwarf",
 		kinds: [
 			[
 				1,
+				66,
+				5,
+				.5
+			],
+			[
+				2,
+				56,
+				4,
+				.5
+			],
+			[
+				3,
 				62,
-				5
+				1,
+				.5
+			],
+			[
+				8,
+				70,
+				3,
+				.5
+			],
+			[
+				4,
+				120,
+				.5,
+				0
+			],
+			[
+				5,
+				64,
+				1,
+				0
+			],
+			[
+				6,
+				50,
+				1,
+				0
+			],
+			[
+				7,
+				40,
+				1,
+				.4
+			]
+		],
+		dense: .3
+	},
+	ice: {
+		kinds: [
+			[
+				1,
+				66,
+				1,
+				0
 			],
 			[
 				2,
 				84,
-				5
+				1,
+				0
 			],
 			[
 				3,
-				60,
-				1
+				62,
+				1,
+				.3
+			],
+			[
+				8,
+				54,
+				1,
+				0
+			],
+			[
+				4,
+				130,
+				.7,
+				0
 			],
 			[
 				5,
-				56,
-				2
+				60,
+				1,
+				0
 			],
 			[
 				6,
-				44,
-				2
+				50,
+				1,
+				0
 			],
 			[
 				7,
 				50,
-				1
+				1,
+				0
 			]
 		],
-		big: [[
-			4,
-			170,
-			3
-		], [
-			8,
-			150,
-			1
-		]],
-		dense: .5,
-		grass: .06,
-		lift: 1,
-		wet: .5
+		dense: .09
 	},
-	ice: {
-		race: "dwarf",
+	forest: {
 		kinds: [
 			[
 				1,
-				62,
-				3
+				78,
+				5,
+				.6
 			],
 			[
 				2,
-				70,
-				2
+				104,
+				3,
+				.9
 			],
 			[
 				3,
-				58,
+				78,
+				3,
+				.7
+			],
+			[
+				8,
+				74,
+				2,
 				1
+			],
+			[
+				4,
+				120,
+				.3,
+				0
 			],
 			[
 				5,
-				56,
-				3
+				60,
+				.6,
+				0
 			],
 			[
 				6,
-				44,
-				3
+				46,
+				.5,
+				0
 			],
 			[
 				7,
-				48,
-				1
+				50,
+				1.5,
+				.8
 			]
 		],
-		big: [[
-			4,
-			170,
-			2
-		], [
-			8,
-			160,
-			2
-		]],
-		dense: .24,
-		grass: .02,
-		lift: .5,
-		wet: .6
+		dense: .33
 	},
-	forest: {
-		race: "elf",
+	meadow: {
+		kinds: [
+			[
+				1,
+				104,
+				3,
+				.9
+			],
+			[
+				2,
+				74,
+				2,
+				1
+			],
+			[
+				3,
+				50,
+				1,
+				1
+			],
+			[
+				8,
+				88,
+				2,
+				1
+			],
+			[
+				4,
+				120,
+				.4,
+				0
+			],
+			[
+				5,
+				60,
+				.8,
+				0
+			],
+			[
+				6,
+				46,
+				1,
+				0
+			],
+			[
+				7,
+				50,
+				2,
+				.8
+			]
+		],
+		dense: .22
+	},
+	canyon: {
+		kinds: [
+			[
+				1,
+				68,
+				2,
+				.3
+			],
+			[
+				2,
+				88,
+				2,
+				.6
+			],
+			[
+				3,
+				60,
+				1,
+				.7
+			],
+			[
+				8,
+				64,
+				1,
+				.5
+			],
+			[
+				4,
+				150,
+				2,
+				0
+			],
+			[
+				5,
+				70,
+				2,
+				0
+			],
+			[
+				6,
+				52,
+				2,
+				0
+			],
+			[
+				7,
+				38,
+				1,
+				.7
+			]
+		],
+		dense: .16
+	},
+	desert: {
+		kinds: [
+			[
+				1,
+				72,
+				2,
+				1
+			],
+			[
+				2,
+				84,
+				2,
+				1
+			],
+			[
+				3,
+				50,
+				1,
+				0
+			],
+			[
+				8,
+				78,
+				1,
+				.6
+			],
+			[
+				4,
+				130,
+				.6,
+				0
+			],
+			[
+				5,
+				66,
+				1,
+				0
+			],
+			[
+				6,
+				50,
+				1,
+				0
+			],
+			[
+				7,
+				40,
+				2,
+				.7
+			]
+		],
+		dense: .1
+	},
+	swamp: {
 		kinds: [
 			[
 				1,
 				96,
-				5
+				3,
+				1
 			],
 			[
 				2,
-				86,
-				6
-			],
-			[
-				3,
 				76,
-				3
-			],
-			[
-				5,
-				54,
-				1
-			],
-			[
-				6,
-				44,
-				1
-			],
-			[
-				7,
-				60,
-				2
-			]
-		],
-		big: [[
-			4,
-			160,
-			2
-		], [
-			8,
-			150,
-			2
-		]],
-		dense: .42,
-		grass: .4,
-		lift: .7,
-		wet: .8
-	},
-	meadow: {
-		race: "human",
-		kinds: [
-			[
-				1,
-				88,
-				4
-			],
-			[
-				2,
-				72,
-				3
+				3,
+				.5
 			],
 			[
 				3,
-				46,
-				2
-			],
-			[
-				5,
-				50,
-				2
-			],
-			[
-				6,
-				42,
-				2
-			],
-			[
-				7,
-				58,
-				2
-			]
-		],
-		big: [[
-			4,
-			165,
-			2
-		], [
-			8,
-			155,
-			2
-		]],
-		dense: .42,
-		grass: .5,
-		lift: .55,
-		wet: .4
-	},
-	canyon: {
-		race: "orc",
-		kinds: [
-			[
-				1,
-				62,
-				2
-			],
-			[
+				66,
 				2,
-				74,
-				2
-			],
-			[
-				3,
-				50,
-				2
-			],
-			[
-				5,
-				62,
-				4
-			],
-			[
-				6,
-				46,
-				3
-			]
-		],
-		big: [
-			[
-				4,
-				190,
-				5
-			],
-			[
-				7,
-				120,
-				3
+				.3
 			],
 			[
 				8,
-				140,
-				1
-			]
-		],
-		dense: .34,
-		grass: .14,
-		lift: 1,
-		wet: .12
-	},
-	desert: {
-		race: "beast",
-		kinds: [
-			[
-				1,
-				74,
-				2
-			],
-			[
+				78,
 				2,
-				56,
-				2
+				.8
 			],
 			[
-				3,
-				54,
-				2
+				4,
+				110,
+				.3,
+				0
 			],
 			[
 				5,
-				62,
-				3
-			],
-			[
-				6,
-				44,
-				3
-			],
-			[
-				7,
-				56,
-				2
-			]
-		],
-		big: [[
-			4,
-			160,
-			2
-		], [
-			8,
-			150,
-			1
-		]],
-		dense: .22,
-		grass: .06,
-		lift: .8,
-		wet: .06
-	},
-	swamp: {
-		race: "undead",
-		kinds: [
-			[
-				1,
-				84,
-				4
-			],
-			[
-				2,
-				76,
-				3
-			],
-			[
-				3,
-				62,
-				2
-			],
-			[
-				5,
-				54,
-				2
+				58,
+				.6,
+				0
 			],
 			[
 				6,
 				46,
-				4
+				.5,
+				0
 			],
 			[
 				7,
-				58,
-				2
+				50,
+				3,
+				1
 			]
 		],
-		big: [[
-			4,
-			150,
-			1
-		], [
-			8,
-			160,
-			4
-		]],
-		dense: .62,
-		grass: .35,
-		lift: .15,
-		wet: 1.2
+		dense: .3
 	},
 	lava: {
-		race: "demon",
 		kinds: [
 			[
 				1,
-				62,
-				2
+				66,
+				2,
+				.3
 			],
 			[
 				2,
-				56,
-				2
+				58,
+				1,
+				.1
 			],
 			[
 				3,
-				54,
-				3
+				56,
+				1,
+				0
+			],
+			[
+				8,
+				62,
+				1,
+				.3
+			],
+			[
+				4,
+				130,
+				1,
+				0
 			],
 			[
 				5,
-				58,
-				4
+				66,
+				2,
+				0
 			],
 			[
 				6,
-				46,
-				3
+				50,
+				2,
+				0
 			],
 			[
 				7,
-				62,
-				1
+				50,
+				1,
+				0
 			]
 		],
-		big: [[
-			4,
-			165,
-			3
-		], [
-			8,
-			150,
-			2
-		]],
-		dense: .34,
-		grass: .03,
-		lift: .9,
-		wet: .3
+		dense: .15
 	}
 };
+var LANDS$1 = Object.keys(WILDS);
 var hash = (x, y, n) => {
 	let v = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(n + 3, 0x4bf19f61);
 	v = Math.imul(v ^ v >>> 13, 0x41c64e6d);
 	return ((v ^ v >>> 16) >>> 0) / 4294967296;
 };
-/** 강의 가운데 줄(px). 세계의 왼쪽에서 오른쪽까지, 성과 몬스터의 자리(spots)를 비켜 가는 가장 편한 길을 골라 베지어 곡선으로 잇는다 */
-function riverLine(spots, width, height) {
-	const COLS = 46, ROWS = 31, step = width / 45, lane = 26, home = (i) => height * (.8 - .58 * i / 45) + Math.sin(i * .5) * 150, at = (i, j) => [i * step, home(i) + (j - 15) * lane];
-	const bad = (p) => spots.reduce((n, s) => {
-		const d = Math.hypot(s[0] - p[0], s[1] + 10 - p[1]);
-		return d < 120 ? n + ((120 - d) / 120) ** 2 * 20 : n;
-	}, 0);
+/** 부드럽게 이어지는 무작위 값(0~1). side: 얼룩 하나의 크기(px) */
+var soft$1 = (x, y, side, n) => {
+	const u = x / side, v = y / side, i = Math.floor(u), j = Math.floor(v), a = (u - i) ** 2 * (3 - 2 * (u - i)), b = (v - j) ** 2 * (3 - 2 * (v - j));
+	return (hash(i, j, n) * (1 - a) + hash(i + 1, j, n) * a) * (1 - b) + (hash(i, j + 1, n) * (1 - a) + hash(i + 1, j + 1, n) * a) * b;
+};
+/** 강의 가운데 줄(px). 세계의 왼쪽에서 오른쪽까지, 자리들을 비켜 가는 가장 편한 길을 골라 베지어 곡선으로 잇는다. near: 가장 가까운 자리까지의 거리, home: 마음에 둔 높이(0~1) */
+function riverLine(near, width, height, home) {
+	const COLS = 46, ROWS = 31, step = width / 45, lane = 26, at = (i, j) => [i * step, height * home(i / 45) + Math.sin(i * .5) * 150 + (j - 15) * lane];
+	const bad = (p) => Math.max(0, (150 - near(...p)) / 150) ** 2 * 20;
 	let cost = Array.from({ length: ROWS }, (_, j) => bad(at(0, j)));
 	const from = [];
 	for (let i = 1; i < COLS; i++) {
@@ -18685,7 +18597,13 @@ function riverLine(spots, width, height) {
 			let best = 1e400, pick = j;
 			const p = at(i, j);
 			for (let q = Math.max(0, j - 5); q <= Math.min(30, j + 5); q++) {
-				const o = at(i - 1, q), c = cost[q] + ((j - q) / 4) ** 2 + bad([(o[0] + p[0]) / 2, (o[1] + p[1]) / 2]);
+				const o = at(i - 1, q);
+				let c = cost[q] + ((j - q) / 4) ** 2;
+				for (const t of [
+					.25,
+					.5,
+					.75
+				]) c += bad([o[0] + (p[0] - o[0]) * t, o[1] + (p[1] - o[1]) * t]);
 				if (c < best) {
 					best = c;
 					pick = q;
@@ -18711,486 +18629,130 @@ function riverLine(spots, width, height) {
 		[width + 200, nodes.at(-1)[1]]
 	];
 }
-/** 이 네모(px)에 서는 나무, 바위, 못과 풀(n이 0). 어떻게 나눠 불러도 같은 자리에 같은 것이 선다. 성과 몬스터, 강은 비켜 선다 */
-function groves(x0, y0, x1, y1, landAt, spots, river) {
-	const GX = 44, GY = 30, BX = 330, BY = 260, out = [], ease = (t) => t * t * (3 - 2 * t), inside = (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1;
-	const patch = (x, y) => {
-		const u = x / 330, v = y / 260, i = Math.floor(u), j = Math.floor(v), a = ease(u - i), b = ease(v - j), h = (i, j) => hash(i, j, 9);
-		return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b;
+/** 세계의 물과 높낮이. spots: 지금과 나중에 무언가 설 수 있는 모든 자리(px). 이 자리들은 물에 잠기지 않는다 */
+function survey(spots, width, height) {
+	const w = Math.ceil(width / 20) + 1, h = Math.ceil(height / 20) + 1, size = w * h, far = new Float32Array(size), data = new Float32Array(size * 4);
+	const each = (x0, y0, x1, y1, f) => {
+		for (let r = Math.max(0, Math.ceil(y0 / 20)); r < h && r * 20 <= y1; r++) for (let c = Math.max(0, Math.ceil(x0 / 20)); c < w && c * 20 <= x1; c++) f(r * w + c, c * 20, r * 20);
 	};
-	const one = (kinds, at) => {
-		let roll = at * kinds.reduce((n, k) => n + k[2], 0);
-		return kinds.find((k) => (roll -= k[2]) < 0) ?? kinds[0];
+	for (const [sx, sy] of spots) each(sx - 300, sy - 300, sx + 300, sy + 300, (i, x, y) => {
+		far[i] += Math.exp(-Math.hypot(x - sx, y - sy) / 40);
+	});
+	for (let i = 0; i < size; i++) far[i] = Math.min(300, -40 * Math.log(far[i] + 1e-9));
+	const cell = (x, y) => Math.max(0, Math.min(h - 1, Math.round(y / 20))) * w + Math.max(0, Math.min(w - 1, Math.round(x / 20))), near = (x, y) => far[cell(x, y)];
+	each(0, 0, width, height, (i, x, y) => {
+		const rim = Math.min(x, y, width - x, height - y);
+		data[i * 4] = rim > 1300 ? 400 : Math.min(400, rim - 70 - 1100 * soft$1(x, y, 1500, 1) ** 2 - 120 * (soft$1(x, y, 300, 2) - .5));
+		data[i * 4 + 1] = soft$1(x, y, 900, 3) * .55 + soft$1(x, y, 380, 4) * .3 + soft$1(x, y, 150, 5) * .15;
+	});
+	const wet = (i, d, fx, fy) => {
+		if (d < data[i * 4]) {
+			data[i * 4] = d;
+			data[i * 4 + 2] = fx;
+			data[i * 4 + 3] = fy;
+		}
 	};
-	const wide = [];
-	for (let j = Math.floor((y0 - 200) / BY); j * BY < y1 + 200; j++) for (let i = Math.floor((x0 - 200) / BX); i * BX < x1 + 200; i++) {
-		const x = (i + .3 + hash(i, j, 20) * .4) * BX, y = (j + .35 + hash(i, j, 21) * .4) * BY, land = landAt(x, y), [n, w] = one(WILDS[land].big, hash(i, j, 23));
-		if (hash(i, j, 22) > .55 || distance(x, y - 30, river)[0] < w / 2 + 45 || spots.some((s) => Math.abs(s[0] - x) < w / 2 + 62 && y - s[1] > -62 && y - s[1] < 190)) continue;
-		wide.push({
-			x,
-			y,
-			land,
-			n,
-			w: w * (.85 + hash(i, j, 24) * .3),
-			flip: hash(i, j, 25) < .5
+	const SIDE = 1e3;
+	for (let r = 0; r * SIDE < height; r++) for (let c = 0; c * SIDE < width; c++) {
+		if (hash(c, r, 10) > .72) continue;
+		const big = 150 + 330 * hash(c, r, 11) ** 2, tall = .6 + .35 * hash(c, r, 12);
+		let cx = 0, cy = 0, best = -1;
+		for (let n = 0; n < 8; n++) {
+			const x = (c + .15 + .7 * hash(c, r, 20 + n)) * SIDE, y = (r + .15 + .7 * hash(c, r, 30 + n)) * SIDE;
+			if (near(x, y) > best) {
+				best = near(x, y);
+				cx = x;
+				cy = y;
+			}
+		}
+		each(cx - big * 2, cy - big * 2, cx + big * 2, cy + big * 2, (i, x, y) => wet(i, Math.hypot(x - cx, (y - cy) / tall) - big * (.55 + .9 * soft$1(x, y, 260, 6)), .12, .05));
+	}
+	const flip = (l) => l.map(([x, y]) => [y, x]), down = (from, by) => flip(riverLine((x, y) => near(y, x), height, width, (t) => from + by * t));
+	for (const line of [
+		riverLine(near, width, height, (t) => .8 - .58 * t),
+		down(.24, .16),
+		down(.72, -.14)
+	]) for (let n = 0; n + 1 < line.length; n++) {
+		const [ax, ay] = line[n], [bx, by] = line[n + 1], dx = bx - ax, dy = by - ay, long = Math.hypot(dx, dy) || 1;
+		each(Math.min(ax, bx) - 260, Math.min(ay, by) - 260, Math.max(ax, bx) + 260, Math.max(ay, by) + 260, (i, x, y) => {
+			const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / long ** 2));
+			wet(i, Math.hypot(x - ax - dx * t, y - ay - dy * t) - 24 - 34 * soft$1(x, y, 420, 7), dx / long, dy / long);
 		});
 	}
-	out.push(...wide.filter((o) => inside(o.x, o.y)));
+	for (let i = 0; i < size; i++) {
+		const a = data[i * 4], b = 95 + 70 * soft$1(i % w * 20, Math.floor(i / w) * 20, 130, 9) - far[i], k = Math.max(0, 1 - Math.abs(a - b) / 90), d = Math.max(a, b) + k * k * 22;
+		data[i * 4] = d;
+		data[i * 4 + 1] = .5 + (data[i * 4 + 1] - .5) * Math.max(0, Math.min(1, (Math.min(d, far[i] - 30) + 10) / 170));
+	}
+	return {
+		w,
+		h,
+		data,
+		water: (x, y) => data[cell(x, y) * 4]
+	};
+}
+/** 성을 둘러싼 땅의 물과 높낮이. river: 강의 가운데 줄, half: 강폭의 절반, dry: 성벽과 길과 건물의 자리, reach: 호수를 둘 수 있는 가운데에서의 거리 [가로, 세로] (모두 px) */
+function yard(river, half, dry, width, height, reach) {
+	const w = Math.ceil(width / 20) + 1, h = Math.ceil(height / 20) + 1, data = new Float32Array(w * h * 4);
+	const near = (x, y, l) => l.reduce((n, p) => Math.min(n, Math.hypot(p[0] - x, p[1] - y)), 1e400);
+	let lake = [0, 0], big = 0;
+	for (let y = -reach[1]; y <= reach[1]; y += 40) for (let x = -reach[0]; x <= reach[0]; x += 40) {
+		const at = [width / 2 + x, height / 2 + y], room = Math.min(near(...at, dry), near(...at, river));
+		if (room > big) {
+			big = room;
+			lake = at;
+		}
+	}
+	big = Math.min(190, big - 60);
+	for (let i = 0; i < w * h; i++) {
+		const x = i % w * 20, y = Math.floor(i / w) * 20, still = big > 60 ? Math.hypot(x - lake[0], (y - lake[1]) / .72) - big * (.6 + .6 * soft$1(x, y, 190, 6)) : 400;
+		let far = 400, fx = 0, fy = 0;
+		for (let n = 0; n + 1 < river.length; n++) {
+			const [ax, ay] = river[n], dx = river[n + 1][0] - ax, dy = river[n + 1][1] - ay, long = Math.hypot(dx, dy) || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / long ** 2)), d = Math.hypot(x - ax - dx * t, y - ay - dy * t) - half;
+			if (d < far) {
+				far = d;
+				fx = dx / long;
+				fy = dy / long;
+			}
+		}
+		data.set([
+			Math.min(far, still),
+			.5 + (soft$1(x, y, 500, 3) * .6 + soft$1(x, y, 210, 4) * .4 - .5) * Math.min(1, near(x, y, dry) / 200),
+			...still < far ? [.12, .05] : [fx, fy]
+		], i * 4);
+	}
+	return {
+		w,
+		h,
+		data,
+		water: (x, y) => data[(Math.max(0, Math.min(h - 1, Math.round(y / 20))) * w + Math.max(0, Math.min(w - 1, Math.round(x / 20)))) * 4]
+	};
+}
+/** 이 네모(px)에 서는 나무와 바위. 어떻게 나눠 불러도 같은 자리에 같은 것이 선다. 성과 몬스터, 물은 비켜 선다 */
+function groves(x0, y0, x1, y1, landAt, spots, water) {
+	const GX = 52, GY = 36, out = [], close = spots.filter(([x, y]) => x > x0 - 90 && x < x1 + 90 && y > y0 - 150 && y < y1 + 90);
 	for (let j = Math.floor(y0 / GY); j * GY < y1; j++) for (let i = Math.floor(x0 / GX); i * GX < x1; i++) {
 		const x = (i + .1 + hash(i, j, 0) * .8) * GX, y = (j + .1 + hash(i, j, 1) * .8) * GY;
-		if (!inside(x, y)) continue;
-		const land = landAt(x, y), w = WILDS[land], bank = distance(x, y, river)[0], shore = bank > 38 && bank < 62 && hash(i, j, 7) < .4;
-		const tree = shore || hash(i, j, 2) < w.dense * Math.max(0, patch(x, y) * 3.2 - .9);
-		if (!tree && hash(i, j, 3) > w.grass * .6) continue;
-		if (spots.some((s) => Math.abs(s[0] - x) < 74 && y - s[1] > -58 && y - s[1] < (tree ? 120 : 50)) || bank < (tree ? 38 : 36) || tree && !shore && bank < 62) continue;
-		if (wide.some((o) => Math.abs(o.x - x) < o.w * .52 && y > o.y - o.w * .6 && y < o.y + (tree ? 14 : 4))) continue;
-		if (!tree) {
-			out.push({
-				x,
-				y,
-				land,
-				n: 0,
-				w: 0,
-				flip: false
-			});
-			continue;
-		}
-		const kind = one(shore ? w.kinds.filter((k) => k[0] > 4) : w.kinds, hash(i, j, 4));
+		if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
+		const land = landAt(x, y), w = WILDS[land], d = water(x, y), shore = d < 46, wood = Math.max(0, soft$1(x, y, 420, 8) * 3.4 - 1.7);
+		if (d < 16 || hash(i, j, 2) > (shore ? .14 : w.dense * wood + .012)) continue;
+		const kinds = shore ? w.kinds.filter((k) => k[0] > 4 && k[0] < 8) : w.kinds;
+		let roll = hash(i, j, 4) * kinds.reduce((n, k) => n + k[2], 0);
+		const [n, wide, , sway] = kinds.find((k) => (roll -= k[2]) < 0) ?? kinds[0];
+		if (n === 4 && d < 90 || close.some((s) => Math.abs(s[0] - x) < 50 + wide / 2 && y - s[1] > -58 && y - s[1] < 125)) continue;
 		out.push({
 			x,
 			y,
 			land,
-			n: kind[0],
-			w: kind[1] * (.75 + hash(i, j, 5) * .5),
+			n,
+			w: wide * (.85 + hash(i, j, 5) * .5),
+			sway,
 			flip: hash(i, j, 6) < .5
 		});
 	}
 	return out.sort((a, b) => a.y - b.y);
 }
-// src/ui/model.ts
-var UP = 24;
-var show = ([x, y, z]) => [(x - y) * 24, (x + y) * 12 - z * UP];
-var SUN = [
-	-.37,
-	.68,
-	.63
-];
-var EYE = [
-	1,
-	1,
-	.82
-];
-/** 아래 모양(z0)과 위 모양(z1)을 이어 만든 덩어리에서 보이는 옆면과 윗면 */
-function loft(low, high, z0, z1, stuff, top = stuff) {
-	const cx = low.reduce((n, p) => n + p[0], 0) / low.length, cy = low.reduce((n, p) => n + p[1], 0) / low.length, out = [];
-	low.forEach((a, i) => {
-		const j = (i + 1) % low.length, b = low[j], c = high[j], d = high[i], dx = b[0] - a[0], dy = b[1] - a[1], ex = (c[0] + d[0] - a[0] - b[0]) / 2, ey = (c[1] + d[1] - a[1] - b[1]) / 2, ez = z1 - z0;
-		let n = [
-			dy * ez,
-			-dx * ez,
-			dx * ey - dy * ex
-		];
-		if (n[0] * ((a[0] + b[0]) / 2 - cx) + n[1] * ((a[1] + b[1]) / 2 - cy) < 0) n = n.map((v) => -v);
-		const long = Math.hypot(...n) || 1, dot = (v) => n.reduce((s, x, k) => s + x * v[k], 0) / long;
-		if (dot(EYE) <= 0) return;
-		const [l, r] = show([...a, 0])[0] < show([...b, 0])[0] ? [[a, d], [b, c]] : [[b, c], [a, d]];
-		out.push({
-			at: [
-				show([...l[0], z0]),
-				show([...r[0], z0]),
-				show([...r[1], z1]),
-				show([...l[1], z1])
-			],
-			light: Math.max(0, dot(SUN)),
-			stuff
-		});
-	});
-	if (top) out.push({
-		at: high.map((p) => show([...p, z1])),
-		light: SUN[2],
-		stuff: top
-	});
-	return out;
-}
-var ring = (x, y, n, r) => Array.from({ length: n }, (_, i) => {
-	const a = (i + .5) / n * Math.PI * 2;
-	return [x + r * Math.cos(a), y + r * Math.sin(a)];
-});
-var CONE = [[1.25, 0], [0, 1.9]], SPIRE = [
-	[1.2, 0],
-	[.55, .8],
-	[0, 2.9]
-], DOME = [
-	[1.12, 0],
-	[1.05, .4],
-	[.75, .9],
-	[.32, 1.2],
-	[0, 1.7]
-], HORN = [
-	[1.1, 0],
-	[.42, .7],
-	[.2, 1.7],
-	[0, 2.7]
-];
-var STYLES = {
-	human: {
-		sides: 12,
-		cap: CONE,
-		wall: "196,182,156",
-		roof: "78,100,152"
-	},
-	elf: {
-		sides: 10,
-		cap: SPIRE,
-		wall: "210,200,172",
-		roof: "108,136,72"
-	},
-	darkelf: {
-		sides: 6,
-		cap: SPIRE,
-		wall: "104,90,124",
-		roof: "112,70,172"
-	},
-	dwarf: {
-		sides: 4,
-		cap: [
-			[1.25, 0],
-			[.7, .8],
-			[.5, .85],
-			[.5, 1.2],
-			[0, 1.5]
-		],
-		metal: true,
-		wall: "142,140,140",
-		roof: "124,84,54"
-	},
-	orc: {
-		sides: 7,
-		cap: CONE,
-		stakes: true,
-		wall: "124,92,66",
-		roof: "132,52,44"
-	},
-	beast: {
-		sides: 8,
-		cap: CONE,
-		stakes: true,
-		wall: "158,122,80",
-		roof: "164,92,46"
-	},
-	dragon: {
-		sides: 5,
-		cap: HORN,
-		wall: "104,88,86",
-		roof: "134,46,40"
-	},
-	angel: {
-		sides: 12,
-		cap: DOME,
-		metal: true,
-		wall: "226,218,198",
-		roof: "208,168,86"
-	},
-	demon: {
-		sides: 5,
-		cap: HORN,
-		wall: "76,56,56",
-		roof: "146,36,26"
-	},
-	undead: {
-		sides: 6,
-		cap: SPIRE,
-		wall: "128,132,120",
-		roof: "72,92,84"
-	}
-};
-/** 성을 두른 성벽. walls: 성벽이 지나는 꼭짓점들, gate: 성문의 가운데. 석기 시대는 말뚝 울타리, 청동기 시대는 돌벽, 철기 시대는 지붕을 얹은 탑까지 선다. 중앙성 레벨이 오르면 높아지고 탑이 촘촘해진다 */
-function rampart(walls, gate, bridge, race, age, level) {
-	const style = STYLES[race] ?? STYLES.human, rank = age === "primitive" ? 0 : age === "bronze" ? 1 : 2, stakes = style.stakes || rank === 0, models = [], parts = [], known = /* @__PURE__ */ new Map();
-	const tall = .65 + rank * .14 + Math.min(level, 10) * .04, skin = stakes ? "wood" : "wall", every = 13 - Math.min(level, 10) * .6;
-	const put = (x, y, key, make) => {
-		let model = known.get(key);
-		if (model === void 0) {
-			model = models.push(make()) - 1;
-			known.set(key, model);
-		}
-		parts.push({
-			x,
-			y,
-			model
-		});
-	};
-	let s = 5;
-	const rnd = () => (s = s * 48271 % 0x7fffffff) / 0x7fffffff;
-	const tower = (x, y, r, h) => put(x, y, `tower${r}`, () => {
-		const faces = [...loft(ring(0, 0, style.sides, r * 1.14), ring(0, 0, style.sides, r), 0, h, skin), ...loft(ring(0, 0, style.sides, r * 1.18), ring(0, 0, style.sides, r * 1.18), h, h + .16, skin)];
-		if (rank === 2) style.cap.slice(1).forEach(([b, z], i) => {
-			const [a, y0] = style.cap[i];
-			faces.push(...loft(ring(0, 0, style.sides, r * a), ring(0, 0, style.sides, r * b), h + .16 + y0 * r, h + .16 + z * r, "roof", null));
-		});
-		else faces.push(...ring(0, 0, style.sides, r).sort((a, b) => a[0] + a[1] - b[0] - b[1]).flatMap(([a, b]) => loft(ring(a, b, 4, .2), ring(a, b, 4, stakes ? 0 : .2), h + .16, h + .42, skin)));
-		return faces;
-	});
-	const wall = (a, b) => {
-		const long = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / long, uy = (b.y - a.y) / long, n = Math.max(1, Math.round(long / (stakes ? .44 : 1.1)));
-		for (let i = 0; i < n; i++) {
-			const x = a.x + ux * long * (i + .5) / n, y = a.y + uy * long * (i + .5) / n;
-			if (stakes) {
-				const kind = Math.floor(rnd() * 6), h = tall * (.9 + kind * .04), r = .25 + kind * 2 % 5 * .012;
-				put(x, y, `stake${kind}`, () => [...loft(ring(0, 0, 6, r), ring(0, 0, 6, r * .9), 0, h, "wood", null), ...loft(ring(0, 0, 6, r * .9), ring(0, 0, 6, 0), h, h + .34, "wood", null)]);
-				continue;
-			}
-			put(x, y, `wall${[
-				ux,
-				uy,
-				long / n
-			].map((v) => v.toFixed(2))}`, () => {
-				const at = (t, side) => [ux * long / n * t - uy * side, uy * long / n * t + ux * side], box = (t0, t1, w0, w1) => [
-					at(t0, w0),
-					at(t1, w0),
-					at(t1, w1),
-					at(t0, w1)
-				];
-				const body = box(-.53, .53, -.32, .32), teeth = [[-.34, -.16], [.16, .34]].map(([p, q]) => box(-.3, .25, p, q)).sort((p, q) => p[0][0] + p[0][1] - q[0][0] - q[0][1]);
-				return [...loft(body, body, 0, tall, "wall").filter((_, k, l) => k === l.length - 1 || !end(l[k])), ...teeth.flatMap((p) => loft(p, p, tall, tall + .24, "wall"))];
-				function end(f) {
-					const [a, b] = f.at, dx = (b[0] - a[0]) / 24, dy = (b[1] - a[1]) / 12;
-					return Math.abs((dx + dy) / 2 * ux + (dy - dx) / 2 * uy) < .1;
-				}
-			});
-		}
-	};
-	const run = (a, b) => {
-		const n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / every)), at = (i) => ({
-			x: a.x + (b.x - a.x) * i / n,
-			y: a.y + (b.y - a.y) * i / n
-		});
-		for (let i = 0; i < n; i++) {
-			wall(at(i), at(i + 1));
-			if (i) tower(at(i).x, at(i).y, .62, tall + .3);
-		}
-	};
-	walls.forEach((a, i) => {
-		const b = walls[(i + 1) % walls.length];
-		tower(a.x, a.y, .85, tall + .45);
-		if (Math.abs((a.x + b.x) / 2 - gate.x) > .01 || Math.abs((a.y + b.y) / 2 - gate.y) > .01) return run(a, b);
-		const long = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / long, uy = (b.y - a.y) / long, p = (t) => [gate.x + ux * t, gate.y + uy * t], g = (t, w) => [ux * t - uy * w, uy * t + ux * w];
-		run(a, {
-			x: p(-1.9)[0],
-			y: p(-1.9)[1]
-		});
-		run({
-			x: p(1.9)[0],
-			y: p(1.9)[1]
-		}, b);
-		put(gate.x, gate.y, "gate", () => {
-			const h = tall + .4, slab = [
-				g(-1.5, -.35),
-				g(1.5, -.35),
-				g(1.5, .35),
-				g(-1.5, .35)
-			], face = ux - uy > 0 ? .36 : -.36;
-			const arch = (half, high) => [
-				show([...g(-half, face), 0]),
-				show([...g(half, face), 0]),
-				...Array.from({ length: 13 }, (_, i) => bezier([half, high * .5], [half, high], [0, high * 1.02], i / 12)).map(([t, z]) => show([...g(t, face), z])),
-				...Array.from({ length: 13 }, (_, i) => bezier([0, high * 1.02], [-half, high], [-half, high * .5], i / 12)).map(([t, z]) => show([...g(t, face), z]))
-			];
-			return [
-				...loft(slab, slab, 0, h, skin),
-				{
-					at: arch(.92, h * .86),
-					light: .75,
-					stuff: "trim"
-				},
-				{
-					at: arch(.76, h * .76),
-					light: 0,
-					stuff: "dark"
-				}
-			];
-		});
-		for (const t of [-1.9, 1.9]) tower(...p(t), .95, tall + .6);
-	});
-	put(bridge.x, bridge.y, "bridge", () => Array.from({ length: 12 }, (_, i) => {
-		const d = Math.SQRT1_2, t = i * .55 - 3.3, z = bezier([0, .12], [0, .95], [0, .12], (i + .5) / 12)[1], box = (w0, w1) => [
-			[t, w0],
-			[t + .56, w0],
-			[t + .56, w1],
-			[t, w1]
-		].map(([a, w]) => [(a - w) * d, (a + w) * d]);
-		return [...loft(box(-1, 1), box(-1, 1), z - .12, z, "wood"), ...[-1.1, .92].flatMap((w) => loft(box(w, w + .18), box(w, w + .18), z - .12, z + .34, skin))];
-	}).flat());
-	parts.sort((a, b) => a.x + a.y - b.x - b.y);
-	return {
-		models,
-		parts
-	};
-}
-/** L-시스템: 글자마다 정한 규칙으로 문장을 되풀이해 늘린다. F는 뻗고, +와 -는 돌고, [ ]는 가지를 치고 돌아온다. X는 끝눈이다 */
-function grow(axiom, rules, times) {
-	for (let i = 0; i < times; i++) axiom = [...axiom].map((c) => rules[c] ?? c).join("");
-	return axiom;
-}
-/** 문장을 따라 그리며 식물을 키운다. seed가 다르면 꺾이는 각도와 길이가 달라진다 */
-function plant(text, turn, step, seed) {
-	let s = seed * 7919 + 17;
-	const rnd = () => (s = s * 48271 % 0x7fffffff) / 0x7fffffff - .5;
-	let x = 0, y = 0, a = 0, depth = 0, tall = 0;
-	const back = [], out = {
-		lines: [],
-		leaves: [],
-		tall: 0
-	};
-	for (const c of text) if (c === "F") {
-		const long = step * (1 + rnd() * .6), b = a + rnd() * .35, cx = x + Math.sin(a) * long * .5, cy = y - Math.cos(a) * long * .5, nx = cx + Math.sin(b) * long * .5, ny = cy - Math.cos(b) * long * .5;
-		out.lines.push([
-			x,
-			y,
-			cx,
-			cy,
-			nx,
-			ny,
-			Math.max(.5, 3.2 * .62 ** depth)
-		]);
-		[x, y, a] = [
-			nx,
-			ny,
-			b
-		];
-		tall = Math.max(tall, -y);
-	} else if (c === "+" || c === "-") a += (c === "+" ? 1 : -1) * turn * (1 + rnd() * .5);
-	else if (c === "[") {
-		back.push([
-			x,
-			y,
-			a
-		]);
-		depth++;
-	} else if (c === "]") {
-		[x, y, a] = back.pop();
-		depth--;
-	} else if (c === "X") out.leaves.push([x, y]);
-	out.tall = tall;
-	return out;
-}
-/** 종족마다의 덤불과 풀. rule: 끝눈 X가 자라는 모양, leaf: 잎의 색(없으면 마른 가지), size: 잎의 크기(px), bark: 가지, grass: 풀의 색 */
-var FLORA = {
-	human: {
-		rule: "F[+X][-X]FX",
-		turn: .5,
-		leaf: "112,134,58",
-		size: 5,
-		bark: "92,72,48",
-		grass: "104,128,54"
-	},
-	elf: {
-		rule: "F[+X]F[-X]+X",
-		turn: .45,
-		leaf: "122,158,62",
-		size: 5,
-		bark: "104,88,58",
-		grass: "112,140,58"
-	},
-	darkelf: {
-		rule: "F[-X][+X]F-X",
-		turn: .6,
-		leaf: "126,82,186",
-		size: 4,
-		bark: "58,46,74",
-		grass: "98,76,138"
-	},
-	dwarf: {
-		rule: "F[+X][-X]F[+X][-X]X",
-		turn: 1.15,
-		leaf: "78,98,76",
-		size: 3.4,
-		bark: "84,70,58",
-		grass: "128,130,116"
-	},
-	orc: {
-		rule: "F[+X]F[-X]-X",
-		turn: .7,
-		leaf: null,
-		size: 0,
-		bark: "108,82,62",
-		grass: "158,110,66"
-	},
-	beast: {
-		rule: "F[+X][-X]FX",
-		turn: .62,
-		leaf: "196,118,46",
-		size: 5,
-		bark: "98,70,44",
-		grass: "186,154,82"
-	},
-	dragon: {
-		rule: "F[-X]F[+X]-X",
-		turn: .75,
-		leaf: "122,66,56",
-		size: 3,
-		bark: "78,62,60",
-		grass: "110,76,68"
-	},
-	angel: {
-		rule: "F[+X][-X]FX",
-		turn: .4,
-		leaf: "222,190,104",
-		size: 4.4,
-		bark: "178,162,134",
-		grass: "200,184,126"
-	},
-	demon: {
-		rule: "F[+X]F[-X]+X",
-		turn: .8,
-		leaf: "232,92,30",
-		size: 1.8,
-		bark: "52,34,32",
-		grass: "112,46,30"
-	},
-	undead: {
-		rule: "F[-X]F[+X]+X",
-		turn: .72,
-		leaf: null,
-		size: 0,
-		bark: "116,116,104",
-		grass: "112,118,98"
-	}
-};
 // src/ui/scatter.ts
-/** 조각마다 그리는 폭(px)과 어울리는 자리. 그림은 v-<종족>-<번호>.webp. hill: 마을 뒤쪽의 큰 지형, tall: 나무, mid: 연못이나 들판, low: 바위와 풀, mark: 종족을 나타내는 것 */
-var PIECES = [
-	{
-		n: 1,
-		w: 330,
-		at: "hill"
-	},
-	{
-		n: 2,
-		w: 330,
-		at: "hill"
-	},
-	{
-		n: 3,
-		w: 170,
-		at: "tall"
-	},
-	{
-		n: 4,
-		w: 175,
-		at: "mid"
-	},
-	{
-		n: 5,
-		w: 92,
-		at: "low"
-	},
-	{
-		n: 6,
-		w: 150,
-		at: "mark"
-	}
-];
 /** 노멀 맵 조명: 높이(high)에서 칸마다 표면이 향하는 방향을 구해, (lx, ly) 쪽 위에서 오는 빛을 얼마나 받는지 잰다. 평평한 땅이 0이고 -1(그늘)에서 1(볕)까지다. 가장자리는 반대쪽과 이어진다.
 rough: 칸마다의 거칠기(0 매끈함, 1 거침). 있으면 매끈한 곳에서 빛 쪽으로 기운 면이 더 반짝인다 */
 function lit(high, w, h, lx, ly, steep, rough) {
@@ -19226,28 +18788,6 @@ function noise(seed, w, h, size, times, ox = 0, oy = 0) {
 	}
 	return high;
 }
-/** 노이즈 지형: 마을 둘레 땅의 높이. w x h칸(한 칸 cell px)이고 0에서 1까지다. 건물이 서는 마을 안은 평평하고, 마을에서 멀수록 솟는다. 들어 올린 땅 밑이 비지 않게 화면 맨 아래는 다시 평평해진다. side, W, H는 scatter와 같다. flat: 강과 성벽이 지나는 줄들. 그 둘레는 평평하다 */
-function terrain(seed, w, h, cell, side, W, H, flat = []) {
-	const out = noise(`${seed}hill`, w, h, 34, 3);
-	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-		const a = (x - w / 2) * cell * 2 / W, b = (y - h / 2) * cell * 2 / H + side, u = (a + b) / 2, v = (b - a) / 2, away = Math.max(0, Math.min(1, (Math.max(-u, -v, u - side, v - side) - .2) / 2.2)), i = y * w + x;
-		out[i] = Math.max(0, Math.min(1, (out[i] - .55) * 1.5)) * away * away * (3 - 2 * away) * Math.min(1, (h - 1 - y) * cell / 200);
-		if (out[i] && flat.length) {
-			const n = Math.max(0, Math.min(1, (Math.min(...flat.map((l) => distance((x - w / 2) * cell, (y - h / 2) * cell, l)[0])) - 50) / 200));
-			out[i] *= n * n * (3 - 2 * n);
-		}
-	}
-	return out;
-}
-/** 높이 안개의 짙기(0~1). 낮은 골짜기와 강가에 고이고 언덕 위로 갈수록 옅다. 건물이 잘 보이게 마을 안은 거의 걷는다. hills는 terrain의 결과이고 나머지는 terrain과 같다 */
-function mist(seed, w, h, cell, side, W, H, hills, river) {
-	const out = noise(`${seed}fog`, w, h, 44, 3);
-	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-		const px = (x - w / 2) * cell, py = (y - h / 2) * cell, a = px * 2 / W, b = py * 2 / H + side, u = (a + b) / 2, v = (b - a) / 2, out1 = Math.max(.06, Math.min(1, .4 + Math.max(-u, -v, u - side, v - side) / 2)), i = y * w + x;
-		out[i] = Math.min(1, (Math.max(0, out[i] - .62) * 1.5 + .5 * Math.exp(-distance(px, py, river)[0] / 70)) * out1 * Math.exp(-hills[i] * 6));
-	}
-	return out;
-}
 /** 땅의 굴곡을 왼쪽 위에서 비춘 명암. w x h칸이고 -1(그늘)에서 1(볕)까지다. hills: 함께 비출 지형의 높이 */
 function relief(seed, w, h, hills, ox = 0, oy = 0) {
 	const high = noise(seed, w, h, 56, 4, ox, oy);
@@ -19264,76 +18804,6 @@ function relief(seed, w, h, hills, ox = 0, oy = 0) {
 		out[y * w + x] = Math.max(-1, out[y * w + x] - Math.max(0, sum / 4 - high[y * w + x]) * 2.5);
 	}
 	return out;
-}
-/** (x, y)가 선분들(lines) 가운데 하나에서 gap보다 가까운지 */
-var near = (x, y, lines, gap) => lines.some(([ax, ay, bx, by]) => {
-	const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-	return Math.hypot(x - ax - t * dx, y - ay - t * dy) < gap;
-});
-/** 덤불(bush)과 풀을 심을 자리. 길, 성벽, 건물을 비켜 여러 포기가 모여 난다. kind: 여러 모양 가운데 몇 번째인지. 먼 것부터 차례로 준다 */
-function sow(seed, side, halfW, halfH, W, H, rooms, kinds) {
-	let s = 23;
-	for (const c of seed) s = (s * 31 + c.charCodeAt(0)) % 0x7fffffff;
-	const rnd = () => (s = s * 48271 % 0x7fffffff) / 0x7fffffff, out = [];
-	for (let i = 0; i < 420; i++) {
-		const cx = (rnd() * 2 - 1) * halfW, cy = (rnd() * 2 - 1) * halfH, bush = i % 4 === 0;
-		for (let n = bush ? 1 : 3 + Math.floor(rnd() * 5); n; n--) {
-			const px = cx + (rnd() - .5) * 70, py = cy + (rnd() - .5) * 36, x = (px * 2 / W + py * 2 / H + side) / 2, y = (py * 2 / H + side - px * 2 / W) / 2;
-			if (near(x, y, rooms.roads, .75) || near(x, y, rooms.walls, .7) || distance(px, py, rooms.river)[0] < 44 || rooms.boxes.some(([bx, by, bw]) => Math.abs(px - bx) < bw / 2 + 12 && py < by + 12 && py > by - bw / 2 - 8)) continue;
-			out.push({
-				x,
-				y,
-				bush,
-				kind: Math.floor(rnd() * kinds)
-			});
-		}
-	}
-	return out.sort((a, b) => a.x + a.y - b.x - b.y);
-}
-var CORNER = 2.3;
-/** 조각을 세울 자리(마을 한 변이 side인 좌표). W, H: 거리 1의 화면 크기. 마을을 덮지 않고 서로 겹치지 않는다. 같은 도시는 늘 같은 모습이다. tall: 조각마다 폭에 대한 높이 */
-function scatter(seed, side, halfW, halfH, W, H, tall, rooms) {
-	let s = 7;
-	for (const c of seed) s = (s * 31 + c.charCodeAt(0)) % 0x7fffffff;
-	const rnd = () => (s = s * 48271 % 0x7fffffff) / 0x7fffffff, out = [];
-	const put = (n, x, y, w, room = 0) => {
-		const r = w / W * .42, px = (x - y) * W / 2, py = (x + y - side) * H / 2;
-		if (near(x, y, rooms.walls, r + .5) || near(x, y, rooms.roads, r + .7) || distance(px, py, rooms.river)[0] < 40 + w * .3) return;
-		const inside = x > -r && y > -r && x < side + r && y < side + r && Math.min(x, side - x) + Math.min(y, side - y) > CORNER - r;
-		if (inside && (n !== 5 && n !== 3 || rooms.boxes.some(([bx, by, bw, bh]) => Math.abs(px - bx) < (w + bw) / 2 + 4 && py + w * .17 > by - bh && py + w * .17 - w * tall(n) < by + 6))) return;
-		if (Math.abs(px) > halfW + w / 2 || py < -halfH - 40 || py > halfH + w) return;
-		const inner = Math.max(0, Math.abs(px) - w / 2), edge = Math.min((side * W / 2 - inner) / 2, (side - CORNER) * H / 2);
-		if (!inside && edge > 0 && py > 0 && py + r * H / 2 - w * tall(n) < edge - 10) return;
-		if (out.some((o) => Math.hypot(o.x - x, o.y - y) < (r + o.w / W * .42) * .95 + room)) return;
-		out.push({
-			n,
-			x,
-			y,
-			w,
-			flip: (n === 3 || n === 5) && rnd() < .5
-		});
-	};
-	const any = (at) => {
-		const l = PIECES.filter((p) => p.at === at);
-		return l[Math.floor(rnd() * l.length)];
-	};
-	put(1, -1.7, side * .3 - 1.2, 330);
-	put(2, side * .3 - .6, -2.1, 330);
-	put(6, side + 1.5, side * .55, 150);
-	put(6, side * .1, side + 1.5, 150);
-	put(4, side + 1.1, side + 1.3, 175);
-	const reach = (halfW / (W / 2) + halfH / (H / 2)) / 2 + 2;
-	for (let i = 0; i < 1400; i++) {
-		const x = side / 2 + (rnd() * 2 - 1) * reach, y = side / 2 + (rnd() * 2 - 1) * reach;
-		const gap = Math.max(-x, -y, x - side, y - side), back = x + y < side * .7, roll = rnd();
-		const p = any(gap < .9 ? "low" : back && gap > 1.6 && roll < .45 ? "hill" : roll < .62 ? "tall" : roll < .7 ? "mid" : roll < .72 ? "mark" : "low");
-		put(p.n, x, y, p.w * (.8 + rnd() * .35), back ? 0 : rnd() * .9);
-	}
-	for (let i = 0; i < 700; i++) {
-		const n = rnd() < .4 ? 3 : 5;
-		put(n, rnd() * side, rnd() * side, (n === 3 ? 120 : 70) * (.8 + rnd() * .35), .5 + rnd());
-	}
-	return out.sort((a, b) => a.x + a.y - b.x - b.y);
 }
 // src/ui/paint.ts
 /** 빈 캔버스 */
@@ -19383,90 +18853,6 @@ function stamp(k, x0, y0, x1, y1, paint) {
 	paint(q);
 	return (to, x, y) => to.drawImage(c, x + x0 - 2, y + y0 - 2, c.width / k, c.height / k);
 }
-var grown = /* @__PURE__ */ new Map();
-/** 종족의 땅에 나는 덤불(L-시스템)과 풀(베지어 곡선) */
-function sprigs(race, k) {
-	const key = `${race}${k}`, old = grown.get(key);
-	if (old) return old;
-	const flora = FLORA[race] ?? FLORA.human, text = grow("X", { X: flora.rule }, 4), curve = (q, [x0, y0, cx, cy, x1, y1, wide], color) => {
-		q.strokeStyle = color;
-		q.lineWidth = wide;
-		q.beginPath();
-		q.moveTo(x0, y0);
-		q.quadraticCurveTo(cx, cy, x1, y1);
-		q.stroke();
-	};
-	const made = {
-		bushes: Array.from({ length: 6 }, (_, n) => {
-			const p = plant(text, flora.turn, 3.6 + n % 3 * .7, n + 1);
-			return stamp(k, -45, -p.tall - 8, 45, 8, (q) => {
-				q.lineCap = "round";
-				q.fillStyle = "rgba(10,14,10,.3)";
-				q.beginPath();
-				q.ellipse(6, 1, 20, 6, 0, 0, 7);
-				q.fill();
-				for (const l of p.lines) curve(q, l, `rgb(${flora.bark})`);
-				if (flora.leaf) p.leaves.forEach(([x, y], i) => {
-					const up = Math.max(0, Math.min(1, .35 - y / p.tall * .4 - x / 60 + i * 7 % 10 / 20));
-					q.fillStyle = `rgb(${flora.leaf.split(",").map((v) => Math.round(Number(v) * (.42 + up * .62)))})`;
-					q.beginPath();
-					q.ellipse(x, y, flora.size * .42, flora.size * .2, i * 2.4, 0, 7);
-					q.fill();
-				});
-			});
-		}),
-		tufts: Array.from({ length: 6 }, (_, n) => stamp(k, -10, -16, 10, 3, (q) => {
-			q.lineCap = "round";
-			for (let i = 0; i < 9; i++) {
-				const lean = (i - 4) * 1.5 + (n * 7 + i * 5) % 4 - 1.5, high = 7 + (n * 5 + i * 3) % 7;
-				curve(q, [
-					(i - 4) * .9,
-					0,
-					(i - 4) * .9,
-					-high * .7,
-					lean,
-					-high,
-					1.1
-				], `rgb(${flora.grass.split(",").map((v) => Math.round(Number(v) * (.55 + i * 4 % 9 * .05)))})`);
-			}
-		}))
-	};
-	grown.set(key, made);
-	return made;
-}
-/** 평평하게 그린 땅의 화소를 높이만큼 위로 옮긴다. 먼 줄부터 옮겨 앞 언덕이 뒤를 가리고, 벌어진 틈은 같은 화소로 메운다. hills: 한 칸이 cell px인 w x h의 높이, k: 1px의 화소 수, (l, t): 왼쪽 위의 좌표. 자리마다 얼마나 솟았는지(px) 재는 함수를 준다 */
-function heave(g, hills, w, h, cell, high, k, l, t) {
-	const { width, height } = g.canvas, image = g.getImageData(0, 0, width, height), dots = new Uint32Array(image.data.buffer), done = new Int32Array(width).fill(-1), line = new Float32Array(w + 1);
-	for (let y = 0; y < height; y++) {
-		const v = y / k / cell, j = Math.min(h - 1, Math.floor(v)), m = Math.min(h - 1, j + 1), b = v - j;
-		for (let i = 0; i <= w; i++) {
-			const x = Math.min(w - 1, i);
-			line[i] = (hills[j * w + x] * (1 - b) + hills[m * w + x] * b) * high * k;
-		}
-		for (let x = 0; x < width; x++) {
-			const u = x / k / cell, i = Math.min(w - 1, Math.floor(u)), up = line[i] + (line[i + 1] - line[i]) * (u - i), to = Math.max(0, Math.round(y - up));
-			if (to === y && done[x] === y - 1) {
-				done[x] = y;
-				continue;
-			}
-			const dot = dots[y * width + x];
-			for (let n = Math.min(to, done[x] + 1); n <= to; n++) dots[n * width + x] = dot;
-			done[x] = to;
-		}
-	}
-	g.putImageData(image, 0, 0);
-	return (x, y) => (hills[Math.max(0, Math.min(h - 1, Math.floor((y - t) / cell))) * w + Math.max(0, Math.min(w - 1, Math.floor((x - l) / cell)))] ?? 0) * high;
-}
-/** 높이 안개: 땅에서 멀어질수록 옅어지는 안개의 막을 줄마다 한 장씩 세운다. 물체와 번갈아 그리면 밑동만 잠기고 꼭대기는 솟는다. wet: 칸마다의 짙기, color: 칸마다의 색. j번째 줄의 막을 그리는 함수를 준다 */
-function veils(wet, w, h, cell, l, t, width, color) {
-	const ROWS = 9, [c, q] = sheet(w, h * ROWS), image = q.createImageData(w, h * ROWS);
-	for (let j = 0; j < h; j++) for (let x = 0; x < w; x++) {
-		const i = j * w + x, rgb = color(i).split(",").map(Number);
-		for (let n = 1; n < 8; n++) image.data.set([...rgb, wet[i] * Math.exp(-Math.max(0, 6 - n) / 2) * 34], ((j * ROWS + n) * w + x) * 4);
-	}
-	q.putImageData(image, 0, 0);
-	return (g, j) => g.drawImage(c, 0, j * ROWS, w, ROWS, l, t + j * cell - 7 * cell, width, ROWS * cell);
-}
 /** 부드러운 그림자: 윤곽(cast)을 오른쪽 아래로 눕혀 작은 캔버스에 모으고, 크게 늘려 끝이 번지게 깐다(lay). 더 작은 것이 더 넓게 번진다 */
 function shadows(l, t, width, height) {
 	const [c, sq] = sheet(width / 4, height / 4);
@@ -19513,1066 +18899,440 @@ function spread(hot, to, d) {
 		from = c;
 	}
 }
-// src/ui/Scenery.tsx
-/** 멀리 있는 것을 덮는 옅은 안개의 색 */
-var HAZE = {
-	human: "190,214,226",
-	elf: "178,212,190",
-	darkelf: "74,58,104",
-	dwarf: "196,208,220",
-	orc: "222,176,140",
-	beast: "236,206,150",
-	dragon: "170,150,150",
-	angel: "244,238,214",
-	demon: "110,34,22",
-	undead: "132,148,142"
-};
-/** 밟아 다져진 길과 마당의 색 */
-var ROAD = {
-	human: "214,190,150",
-	elf: "206,206,150",
-	darkelf: "150,122,196",
-	dwarf: "196,196,200",
-	orc: "176,96,62",
-	beast: "232,204,140",
-	dragon: "150,74,58",
-	angel: "255,250,236",
-	demon: "168,58,34",
-	undead: "156,168,156"
-};
-/** 종족마다의 하늘: [높은 하늘, 햇빛]. 하늘 사진(HDRI) 대신 색으로 둘러싼 빛을 낸다. 볕은 햇빛색을, 그늘은 하늘색을 받고, 지평선은 안개색(HAZE)이다 */
-var SKY = {
-	human: [[
-		74,
-		128,
-		190
-	], [
-		255,
-		240,
-		205
-	]],
-	elf: [[
-		70,
-		140,
-		150
-	], [
-		244,
-		250,
-		200
-	]],
-	darkelf: [[
-		26,
-		16,
-		58
-	], [
-		196,
-		160,
-		255
-	]],
-	dwarf: [[
-		96,
-		122,
-		156
-	], [
-		255,
-		236,
-		210
-	]],
-	orc: [[
-		150,
-		74,
-		52
-	], [
-		255,
-		206,
-		160
-	]],
-	beast: [[
-		104,
-		148,
-		190
-	], [
-		255,
-		228,
-		170
-	]],
-	dragon: [[
-		58,
-		40,
-		52
-	], [
-		255,
-		176,
-		130
-	]],
-	angel: [[
-		92,
-		150,
-		220
-	], [
-		255,
-		250,
-		225
-	]],
-	demon: [[
-		44,
-		10,
-		14
-	], [
-		255,
-		140,
-		90
-	]],
-	undead: [[
-		52,
-		66,
-		66
-	], [
-		214,
-		232,
-		214
-	]]
-};
-/** 땅의 거칠기. 대리석, 젖은 늪, 화산암과 수정 동굴은 매끈하고 흙과 풀은 거칠다 */
-var ROUGH = {
-	human: .9,
-	elf: .8,
-	darkelf: .5,
-	dwarf: .65,
-	orc: .95,
-	beast: .95,
-	dragon: .5,
-	angel: .4,
-	demon: .55,
-	undead: .5
-};
-var CELL$1 = 8, RISE$1 = 100;
-var W$2 = 96, H$2 = 48, side = 20;
-/** 건물이 화면에서 차지하는 자리 [가운데, 바닥, 폭, 높이]와 길. 마을 안의 바위와 풀은 여기를 비켜 선다 */
-var rooms = (plan) => ({
-	boxes: Object.entries(plan.spots).flatMap(([id, l]) => l.map((p) => {
-		const s = building(id).size;
-		return [
-			(p.x - p.y) * W$2 / 4,
-			(p.x + p.y + 2 * s - 40) * H$2 / 4,
-			s * W$2 / 2,
-			s * W$2 / 2
-		];
-	})),
-	roads: plan.roads.map((r) => r.map((n) => n / 2)),
-	walls: plan.walls.map((a, i) => {
-		const b = plan.walls[(i + 1) % plan.walls.length];
-		return [
-			a.x / 2,
-			a.y / 2,
-			b.x / 2,
-			b.y / 2
-		];
-	}),
-	river: plan.river
-});
-/** 숲과 바위까지 빛나는 종족. 나머지는 단풍이나 짚이 빛나 보이지 않게 건물의 불빛만 번진다 */
-var WILD = [
-	"demon",
-	"dragon",
-	"darkelf",
-	"orc",
-	"dwarf"
-];
-/** 이어 붙여 빛을 입힌 땅. 계산이 무거워 마지막 종족의 것을 남겨 두고 다시 쓴다 */
-var last = null;
-function soilOf(race, ground) {
-	if (last?.race === race) return last.m;
-	const n = ground.naturalWidth, m = document.createElement("canvas");
-	m.width = m.height = n * 2;
-	const q = m.getContext("2d");
-	for (const [x, y] of [
-		[1, 1],
-		[-1, 1],
-		[1, -1],
-		[-1, -1]
-	]) {
-		q.setTransform(x, 0, 0, y, x < 0 ? n * 2 : 0, y < 0 ? n * 2 : 0);
-		q.drawImage(ground, 0, 0);
-	}
-	const skin = q.getImageData(0, 0, n * 2, n * 2), d = skin.data, high = new Float32Array(n * n * 4), rough = new Float32Array(n * n * 4), base = ROUGH[race] ?? .9;
-	for (let i = 0; i < high.length; i++) high[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 765;
-	for (let i = 0; i < high.length; i++) {
-		const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], top = Math.max(r, g, b);
-		rough[i] = Math.min(1, base * (.7 + (top ? (top - Math.min(r, g, b)) / top : 1)));
-	}
-	lit(high, n * 2, n * 2, -.7, 0, 5, rough).forEach((s, i) => {
-		const f = 1 + s * .22;
-		for (let k = 0; k < 3; k++) d[i * 4 + k] = d[i * 4 + k] * f;
-	});
-	q.putImageData(skin, 0, 0);
-	last = {
-		race,
-		m
+// src/ui/terrain.ts
+var SIDE = 512, CELLS = 8, SLOT = 256, NOISE = 256, WIDE$1 = 48;
+var COMMON = `#version 300 es
+precision highp float; precision highp sampler2DArray;
+uniform float time, night, dim, calm; uniform vec2 from, span; uniform sampler2D wave;
+vec3 dusk(vec3 c) { float l = dot(c, vec3(.3, .59, .11)); return mix(c, mix(vec3(l), c, .55) * vec3(.42, .54, .80), dim); }
+`;
+var QUAD = `${COMMON}
+out vec2 p; void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1); p = from + q * span; gl_Position = vec4(q.x * 2. - 1., 1. - q.y * 2., 0, 1); }`;
+var LAND$1 = `${COMMON}
+in vec2 p; out vec4 color;
+uniform sampler2DArray ground; uniform sampler2D field, landA, landB; uniform vec2 world, eye, look;
+vec2 dx, dy;
+/* 같은 그림이 되풀이되어 보이지 않게 자리마다 다르게 민 두 장을 섞는다 */
+vec3 tile(float n, vec2 p, float side) {
+  float k = texture(wave, p / 1700.).b * 9., a = floor(k), f = k - a; vec2 u = p / side, oa = sin(vec2(3, 7) * a), ob = sin(vec2(3, 7) * (a + 1.));
+  vec3 ca = textureGrad(ground, vec3(u + oa, n), dx / side, dy / side).rgb, cb = textureGrad(ground, vec3(u + ob, n), dx / side, dy / side).rgb;
+  return mix(ca, cb, smoothstep(.2, .8, f - .1 * dot(ca - cb, vec3(1))));
+}
+/* 물결 마루에서 잠깐씩 빛나는 점들. 가로로 길쭉하고, 점마다 다른 때에 켜졌다 꺼진다 */
+float glint(vec2 p, vec2 size, float rate) {
+  vec2 q = p / size, c = floor(q), g = fract(q) - .5; vec3 r = fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(419.2, 371.9)))) * 43758.5453);
+  g -= (r.xy - .5) * vec2(.3, .5); return exp(-dot(g * vec2(3.4, 5.), g * vec2(3.4, 5.))) * pow(.5 + .5 * sin(time * rate * (.6 + r.z) + r.x * 40.), 10.) * step(.35, r.y);
+}
+vec2 rip(vec2 u) { return texture(wave, u).rg * 2. - 1.; }
+void main() {
+  dx = dFdx(p); dy = dFdy(p);
+  vec2 bent = p + (rip(p / 540.) * 16. + rip(p / 230.) * 7.) * calm; vec4 f = texture(field, (bent / 20. + .5) / vec2(textureSize(field, 0))), la = texture(landA, p / world), lb = texture(landB, p / world);
+  float w[8] = float[](la.r, la.g, la.b, la.a, lb.r, lb.g, lb.b, lb.a), n1 = texture(wave, p / 2900.).b, n2 = texture(wave, p / 760.).b, n3 = texture(wave, p / 170.).a;
+  float speed = length(f.zw), sea = 1. - smoothstep(.03, .1, speed), snow = w[0], ice = w[1], swamp = w[6], lava = w[7], total = 0.;
+  float d = f.r + ((n2 - .5) * 22. + (n3 - .5) * 10.) * calm;
+  vec2 t = 24. / vec2(textureSize(field, 0)) / 20., u = (p / 20. + .5) / vec2(textureSize(field, 0));
+  vec2 slope = vec2(texture(field, u + vec2(t.x, 0)).g - texture(field, u - vec2(t.x, 0)).g, texture(field, u + vec2(0, t.y)).g - texture(field, u - vec2(0, t.y)).g) * 7. + rip(p / 620.) * .16;
+  float bare = clamp((n2 - .66) * 2.6 + (n3 - .5) * .8 + length(slope) * .5 - .2 + smoothstep(34., 2., d + (n3 - .5) * 30.) * 1.1, 0., 1.);
+  vec3 c = vec3(0);
+  for (int i = 0; i < 8; i++) if (w[i] > .02) {
+    vec3 a = tile(float(i * 2), p, 330.), b = a;
+    if (bare > .02) { b = tile(float(i * 2 + 1), p, 300.); a = mix(a, b, smoothstep(.25, .75, bare + (dot(b - a, vec3(.5))) * .9)); }
+    c += a * w[i]; total += w[i];
+  }
+  c /= max(total, .01);
+  // 바닷가의 모래
+  if (sea > .01 && d < 90. && lava + ice + snow < .9) c = mix(c, tile(10., p, 300.) * vec3(.95, .93, .9), sea * smoothstep(80., 30., d + (n3 - .5) * 40.) * (1. - lava - ice - snow));
+  // 넓게 달라지는 빛깔, 비탈의 볕과 그늘, 지나가는 구름의 그림자
+  c *= mix(.8, 1.18, n1); c = mix(c, c * vec3(1.13, 1.02, .76), smoothstep(.5, .75, texture(wave, p / 1500. + .37).b) * .5 * (1. - snow - ice));
+  vec3 sun = normalize(vec3(-.5, -.6, .75)); float shade = dot(normalize(vec3(-slope, 1)), sun) / sun.z; c *= clamp(mix(1., shade, .8), .66, 1.45);
+  float cloud = smoothstep(.45, .85, textureLod(wave, p / 5200. + time * vec2(.0022, .0013), 3.).b); c *= 1. - .18 * cloud;
+  c *= mix(.62, 1., smoothstep(-4., 14., d));
+  c = dusk(mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.16));
+  if (d < 6.) {
+    float z = clamp(-d / mix(130., 48., smoothstep(.4, .9, speed)), 0., 1.); vec2 go = sea > .5 ? vec2(.1, .06) : f.zw, q = p / 210.;
+    float a = fract(time * .22), b = fract(a + .5), m = abs(1. - 2. * a);
+    vec2 flow = mix(rip(q - go * a * 1.1), rip(q - go * b * 1.1 + .37), m), n = flow * .9 + rip(p / 97. + time * vec2(.016, .011) - go * time * .05) * .7 + rip(p / 43. - time * vec2(.021, -.017) - go * time * .09) * .55;
+    vec3 shallow = vec3(.25, .42, .38), deep = vec3(.035, .145, .19);
+    shallow = mix(shallow, vec3(.22, .25, .13), swamp); deep = mix(deep, vec3(.06, .085, .045), swamp); shallow = mix(shallow, vec3(.42, .62, .68), max(ice, snow)); deep = mix(deep, vec3(.05, .2, .29), max(ice, snow)); deep = mix(deep, vec3(.02, .1, .17), sea * .7);
+    vec3 v = dusk(mix(shallow, deep, 1. - exp(-z * 3.4))); v = mix(c * mix(vec3(.75, .9, .88), vec3(1), .3), v, smoothstep(0., .42, z + .03));
+    // 하늘이 비친 빛
+    float face = clamp(.5 + n.y * .55 - n.x * .25, 0., 1.); v = mix(v, mix(vec3(.58, .71, .8), vec3(.13, .19, .33), night), (.1 + .3 * face * face) * smoothstep(0., .3, z));
+    // 윤슬: 볕은 넓게, 달빛은 세로로 긴 길을 이루어 물결의 마루마다 반짝인다
+    vec2 s = (p - eye) / look; float day = .3 + 1.1 * exp(-dot((s - vec2(.25, -.3)) * vec2(1.3, 1.), (s - vec2(.25, -.3)) * vec2(1.3, 1.)) * 1.6), moon = .1 + 1.25 * exp(-pow((s.x - .12 + n.x * .12) / .3, 2.)) * (.55 + .45 * exp(-s.y * s.y));
+    float light = mix(day * (1. - .7 * cloud), moon, night), fine = length(dx) < .9 ? 1. : .35; // 멀리서 보면 점이 뭉개지므로 줄인다
+    vec2 o = p + n * 5.; float swell = smoothstep(.35, .75, texture(wave, p / vec2(310., 120.) + time * vec2(.012, .02) - go * time * .03).a), crest = smoothstep(.1, .9, dot(n, vec2(-.3, -.8)));
+    float spark = (glint(o, vec2(9., 4.5), 3.1) + glint(o + 31., vec2(6., 3.2), 4.3) * .8 + glint(o * .9 + 77., vec2(14., 6.), 2.2)) * (.25 + 1.3 * swell) * fine * light * 1.5 + crest * (.05 + .16 * swell) * light; spark *= smoothstep(.02, .25, z);
+    v += mix(vec3(1., .94, .78), vec3(.74, .86, 1.), night) * spark;
+    // 물가의 거품과 밀려오는 파도
+    float lap = smoothstep(7., 1., abs(-d - 6. - 4. * sin(time * .8 + n2 * 20.))) * smoothstep(.42, .62, n3 + .1), roll = smoothstep(.8, 1., fract(-d / 62. + time * .11 + n2 * 1.4)) * smoothstep(210., 20., -d) * smoothstep(.4, .65, texture(wave, p / 130. + time * .01).a) * sea;
+    v = mix(v, mix(vec3(.9, .95, .95), vec3(.3, .38, .54), night), clamp(lap * mix(.14, .6, sea) + roll * .55 + smoothstep(.5, .9, speed) * smoothstep(.55, .8, texture(wave, p / 74. - go * time * .2).a) * .1, 0., .8) * (1. - swamp * .8));
+    // 얼음 땅의 물에는 얼음이 떠 있고, 용암 땅에는 용암이 흐른다
+    float floe = smoothstep(.5, .56, texture(wave, p / 330. + time * .0012).b + (.3 - z) * .25) * max(ice, snow * .7); v = mix(v, dusk(vec3(.8, .88, .93)) * (.9 + .15 * n3), floe * smoothstep(0., .1, z));
+    float hot = smoothstep(.36, .62, texture(wave, p / 190. - go * time * .012 + flow * .05).a + .12 * sin(time * .7 + n2 * 12.)); v = mix(v, mix(vec3(.13, .035, .02), vec3(1., .42, .07), hot) + vec3(.5, .2, .02) * hot * hot, lava);
+    c = mix(c, v, smoothstep(3., -4., d));
+  }
+  c += vec3(.5, .13, .02) * lava * smoothstep(50., 0., d) * smoothstep(-3., 3., d) * .6;
+  // 세계의 끝은 짙은 물빛으로 잠긴다
+  float rim = min(min(p.x, p.y), min(world.x - p.x, world.y - p.y)); c = mix(mix(vec3(.05, .13, .17), vec3(.03, .06, .11), night), c, smoothstep(-10., 130., rim));
+  color = vec4(c, 1);
+}`;
+var TREES = `${COMMON}
+layout(location = 0) in vec4 box; layout(location = 1) in vec4 kind; uniform float veil; out vec2 uv; flat out vec2 slot; out float leaf; flat out float seed;
+void main() {
+  float h = float(gl_VertexID >> 1) / 6., x = float(gl_VertexID & 1) - .5, sway = kind.z, wind = texture(wave, box.xy / 2600. - time * vec2(.018, .01)).b; seed = box.x * .37 + box.y * .11;
+  float gust = smoothstep(.3, .75, wind), bend = sway * pow(h, 1.6) * (gust * .09 + .05 * (.35 + gust) * sin(time * 1.5 + seed) + .012 * sin(time * 3.7 + seed * 2.3));
+  vec2 at = vec2(x * box.z + bend * box.w, -h * box.w); if (veil > .5) at = vec2(at.x + h * box.w * .46, -h * box.w * .26 + 2.);
+  vec2 q = (box.xy + at - from) / span; gl_Position = vec4(q.x * 2. - 1., 1. - q.y * 2., 0, 1);
+  slot = vec2(mod(kind.x, ${CELLS}.), floor(kind.x / ${CELLS}.)); uv = vec2(.5 + x * kind.w, 1. - h * kind.y); leaf = sway * smoothstep(.2, .5, h);
+}`;
+var LEAF = `${COMMON}
+in vec2 uv; flat in vec2 slot; in float leaf; flat in float seed; uniform sampler2D art; uniform float veil; out vec4 color;
+void main() {
+  vec2 u = uv + (texture(wave, uv * 1.7 + seed + time * vec2(.11, .07)).rg - .5) * leaf * .034; vec2 at = (slot + clamp(u, .012, .988)) / ${CELLS}.;
+  if (veil > .5) { color = vec4(0, 0, 0, texture(art, at, 2.).a * mix(.42, .3, night)); return; }
+  vec4 c = texture(art, at, -.7); c *= min(1.7, 1. / max(c.a, .01)); // 잔잎이 작게 보일 때 흐려지지 않게 한다
+  float glint = (texture(wave, uv * 1.1 + seed - time * .05).b - .5) * leaf * .35;
+  color = vec4(dusk(mix(vec3(dot(c.rgb, vec3(.3, .59, .11))), c.rgb, 1. + .3 * step(.01, leaf)) * (1.12 + glint)), c.a);
+}`;
+/** 가장자리가 이어지는 무늬. rg: 물결의 기울기, b: 큰 얼룩, a: 잔 얼룩(모두 0~255) */
+function pattern() {
+	const N = NOISE, rnd = (i, j, n) => {
+		let v = Math.imul(i + 1, 374761393) ^ Math.imul(j + 1, 668265263) ^ Math.imul(n + 1, 0x4bf19f61);
+		v = Math.imul(v ^ v >>> 13, 0x41c64e6d);
+		return ((v ^ v >>> 16) >>> 0) / 4294967296;
 	};
-	return m;
-}
-/** 블렌더로 돌, 기와, 나무판을 쌓아 구운 흑백 재질(x-*.jpg)에 종족의 색을 입힌다. metal: 금속이면 밝은 곳이 더 반짝인다 */
-function surface(color, skin, metal = false) {
-	const c = document.createElement("canvas"), q = c.getContext("2d"), n = c.width = c.height = 512, base = color.split(",").map(Number);
-	if (!skin) {
-		q.fillStyle = `rgb(${color})`;
-		q.fillRect(0, 0, n, n);
-		return c;
+	const cloud = (first, times, seed) => {
+		const out = new Float32Array(N * N);
+		let sum = 0;
+		for (let o = 0, k = first, a = 1; o < times; o++, k *= 2, a *= .5) {
+			sum += a;
+			for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+				const u = x * k / N, v = y * k / N, i = Math.floor(u), j = Math.floor(v), s = (u - i) ** 2 * (3 - 2 * (u - i)), t = (v - j) ** 2 * (3 - 2 * (v - j)), r = (i, j) => rnd(i % k, j % k, seed + o);
+				out[y * N + x] += a * ((r(i, j) * (1 - s) + r(i + 1, j) * s) * (1 - t) + (r(i, j + 1) * (1 - s) + r(i + 1, j + 1) * s) * t);
+			}
+		}
+		const lo = out.reduce((m, v) => Math.min(m, v)), hi = out.reduce((m, v) => Math.max(m, v));
+		return out.map((v) => (v - lo) / (hi - lo));
+	};
+	const swell = cloud(6, 4, 1), large = cloud(4, 5, 20), fine = cloud(10, 4, 40), px = new Uint8Array(N * N * 4);
+	for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+		const i = y * N + x, at = (x, y) => swell[(y + N) % N * N + (x + N) % N], tilt = (v) => 127.5 + Math.max(-1, Math.min(1, v * 7)) * 127.5;
+		px.set([
+			tilt(at(x + 1, y) - at(x - 1, y)),
+			tilt(at(x, y + 1) - at(x, y - 1)),
+			large[i] * 255,
+			fine[i] * 255
+		], i * 4);
 	}
-	q.drawImage(skin, 0, 0, n, n);
-	const image = q.getImageData(0, 0, n, n), d = image.data;
-	for (let i = 0; i < d.length; i += 4) {
-		const v = d[i] / 168, shine = Math.max(0, v - 1) * (metal ? 190 : 40);
-		for (let k = 0; k < 3; k++) d[i + k] = base[k] * v + shine;
-	}
-	q.putImageData(image, 0, 0);
-	return c;
+	return px;
 }
-/** width, height: 확대하기 전의 풍경 전체의 크기(px). casts: 그림자를 드리울 건물들 [그림, 가운데 x, 바닥 y, 폭, 높이]의 JSON. 글자로 받아야 값이 같을 때 다시 그리지 않는다. glow: 건물 위에 덮는 빛 번짐(블룸)의 캔버스 */
-var Scenery = import_react.memo(function Scenery({ race, age, level, seed, plan, casts, glow, width, height, zoom }) {
-	const ref = import_react.useRef(null);
-	const k = Math.min(zoom * Math.min(devicePixelRatio, 2), Math.sqrt(9e6 / (width * height)));
-	import_react.useEffect(() => {
-		let gone = false;
-		const homes = JSON.parse(casts);
-		Promise.all([
-			Promise.all([load$1(`vg-${race}.jpg`), ...PIECES.map((p) => load$1(`v-${race}-${p.n}.webp`))]),
-			Promise.all(homes.map((h) => load$1(h[0]))),
-			Promise.all([
-				"wall",
-				"roof",
-				"wood"
-			].map((x) => load$1(`x-${x}.jpg`)))
-		]).then(([[ground, ...art], faces, [stone, tiles, planks]]) => {
-			const c = ref.current;
-			if (gone || !c) return;
-			c.width = Math.round(width * k);
-			c.height = Math.round(height * k);
-			const g = c.getContext("2d");
-			g.setTransform(k, 0, 0, k, c.width / 2, c.height / 2);
-			const l = -width / 2, t = -height / 2;
-			if (ground) {
-				const n = ground.naturalWidth, m = soilOf(race, ground);
-				const p = g.createPattern(m, "repeat"), a = 192 / n;
-				p.setTransform(new DOMMatrix([
-					a,
-					a * H$2 / W$2,
-					-a,
-					a * H$2 / W$2,
-					0,
-					0
-				]));
-				g.fillStyle = p;
-				g.fillRect(l, t, width, height);
-			}
-			const [sky, sun] = SKY[race] ?? SKY.human, shade = sky.map((n) => n * .16);
-			const rw = Math.ceil(width / CELL$1), rh = Math.ceil(height / CELL$1), hills = terrain(seed, rw, rh, CELL$1, side, W$2, H$2, [plan.river, [...plan.walls, plan.walls[0]].map((p) => [(p.x - p.y) * W$2 / 4, (p.x + p.y - 40) * H$2 / 4])]), soil = document.createElement("canvas");
-			soil.width = rw;
-			soil.height = rh;
-			const sg = soil.getContext("2d"), px = sg.createImageData(rw, rh);
-			relief(seed, rw, rh, hills).forEach((n, i) => px.data.set(n > 0 ? [...sun, n * 90] : [...shade, -n * 105], i * 4));
-			sg.putImageData(px, 0, 0);
-			g.imageSmoothingQuality = "high";
-			g.drawImage(soil, l, t, width, height);
-			const road = ROAD[race] ?? ROAD.human, bare = road.split(",").map(Number);
-			hills.forEach((n, i) => px.data.set([...bare, Math.max(0, n - .35) * 150], i * 4));
-			sg.putImageData(px, 0, 0);
-			g.drawImage(soil, l, t, width, height);
-			for (const [x, y, rx, ry] of plan.yards) {
-				g.save();
-				g.translate((x - y) * W$2 / 4, (x + y - 40) * H$2 / 4);
-				g.scale(1, ry / rx);
-				const d = g.createRadialGradient(0, 0, rx * .35, 0, 0, rx);
-				d.addColorStop(0, `rgba(${road},.3)`);
-				d.addColorStop(1, `rgba(${road},0)`);
-				g.fillStyle = d;
-				g.beginPath();
-				g.arc(0, 0, rx, 0, 7);
-				g.fill();
-				g.restore();
-			}
-			g.save();
-			g.transform(W$2 / 4, H$2 / 4, -24, H$2 / 4, 0, -side * H$2 / 2);
-			g.lineCap = g.lineJoin = "round";
-			g.strokeStyle = `rgba(${road},.1)`;
-			for (const thick of [
-				3,
-				2.6,
-				2.2,
-				1.8,
-				1.4
-			]) for (const wide of [1, .6]) {
-				g.lineWidth = thick * wide;
-				g.beginPath();
-				for (const [x1, y1, x2, y2, w] of plan.roads) if (w === wide) {
-					g.moveTo(x1, y1);
-					g.lineTo(x2, y2);
-				}
-				g.stroke();
-			}
-			g.restore();
-			const rise = heave(g, hills, rw, rh, CELL$1, RISE$1, k, l, t);
-			g.save();
-			g.lineJoin = "round";
-			g.beginPath();
-			for (const [x, y] of plan.river) g.lineTo(x, y);
-			for (const [thick, a] of [
-				[86, .1],
-				[78, .14],
-				[70, .2]
-			]) {
-				g.lineWidth = thick;
-				g.strokeStyle = `rgba(28,20,12,${a})`;
-				g.stroke();
-			}
-			g.globalCompositeOperation = "destination-out";
-			for (const [thick, a] of [
-				[62, .35],
-				[58, .5],
-				[54, 1]
-			]) {
-				g.lineWidth = thick;
-				g.strokeStyle = `rgba(0,0,0,${a})`;
-				g.stroke();
-			}
-			g.restore();
-			const leafy = (i, flip) => {
-				const c = document.createElement("canvas"), w = c.width = i.naturalWidth, h = c.height = i.naturalHeight, q = c.getContext("2d"), x = flip ? w * .75 : w * .25;
-				q.drawImage(i, 0, 0);
-				q.globalCompositeOperation = "source-atop";
-				const d = q.createRadialGradient(x, h * .15, 0, x, h * .15, Math.max(w, h) * .75);
-				d.addColorStop(0, `rgba(${sun},.34)`);
-				d.addColorStop(1, `rgba(${sun},0)`);
-				q.fillStyle = d;
-				q.fillRect(0, 0, w, h);
-				return c;
-			};
-			const style = STYLES[race] ?? STYLES.human, tile = (i) => g.createPattern(i, "repeat");
-			const stuff = {
-				wall: tile(surface(style.wall, stone)),
-				roof: tile(surface(style.roof, tiles, style.metal)),
-				wood: tile(surface(style.stakes ? style.wall : "122,92,64", planks)),
-				trim: `rgb(${style.wall})`,
-				dark: "#120d0a"
-			};
-			const draw = (g, { at, light, stuff: kind }) => {
-				const a = at[0], b = at[1], d = at[3], fill = stuff[kind], ys = at.map((p) => p[1]), high = Math.min(...ys), low = Math.max(...ys);
-				g.beginPath();
-				for (const [x, y] of at) g.lineTo(x, y);
-				g.closePath();
-				if (typeof fill !== "string") {
-					const w = Math.hypot(b[0] - a[0], (b[1] - a[1]) * 2) || 1, h = Math.hypot(d[0] - a[0], d[1] - a[1]) || 1, k = .18;
-					fill.setTransform(new DOMMatrix([
-						(b[0] - a[0]) / w * k,
-						(b[1] - a[1]) / w * k,
-						(a[0] - d[0]) / h * k,
-						(a[1] - d[1]) / h * k,
-						d[0],
-						d[1]
-					]));
-				}
-				g.fillStyle = fill;
-				g.fill();
-				if (kind === "dark") return;
-				const e = g.createLinearGradient(0, high, 0, low + .1), dim = (1 - light) * .4;
-				e.addColorStop(0, `rgba(24,18,12,${dim})`);
-				e.addColorStop(1, `rgba(24,18,12,${dim + .2})`);
-				g.fillStyle = e;
-				g.fill();
-				if (light > .6) {
-					g.fillStyle = `rgba(${sun},${(light - .6) * .5})`;
-					g.fill();
-				}
-			};
-			g.save();
-			g.lineJoin = "round";
-			g.strokeStyle = "rgba(10,14,10,.13)";
-			g.beginPath();
-			for (const p of plan.walls) {
-				const x = (p.x - p.y) * W$2 / 4, y = (p.x + p.y - 40) * H$2 / 4;
-				g.lineTo(x + 2, y + 2);
-			}
-			g.closePath();
-			for (const w of [
-				30,
-				23,
-				16,
-				9
-			]) {
-				g.lineWidth = w;
-				g.stroke();
-			}
-			g.restore();
-			const { models, parts } = rampart(plan.walls, plan.gate, plan.bridge, race, age, level), blocks = models.map((faces) => {
-				const xs = faces.flatMap((f) => f.at.map((p) => p[0])), ys = faces.flatMap((f) => f.at.map((p) => p[1]));
-				return stamp(k, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), (q) => faces.forEach((f) => draw(q, f)));
-			});
-			const { bushes, tufts } = sprigs(race, k);
-			const green = sow(seed, side, width / 2, height / 2, W$2, H$2, rooms(plan), 6);
-			const veil = veils(mist(seed, rw, rh, CELL$1, side, W$2, H$2, hills, plan.river), rw, rh, CELL$1, l, t, width, () => HAZE[race] ?? HAZE.human);
-			let built = 0, sown = 0, hung = 0;
-			/** 마을 좌표의 깊이가 until보다 먼 성벽과 풀을 차례로 찍는다 */
-			const build = (until) => {
-				for (;;) {
-					const p = parts[built], q = green[sown], a = p ? p.x + p.y : 1e400, b = q ? (q.x + q.y) * 2 : 1e400;
-					const fogY = t + hung * CELL$1, d = hung < rh ? (fogY * 2 / H$2 + side) * 2 : 1e400;
-					if (Math.min(a, b, d) >= until) return;
-					if (d < Math.min(a, b)) {
-						veil(g, hung++);
-						continue;
-					}
-					const o = a <= b ? {
-						x: p.x / 2,
-						y: p.y / 2
-					} : q, x = (o.x - o.y) * W$2 / 2, low = (o.x + o.y - side) * H$2 / 2, y = low - rise(x, low);
-					if (a <= b) {
-						blocks[p.model](g, x, y);
-						built++;
-					} else {
-						(q.bush ? bushes : tufts)[q.kind](g, x, y);
-						sown++;
-					}
-				}
-			};
-			const tree = art[2], trees = tree && [leafy(tree, false), leafy(tree, true)];
-			const ratio = (n) => {
-				const i = art[n - 1];
-				return i ? i.naturalHeight / i.naturalWidth : 1;
-			};
-			const placed = scatter(seed, side, width / 2, height / 2, W$2, H$2, ratio, rooms(plan));
-			const { sq, cast, lay } = shadows(l, t, width, height);
-			homes.forEach(([, x, y, w, h], n) => {
-				const i = faces[n];
-				if (!i) return;
-				const s = Math.min(w / i.naturalWidth, h / i.naturalHeight);
-				cast(x, y - w * .12, () => sq.drawImage(i, -i.naturalWidth * s / 2, -i.naturalHeight * s, i.naturalWidth * s, i.naturalHeight * s));
-			});
-			for (const p of parts) if (p.x !== plan.bridge.x || p.y !== plan.bridge.y) {
-				const x = (p.x - p.y) * W$2 / 4, y = (p.x + p.y - 40) * H$2 / 4;
-				cast(x, y - rise(x, y), () => blocks[p.model](sq, 0, 0));
-			}
-			for (const o of placed) {
-				const i = art[o.n - 1], x = (o.x - o.y) * W$2 / 2, y = (o.x + o.y - side) * H$2 / 2;
-				if (i) cast(x, y - rise(x, y) + o.w * .06, () => sq.drawImage(i, -o.w / 2, -o.w * ratio(o.n), o.w, o.w * ratio(o.n)));
-			}
-			lay(g);
-			for (const o of placed) {
-				build((o.x + o.y) * 2);
-				const i = art[o.n - 1];
-				if (!i) continue;
-				const x = (o.x - o.y) * W$2 / 2, low = (o.x + o.y - side) * H$2 / 2, y = low - rise(x, low), h = o.w * ratio(o.n), base = y + o.w * .17;
-				g.save();
-				g.translate(x + o.w * .03, y + o.w * .05);
-				g.scale(1, .42);
-				const d = g.createRadialGradient(0, 0, o.w * .2, 0, 0, o.w * .5);
-				d.addColorStop(0, "rgba(10,14,10,.55)");
-				d.addColorStop(.45, "rgba(10,14,10,.26)");
-				d.addColorStop(.75, "rgba(10,14,10,.08)");
-				d.addColorStop(1, "rgba(10,14,10,0)");
-				g.fillStyle = d;
-				g.beginPath();
-				g.arc(0, 0, o.w * .5, 0, 7);
-				g.fill();
-				g.restore();
-				g.save();
-				g.translate(x, base - h);
-				if (o.flip) g.scale(-1, 1);
-				g.drawImage(o.n === 3 && trees ? trees[o.flip ? 1 : 0] : i, -o.w / 2, 0, o.w, h);
-				g.restore();
-			}
-			build(1e400);
-			const haze = HAZE[race] ?? HAZE.human, fog = g.createLinearGradient(0, t, 0, t + height * .42);
-			fog.addColorStop(0, `rgba(${haze},.72)`);
-			fog.addColorStop(1, `rgba(${haze},0)`);
-			g.fillStyle = fog;
-			g.fillRect(l, t, width, height);
-			const top = Math.max(120, height / 2 - side * H$2 / 2 - 90), air = g.createLinearGradient(0, t, 0, t + top);
-			air.addColorStop(0, `rgb(${sky})`);
-			air.addColorStop(.55, `rgba(${haze},.95)`);
-			air.addColorStop(1, `rgba(${haze},0)`);
-			g.fillStyle = air;
-			g.fillRect(l, t, width, top);
-			const ch = Math.ceil(top / 8), cloud = document.createElement("canvas");
-			cloud.width = rw;
-			cloud.height = ch;
-			const cg = cloud.getContext("2d"), cp = cg.createImageData(rw, ch);
-			relief(`${seed}sky`, rw, ch).forEach((n, i) => cp.data.set([...sun, Math.max(0, n) * 170 * (1 - i / rw / ch)], i * 4));
-			cg.putImageData(cp, 0, 0);
-			g.drawImage(cloud, l, t, width, top);
-			const bloom = glow.current;
-			if (!bloom) return;
-			const hot = document.createElement("canvas"), hq = hot.getContext("2d");
-			hot.width = Math.ceil(width / 2);
-			hot.height = Math.ceil(height / 2);
-			hq.setTransform(.5, 0, 0, .5, width / 4, height / 4);
-			if (WILD.includes(race)) for (const o of placed) {
-				const i = art[o.n - 1], x = (o.x - o.y) * W$2 / 2, y = (o.x + o.y - side) * H$2 / 2, h = o.w * ratio(o.n);
-				if (!i) continue;
-				hq.save();
-				hq.translate(x, y - rise(x, y) + o.w * .17 - h);
-				if (o.flip) hq.scale(-1, 1);
-				hq.drawImage(lamp(i), -o.w / 2, 0, o.w, h);
-				hq.restore();
-			}
-			if (race === "demon" || race === "dragon") {
-				hq.strokeStyle = "rgba(255,92,20,.3)";
-				hq.lineWidth = 46;
-				hq.lineJoin = "round";
-				hq.beginPath();
-				for (const [x, y] of plan.river) hq.lineTo(x, y);
-				hq.stroke();
-				hq.clearRect((plan.bridge.x - plan.bridge.y) * W$2 / 4 - 40, (plan.bridge.x + plan.bridge.y - 40) * H$2 / 4 - 70, 80, 130);
-			}
-			homes.forEach(([, x, y, w, h], n) => {
-				const i = faces[n];
-				if (!i) return;
-				const s = Math.min(w / i.naturalWidth, h / i.naturalHeight);
-				hq.drawImage(lamp(i), x - i.naturalWidth * s / 2, y - i.naturalHeight * s, i.naturalWidth * s, i.naturalHeight * s);
-			});
-			const light = race === "darkelf" ? "176,110,255" : race === "undead" ? "150,230,170" : "255,176,84";
-			for (const [, x, y, w] of homes) {
-				const d = hq.createRadialGradient(x, y - w * .2, 0, x, y - w * .2, w * .42);
-				d.addColorStop(0, `rgba(${light},.5)`);
-				d.addColorStop(.35, `rgba(${light},.2)`);
-				d.addColorStop(1, `rgba(${light},0)`);
-				hq.fillStyle = d;
-				hq.fillRect(x - w, y - w, w * 2, w * 2);
-			}
-			spread(hot, bloom, 2);
+/** 그림판 하나를 만들어 계속 쓴다. 그래픽 칩을 쓸 수 없으면 null */
+function painter() {
+	const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", {
+		alpha: false,
+		antialias: false,
+		powerPreference: "low-power"
+	});
+	if (!gl) return null;
+	let land, wood, sheet, rows, blank, count = 0, shapes = {}, last = null, list = [];
+	const names = /* @__PURE__ */ new Map();
+	const at = (p, n) => {
+		const m = names.get(p);
+		if (!m.has(n)) m.set(n, gl.getUniformLocation(p, n));
+		return m.get(n);
+	};
+	const program = (...code) => {
+		const p = gl.createProgram();
+		code.forEach((text, i) => {
+			const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
+			gl.shaderSource(s, text);
+			gl.compileShader(s);
+			gl.attachShader(p, s);
 		});
-		return () => {
-			gone = true;
-		};
-	}, [
-		race,
-		age,
-		level,
-		seed,
-		plan,
-		casts,
-		glow,
-		width,
-		height,
-		k
-	]);
-	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(River, {
-		race,
-		line: plan.river,
-		half: THICK,
-		grain: 3,
-		x: -width / 2,
-		y: -height / 2,
-		width,
-		height
-	}), /* @__PURE__ */ import_jsx_runtime.jsx("canvas", {
-		ref,
-		"aria-hidden": "true"
-	})] });
-});
-var THICK = 33;
-/** 흐르는 강. 땅 그림 밑에 깔린다. (x, y)부터 width x height까지의 땅에 보이는 만큼만 그린다. grain: 강물 한 칸의 크기(px). 1초에 15번만 그리고, 화면 밖이면 쉬며, 움직임 줄이기를 켠 기기에서는 멈춰 있다 */
-var River = import_react.memo(function River({ race, line, half, grain, x, y, width, height }) {
-	const ref = import_react.useRef(null), ys = line.map((p) => p[1]), from = Math.floor(Math.max(y, Math.min(...ys) - half) / grain) * grain, w = Math.ceil(width / grain), h = Math.ceil((Math.min(y + height, Math.max(...ys) + half) - from) / grain);
-	import_react.useEffect(() => {
-		const c = ref.current;
-		if (!c) return;
-		const g = c.getContext("2d");
-		c.width = w;
-		c.height = h;
-		const image = g.createImageData(w, h), out = new Uint32Array(image.data.buffer), flow = flowMap(line, half, w, h, grain, x, from), tile = ripple(), colors = palette(race), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-		let frame = 0, drawn = -1e400, seen = true;
-		const draw = (now) => {
-			if (seen && now - drawn > 62) {
-				drawn = now;
-				pour(flow, tile, colors, now / 1e3, out);
-				g.putImageData(image, 0, 0);
+		gl.linkProgram(p);
+		if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getAttachedShaders(p).map((s) => gl.getShaderInfoLog(s)).join("\n") + gl.getProgramInfoLog(p));
+		names.set(p, /* @__PURE__ */ new Map());
+		return p;
+	};
+	const texture = (unit, type, wrap, mips) => {
+		gl.activeTexture(gl.TEXTURE0 + unit);
+		gl.bindTexture(type, gl.createTexture());
+		for (const [k, v] of [
+			[gl.TEXTURE_WRAP_S, wrap],
+			[gl.TEXTURE_WRAP_T, wrap],
+			[gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+			[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR]
+		]) gl.texParameteri(type, k, v);
+	};
+	const me = {
+		canvas,
+		ready: false,
+		on: null,
+		world(field, landAt, width, height) {
+			last = [
+				field,
+				landAt,
+				width,
+				height
+			];
+			me.on = field;
+			gl.activeTexture(gl.TEXTURE2);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, field.w, field.h, 0, gl.RGBA, gl.FLOAT, field.data);
+			const w = Math.ceil(width / WIDE$1), h = Math.ceil(height / WIDE$1), what = new Uint8Array(w * h);
+			for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) what[y * w + x] = LANDS$1.indexOf(landAt((x + .5) * WIDE$1, (y + .5) * WIDE$1));
+			const px = [new Uint8Array(w * h * 4), new Uint8Array(w * h * 4)], R = 3;
+			LANDS$1.forEach((_, n) => {
+				let a = Float32Array.from(what, (v) => v === n ? 1 : 0);
+				for (const s of [
+					1,
+					w,
+					1,
+					w
+				]) {
+					const b = new Float32Array(a.length), end = s === 1 ? w : h;
+					for (let i = 0; i < a.length; i++) {
+						const c = s === 1 ? i % w : Math.floor(i / w);
+						let sum = 0;
+						for (let o = -3; o <= R; o++) sum += a[i + (Math.max(0, Math.min(end - 1, c + o)) - c) * s];
+						b[i] = sum / 7;
+					}
+					a = b;
+				}
+				a.forEach((v, i) => {
+					px[n >> 2][i * 4 + n % 4] = v * 255;
+				});
+			});
+			px.forEach((d, n) => {
+				gl.activeTexture(gl.TEXTURE3 + n);
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d);
+			});
+		},
+		trees(next) {
+			list = next;
+			const a = new Float32Array(list.length * 8);
+			count = 0;
+			for (const o of list) {
+				const s = shapes[`${o.land}-${o.n}`];
+				if (s) a.set([
+					o.x,
+					o.y + 3,
+					o.w,
+					o.w * s.tall / s.wide,
+					LANDS$1.indexOf(o.land) * CELLS + o.n - 1,
+					s.tall,
+					o.sway,
+					s.wide * (o.flip ? -1 : 1)
+				], count++ * 8);
 			}
-			if (!still) frame = requestAnimationFrame(draw);
-		};
-		const eye = new IntersectionObserver(([e]) => {
-			seen = e.isIntersecting;
+			gl.bindBuffer(gl.ARRAY_BUFFER, sheet);
+			gl.bufferData(gl.ARRAY_BUFFER, a, gl.DYNAMIC_DRAW);
+		},
+		draw(v) {
+			if (!me.ready || !last || gl.isContextLost()) return;
+			gl.viewport(0, 0, canvas.width, canvas.height);
+			const both = (p) => {
+				gl.useProgram(p);
+				gl.uniform1f(at(p, "time"), v.time);
+				gl.uniform1f(at(p, "night"), v.night);
+				gl.uniform1f(at(p, "dim"), v.dim);
+				gl.uniform1f(at(p, "calm"), v.calm);
+				gl.uniform2f(at(p, "from"), v.x, v.y);
+				gl.uniform2f(at(p, "span"), v.width, v.height);
+			};
+			both(land);
+			gl.uniform2f(at(land, "world"), last[2], last[3]);
+			gl.uniform2f(at(land, "eye"), ...v.eye);
+			gl.uniform2f(at(land, "look"), ...v.look);
+			gl.disable(gl.BLEND);
+			gl.bindVertexArray(blank);
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+			if (!count) return;
+			both(wood);
+			gl.enable(gl.BLEND);
+			gl.bindVertexArray(rows);
+			for (const cast of [1, 0]) {
+				gl.uniform1f(at(wood, "veil"), cast);
+				gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 14, count);
+			}
+		}
+	};
+	const start = async () => {
+		me.ready = false;
+		names.clear();
+		land = program(QUAD, LAND$1);
+		wood = program(TREES, LEAF);
+		blank = gl.createVertexArray();
+		rows = gl.createVertexArray();
+		sheet = gl.createBuffer();
+		gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+		gl.bindVertexArray(rows);
+		gl.bindBuffer(gl.ARRAY_BUFFER, sheet);
+		for (const n of [0, 1]) {
+			gl.enableVertexAttribArray(n);
+			gl.vertexAttribPointer(n, 4, gl.FLOAT, false, 32, n * 16);
+			gl.vertexAttribDivisor(n, 1);
+		}
+		texture(0, gl.TEXTURE_2D, gl.REPEAT, true);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, NOISE, NOISE, 0, gl.RGBA, gl.UNSIGNED_BYTE, pattern());
+		gl.generateMipmap(gl.TEXTURE_2D);
+		for (const n of [
+			2,
+			3,
+			4
+		]) texture(n, gl.TEXTURE_2D, gl.CLAMP_TO_EDGE, false);
+		texture(5, gl.TEXTURE_2D, gl.CLAMP_TO_EDGE, true);
+		texture(1, gl.TEXTURE_2D_ARRAY, gl.REPEAT, true);
+		gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, SIDE, SIDE, LANDS$1.length * 2);
+		for (const p of [land, wood]) {
+			gl.useProgram(p);
+			[
+				"wave",
+				"ground",
+				"field",
+				"landA",
+				"landB",
+				"art"
+			].forEach((n, i) => gl.uniform1i(at(p, n), i));
+		}
+		if (last) me.world(...last);
+		const grounds = await Promise.all(LANDS$1.flatMap((n) => [load$1(`g-${n}.jpg`), load$1(`g-${n}-2.jpg`)])), arts = await Promise.all(LANDS$1.flatMap((l) => Array.from({ length: CELLS }, async (_, n) => [`${l}-${n + 1}`, await load$1(`o-${l}-${n + 1}.webp`)])));
+		if (gl.isContextLost()) return;
+		gl.activeTexture(gl.TEXTURE1);
+		grounds.forEach((i, n) => {
+			if (i) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, n, SIDE, SIDE, 1, gl.RGBA, gl.UNSIGNED_BYTE, i);
 		});
-		eye.observe(c);
-		frame = requestAnimationFrame(draw);
+		gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+		const board = document.createElement("canvas"), q = board.getContext("2d");
+		board.width = board.height = CELLS * SLOT;
+		q.imageSmoothingQuality = "high";
+		shapes = {};
+		arts.forEach(([name, i], n) => {
+			if (!i) return;
+			const k = 244 / Math.max(i.naturalWidth, i.naturalHeight), w = i.naturalWidth * k, h = i.naturalHeight * k;
+			q.drawImage(i, n % CELLS * SLOT + (SLOT - w) / 2, (Math.floor(n / CELLS) + 1) * SLOT - h - 4, w, h);
+			shapes[name] = {
+				wide: (w + 8) / SLOT,
+				tall: (h + 8) / SLOT
+			};
+		});
+		gl.activeTexture(gl.TEXTURE5);
+		gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, board);
+		gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+		gl.generateMipmap(gl.TEXTURE_2D);
+		me.ready = true;
+		me.trees(list);
+	};
+	canvas.addEventListener("webglcontextlost", (e) => {
+		e.preventDefault();
+		me.ready = false;
+	});
+	canvas.addEventListener("webglcontextrestored", () => void start());
+	start();
+	return me;
+}
+// src/ui/Land.tsx
+var MORE = 150, NEAR = 320, BEAT = 30;
+var tool;
+var known = /* @__PURE__ */ new Map();
+/** box: 스크롤하는 칸. id: 땅의 이름. 같으면 물길을 다시 재지 않는다. make: 물과 높낮이를 잰다. spots: 나무가 비켜 설 자리. width, height: 땅의 크기(spots와 함께 땅의 좌표). scale: 땅의 좌표 1의 화면 크기, left, top: 땅의 왼쪽 위가 스크롤하는 그림에서 놓이는 곳(px). town: 도시다. 밤의 어둠은 도시가 따로 덮고, 강은 다리에 맞게 곧게 흐른다 */
+function Land(now) {
+	const ref = import_react.useRef(null), crowd = JSON.stringify(now.spots), latest = import_react.useRef({
+		...now,
+		crowd
+	});
+	latest.current = {
+		...now,
+		crowd
+	};
+	import_react.useEffect(() => {
+		tool ??= painter();
+		const t = tool;
+		if (!t) return;
+		const first = latest.current, { width: W, height: H, town = false } = first, land = (x, y) => latest.current.landAt(x, y);
+		let field = known.get(first.id);
+		if (!field) {
+			if (known.size > 3) known.clear();
+			field = first.make();
+			known.set(first.id, field);
+		}
+		if (t.on !== field) t.world(field, (x, y) => land(x + Math.sin(y / 310) * 130 + Math.sin(x / 170 + y / 120) * 60, y + Math.sin(x / 270) * 160 + Math.sin(y / 150 - x / 190) * 70), W, H);
+		const { water } = field, { canvas } = t, still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+		ref.current.append(canvas);
+		let frame = 0, drawn = 0, s = 0, left = 0, top = 0, wide = 0, high = 0, sky = first.night ? 1 : 0, set = "", plot = [
+			0,
+			0,
+			0,
+			0
+		], slow = 0, sharp = Math.min(1.7, devicePixelRatio);
+		const tick = (at) => {
+			frame = requestAnimationFrame(tick);
+			const b = latest.current.box.current, { night, spots, crowd, scale, left: ox, top: oy } = latest.current;
+			if (!b || !t.ready) return;
+			const vw = b.clientWidth, vh = b.clientHeight, sx = b.scrollLeft, sy = b.scrollTop, moved = scale !== s || Math.abs(sx - MORE - left) > MORE * .45 || Math.abs(sy - MORE - top) > MORE * .45 || wide !== vw + 300 || high !== vh + 300;
+			if (!moved && at - drawn < BEAT) return;
+			const gap = at - drawn;
+			if (!moved && gap < 400) slow = gap > 55 ? slow + 1 : Math.max(0, slow - 1);
+			if (slow > 25 && sharp > 1) {
+				sharp = Math.max(1, sharp - .35);
+				slow = 0;
+				wide = 0;
+			}
+			if (moved || !wide) {
+				s = scale;
+				left = Math.round(sx) - MORE;
+				top = Math.round(sy) - MORE;
+				if (wide !== vw + 300 || high !== vh + 300) {
+					wide = vw + 300;
+					high = vh + 300;
+					canvas.width = Math.round(wide * sharp);
+					canvas.height = Math.round(high * sharp);
+					canvas.style.width = `${wide}px`;
+					canvas.style.height = `${high}px`;
+				}
+				canvas.style.transform = `translate(${left}px, ${top}px)`;
+			}
+			const x = (left - ox) / s, y = (top - oy) / s, w = wide / s, h = high / s;
+			if (crowd !== set || x < plot[0] || y < plot[1] || x + w > plot[2] || y + h > plot[3]) {
+				set = crowd;
+				plot = [
+					x - NEAR,
+					y - NEAR,
+					x + w + NEAR,
+					y + h + NEAR
+				];
+				t.trees(groves(plot[0] - 120, plot[1], plot[2] + 120, plot[3] + 180, land, spots, water).filter((o) => o.x > 0 && o.y > 0 && o.x < W && o.y < H));
+			}
+			sky += Math.sign((night ? 1 : 0) - sky) * Math.min(Math.abs((night ? 1 : 0) - sky), gap / 2500);
+			drawn = at;
+			t.draw({
+				x,
+				y,
+				width: w,
+				height: h,
+				eye: [(sx + vw / 2 - ox) / s, (sy + vh / 2 - oy) / s],
+				look: [vw / 2 / s, vh / 2 / s],
+				time: still ? 20 : at / 1e3 % 3600,
+				night: sky,
+				dim: town ? sky * .3 : sky,
+				calm: town ? .2 : 1
+			});
+		};
+		frame = requestAnimationFrame(tick);
 		return () => {
 			cancelAnimationFrame(frame);
-			eye.disconnect();
+			canvas.remove();
 		};
-	}, [
-		race,
-		line,
-		half,
-		grain,
-		x,
-		from,
-		w,
-		h
-	]);
-	return h > 0 && /* @__PURE__ */ import_jsx_runtime.jsx("canvas", {
-		ref,
-		"aria-hidden": "true",
-		style: {
-			position: "absolute",
-			inset: "auto",
-			left: 0,
-			top: `${(from - y) / height * 100}%`,
-			width: `${w * grain / width * 100}%`,
-			height: `${h * grain / height * 100}%`
-		}
-	});
-});
-/** 공기에 떠다니는 것: [색, 크기(px), 가로로 흐르는 거리, 세로로 흐르는 거리(vh)]. 사람 꽃가루, 엘프 반딧불, 다크엘프 포자, 드워프 눈, 오크와 야수 흙먼지, 용과 악마 불티, 천사 빛 가루, 언데드 재 */
-var MOTES = {
-	human: [
-		"255,246,200",
-		4,
-		16,
-		-8
-	],
-	elf: [
-		"214,255,140",
-		6,
-		8,
-		-14
-	],
-	darkelf: [
-		"190,140,255",
-		6,
-		5,
-		-20
-	],
-	dwarf: [
-		"255,255,255",
-		5,
-		12,
-		36
-	],
-	orc: [
-		"236,176,120",
-		5,
-		34,
-		-4
-	],
-	beast: [
-		"250,220,150",
-		4,
-		30,
-		6
-	],
-	dragon: [
-		"255,140,60",
-		5,
-		10,
-		-36
-	],
-	angel: [
-		"255,244,190",
-		6,
-		4,
-		16
-	],
-	demon: [
-		"255,96,40",
-		5,
-		8,
-		-40
-	],
-	undead: [
-		"196,206,196",
-		4,
-		14,
-		22
-	]
-};
-/** 화면에 덮는 공기: 땅과 건물의 색조를 묶는 색보정, 왼쪽 위에서 드는 빛줄기, 떠다니는 입자. 투명도와 위치만 움직여 아이폰에서도 가볍다 */
-var Air = import_react.memo(function Air({ race }) {
-	const [color, size, dx, dy] = MOTES[race] ?? MOTES.human, [sky, sun] = SKY[race] ?? SKY.human;
-	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-		className: "air",
-		"aria-hidden": "true",
-		style: {
-			"--sun": sun.join(),
-			"--shade": sky.map((n) => Math.round(n * .35)).join(),
-			"--mote": color,
-			"--dx": `${dx}vw`,
-			"--dy": `${dy}vh`
-		},
-		children: [
-			/* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "tone" }),
-			/* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "rays" }),
-			Array.from({ length: 18 }, (_, i) => {
-				const far = .5 + i * 37 % 10 / 10;
-				return /* @__PURE__ */ import_jsx_runtime.jsx("i", { style: {
-					left: `${i * 61 % 100}%`,
-					top: `${i * 47 % 100}%`,
-					width: size * far,
-					height: size * far,
-					animationDuration: `${9 + i * 5 % 8}s`,
-					animationDelay: `${-i * 1.7}s`
-				} }, i);
-			})
-		]
-	});
-});
-var SIDE = 560;
-var W$1 = 400, H$1 = 600, PAD = 80, CELL = 8, RISE = 54, GW = 560 / CELL, GH = 760 / CELL;
-var RIVER_HALF = 28;
-/** 그림의 밝기를 높이로 보고 노멀 맵과 거칠기로 빛을 입힌 땅 */
-var skins = /* @__PURE__ */ new Map();
-function skin(i) {
-	let c = skins.get(i.src);
-	if (c) return c;
-	const w = i.naturalWidth, h = i.naturalHeight;
-	let q;
-	[c, q] = sheet(w, h);
-	q.drawImage(i, 0, 0);
-	const image = q.getImageData(0, 0, w, h), d = image.data, high = new Float32Array(w * h), rough = new Float32Array(w * h);
-	for (let n = 0; n < high.length; n++) {
-		const r = d[n * 4], g = d[n * 4 + 1], b = d[n * 4 + 2], top = Math.max(r, g, b);
-		high[n] = (r + g + b) / 765;
-		rough[n] = Math.min(1, .6 + (top ? (top - Math.min(r, g, b)) / top : 1));
-	}
-	lit(high, w, h, -.5, -.5, 3.5, rough).forEach((s, n) => {
-		const f = 1 + s * .16;
-		for (let k = 0; k < 3; k++) d[n * 4 + k] = d[n * 4 + k] * f;
-	});
-	q.putImageData(image, 0, 0);
-	skins.set(i.src, c);
-	return c;
-}
-/** 칸마다의 짙기(0~1)로 만든 가리개 */
-var alpha = (f) => {
-	const [c, q] = sheet(GW, GH), px = q.createImageData(GW, GH);
-	for (let i = 0; i < 6650; i++) px.data[i * 4 + 3] = f(i) * 255;
-	q.putImageData(px, 0, 0);
-	return c;
-};
-/** 조각 하나를 그린다. turn: 차례를 기다린다. 오래 걸리는 일 사이마다 불러 화면에 틈을 준다. k: 1px의 화소 수 */
-async function paint$1(at, cx, cy, k, turn) {
-	const l = cx * W$1 - PAD, t = cy * H$1 - PAD, w = 560, h = 760, ox = l / CELL, oy = t / CELL;
-	const wx = noise("borderx", GW, GH, 34, 3, ox, oy), wy = noise("bordery", GW, GH, 34, 3, ox, oy), names = [], what = /* @__PURE__ */ new Uint8Array(6650);
-	for (let i = 0; i < what.length; i++) {
-		const x = l + (i % GW + .5) * CELL + (wx[i] - .94) * 210, y = t + (Math.floor(i / GW) + .5) * CELL + (wy[i] - .94) * 310, name = at.landAt(x / 18, y / 27);
-		let n = names.indexOf(name);
-		if (n < 0) n = names.push(name) - 1;
-		what[i] = n;
-	}
-	const blur = (n) => {
-		let a = Float32Array.from(what, (v) => v === n ? 1 : 0);
-		for (const [dx, dy] of [[1, 0], [0, 1]]) {
-			const b = new Float32Array(a.length);
-			for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
-				let s = 0;
-				for (let o = -3; o <= 3; o++) s += a[Math.max(0, Math.min(94, y + dy * o)) * GW + Math.max(0, Math.min(69, x + dx * o))];
-				b[y * GW + x] = s / 7;
-			}
-			a = b;
-		}
-		return a;
-	};
-	const share = names.map((_, n) => blur(n)), mix = (i, f) => names.reduce((s, name, n) => s + share[n][i] * f(name), 0);
-	const near = at.spots.filter(([x, y]) => x > l - 130 && x < l + w + 130 && y > t - 130 && y < t + h + 130), river = at.river.filter(([x], i) => (at.river[i + 1]?.[0] ?? x) > l - 200 && (at.river[i - 1]?.[0] ?? x) < l + w + 200);
-	const trees = groves(l - 110, t - 20, l + w + 110, t + h + 130, (x, y) => at.landAt(x / 18, y / 27), near, river);
-	const files = [.../* @__PURE__ */ new Set([...names.flatMap((n) => [`g-${n}.jpg`, `g-${n}-2.jpg`]), ...trees.filter((o) => o.n).map((o) => `o-${o.land}-${o.n}.webp`)])], got = new Map(await Promise.all(files.map(async (f) => [f, await load$1(f)])));
-	if (!await turn()) return null;
-	const bumps = noise("worldhill", GW, GH, 46, 3, ox, oy), gap = /* @__PURE__ */ new Float32Array(6650), hills = bumps.map((n, i) => {
-		const x = l + (i % GW + .5) * CELL, y = t + (Math.floor(i / GW) + .5) * CELL;
-		let d = near.reduce((m, s) => Math.min(m, Math.hypot(s[0] - x, (s[1] - y) * 1.2)), 1e400);
-		gap[i] = 1e400;
-		for (let n = 0; n + 1 < river.length; n++) {
-			const [ax, ay] = river[n], [bx, by] = river[n + 1];
-			if (Math.min(ax, bx) > x + 200 || Math.max(ax, bx) < x - 200) continue;
-			const dx = bx - ax, dy = by - ay, u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-			gap[i] = Math.min(gap[i], Math.hypot(x - ax - u * dx, y - ay - u * dy));
-		}
-		d = Math.max(0, Math.min(1, (Math.min(d, gap[i] + 20) - 55) / 110));
-		return Math.max(0, Math.min(1, (n - .8) * 1.9)) * d * d * (3 - 2 * d) * mix(i, (a) => WILDS[a].lift);
-	});
-	const bare = noise("worldsoil", GW, GH, 30, 4, ox, oy).map((n, i) => {
-		const x = l + (i % GW + .5) * CELL, y = t + (Math.floor(i / GW) + .5) * CELL, slope = Math.abs(hills[i] - (hills[i - GW] ?? hills[i])) * 7, trod = near.reduce((m, s) => Math.max(m, 1 - Math.hypot(s[0] - x, (s[1] - y + 12) * 1.7) / 85), 0);
-		return Math.max(0, Math.min(1, (n - 1.02) * 3.4 + slope + trod * 1.3 + Math.max(0, 1 - (gap[i] - RIVER_HALF) / 26) * .9));
-	});
-	const [c, g] = sheet(w * k, h * k);
-	g.setTransform(k, 0, 0, k, -l * k, -t * k);
-	g.imageSmoothingQuality = "high";
-	const plane = () => {
-		const [c, q] = sheet(w * k, h * k);
-		q.setTransform(k, 0, 0, k, -l * k, -t * k);
-		q.imageSmoothingQuality = "high";
-		return [c, q];
-	};
-	const only = (q, f) => {
-		q.globalCompositeOperation = "destination-in";
-		q.drawImage(alpha(f), l, t, w, h);
-		q.globalCompositeOperation = "source-over";
-	};
-	names.forEach((name, n) => {
-		const [first, second] = ["", "-2"].map((x) => got.get(`g-${name}${x}.jpg`));
-		if (!first) return;
-		const [layer, q] = n ? plane() : [c, g];
-		const tiles = (q, i, off) => {
-			const s = skin(i);
-			for (let r = Math.floor(t / SIDE - off); (r + off) * SIDE < t + h; r++) for (let o = Math.floor(l / SIDE - off); (o + off) * SIDE < l + w; o++) {
-				q.save();
-				q.translate((o + off + .5) * SIDE, (r + off + .5) * SIDE);
-				q.scale(o % 2 ? -1 : 1, r % 2 ? -1 : 1);
-				q.drawImage(s, -280.5, -280.5, 561, 561);
-				q.restore();
-			}
-		};
-		tiles(q, first, 0);
-		const [over, oq] = plane();
-		tiles(oq, first, .5);
-		only(oq, (i) => {
-			const x = (l + (i % GW + .5) * CELL + (wx[i] - .94) * 240) / SIDE, y = (t + (Math.floor(i / GW) + .5) * CELL + (wy[i] - .94) * 240) / SIDE;
-			return 1.9 - Math.min(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y))) * 8;
-		});
-		q.drawImage(over, l, t, w, h);
-		if (second) {
-			oq.clearRect(l, t, w, h);
-			tiles(oq, second, .25);
-			only(oq, (i) => bare[i]);
-			q.drawImage(over, l, t, w, h);
-		}
-		if (!n) return;
-		only(q, (i) => share[n][i] / (share.slice(0, n + 1).reduce((v, b) => v + b[i], 0) || 1));
-		g.drawImage(layer, l, t, w, h);
-	});
-	const [tone, tq] = sheet(GW, GH), stain = tq.createImageData(GW, GH);
-	noise("worldtone", GW, GH, 70, 2, ox, oy).forEach((n, i) => {
-		const v = (n - .75) * 1.6;
-		stain.data.set(v > 0 ? [
-			255,
-			240,
-			190,
-			Math.min(1, v) * 42
-		] : [
-			12,
-			18,
-			34,
-			Math.min(1, -v) * 78
-		], i * 4);
-	});
-	tq.putImageData(stain, 0, 0);
-	g.drawImage(tone, l, t, w, h);
-	if (!await turn()) return null;
-	const [soil, sq] = sheet(GW, GH), px = sq.createImageData(GW, GH);
-	relief("world", GW, GH, hills, ox, oy).forEach((n, i) => px.data.set(n > 0 ? [
-		255,
-		244,
-		215,
-		n * 84
-	] : [
-		14,
-		20,
-		36,
-		-n * 84
-	], i * 4));
-	sq.putImageData(px, 0, 0);
-	g.drawImage(soil, l, t, w, h);
-	const rise = heave(g, hills, GW, GH, CELL, RISE, k, l, t);
-	if (river.some(([, y], i) => Math.min(y, river[i + 1]?.[1] ?? y) < t + h + 60 && Math.max(y, river[i + 1]?.[1] ?? y) > t - 60)) {
-		g.save();
-		g.lineJoin = "round";
-		g.beginPath();
-		for (const [x, y] of river) g.lineTo(x, y);
-		for (const [thick, a] of [
-			[74, .12],
-			[68, .16],
-			[61, .24]
-		]) {
-			g.lineWidth = thick;
-			g.strokeStyle = `rgba(28,20,12,${a})`;
-			g.stroke();
-		}
-		g.globalCompositeOperation = "destination-out";
-		for (const [thick, a] of [
-			[54, .35],
-			[51, .5],
-			[47, 1]
-		]) {
-			g.lineWidth = thick;
-			g.strokeStyle = `rgba(0,0,0,${a})`;
-			g.stroke();
-		}
-		g.restore();
-	}
-	if (!await turn()) return null;
-	const fire = names.indexOf("lava"), [hot, hq] = sheet(w / 2, h / 2);
-	if (fire >= 0) {
-		hq.drawImage(c, 0, 0, hot.width, hot.height);
-		const d = hq.getImageData(0, 0, hot.width, hot.height);
-		emissive(d.data, 165);
-		hq.putImageData(d, 0, 0);
-		hq.globalCompositeOperation = "destination-in";
-		hq.drawImage(alpha((i) => share[fire][i]), 0, 0, hot.width, hot.height);
-		hq.globalCompositeOperation = "source-over";
-	}
-	hq.setTransform(.5, 0, 0, .5, -l / 2, -t / 2);
-	const art = (o) => got.get(`o-${o.land}-${o.n}.webp`), shade = shadows(l, t, w, h);
-	for (const o of trees) {
-		const i = art(o);
-		if (i && o.n !== 8) {
-			const high = o.w * i.naturalHeight / i.naturalWidth;
-			shade.cast(o.x, o.y - rise(o.x, o.y), () => shade.sq.drawImage(i, -o.w / 2, -high, o.w, high));
-		}
-	}
-	shade.lay(g);
-	const veil = veils(noise("worldfog", GW, GH, 50, 3, ox, oy).map((n, i) => Math.min(1, (Math.max(0, n - .8) * 1.5 + .3 * Math.exp(-gap[i] / 60)) * Math.exp(-hills[i] * 6) * mix(i, (a) => WILDS[a].wet))), GW, GH, CELL, l, t, w, (i) => {
-		return HAZE[WILDS[names[what[i]]].race];
-	});
-	let hung = 0;
-	const fog = (until) => {
-		while (hung < GH && t + hung * CELL < until) veil(g, hung++);
-	};
-	trees.forEach((o) => {
-		fog(o.y);
-		const y = o.y - rise(o.x, o.y), i = art(o);
-		if (!o.n) {
-			const n = Math.floor(o.x * 7 + o.y * 13), { tufts } = sprigs(WILDS[o.land].race, k);
-			tufts[n % 6](g, o.x, y);
-			return;
-		}
-		if (!i) return;
-		const high = o.w * i.naturalHeight / i.naturalWidth, d = g.createRadialGradient(0, 0, o.w * .1, 0, 0, o.w * .45);
-		d.addColorStop(0, "rgba(10,14,10,.45)");
-		d.addColorStop(1, "rgba(10,14,10,0)");
-		g.save();
-		g.translate(o.x, y - o.w * .05);
-		g.scale(1, .42);
-		g.fillStyle = d;
-		g.beginPath();
-		g.arc(0, 0, o.w * .45, 0, 7);
-		g.fill();
-		g.restore();
-		for (const [q, img] of o.land === "lava" ? [[g, i], [hq, lamp(i)]] : [[g, i]]) {
-			q.save();
-			q.translate(o.x, y - high + o.w * .08);
-			if (o.flip) q.scale(-1, 1);
-			q.drawImage(img, -o.w / 2, 0, o.w, high);
-			q.restore();
-		}
-	});
-	fog(1e400);
-	const crop = (from, s) => {
-		const [out, q] = sheet(W$1 * s, H$1 * s);
-		q.drawImage(from, -80 * s, -80 * s);
-		return out;
-	}, out = [crop(c, k)];
-	if (fire >= 0) {
-		const [bloom] = sheet(1, 1);
-		spread(hot, bloom, 2);
-		const e = crop(bloom, .5);
-		e.className = "ember";
-		out.push(e);
-	}
-	return out;
-}
-var line = Promise.resolve();
-var done = /* @__PURE__ */ new Map(), ROOM = 14e6;
-var keep = (key, made) => {
-	done.set(key, made);
-	let sum = 0;
-	for (const [k, v] of [...done].reverse()) {
-		sum += v[0].width * v[0].height;
-		if (sum > ROOM && !v[0].isConnected) done.delete(k);
-	}
-};
-var Chunk = import_react.memo(function Chunk({ at, mark, cx, cy, k }) {
-	const ref = import_react.useRef(null), key = `${mark}|${cx},${cy},${k}`;
-	import_react.useEffect(() => {
-		let gone = false;
-		const show = (made) => ref.current.replaceChildren(...made), old = done.get(key);
-		if (old) {
-			done.delete(key);
-			done.set(key, old);
-			show(old);
-			return;
-		}
-		const turn = () => new Promise((go) => {
-			line = line.then(() => new Promise((next) => {
-				if (gone) {
-					go(false);
-					next();
-				} else setTimeout(() => {
-					go(!gone);
-					setTimeout(next);
-				});
-			}));
-		});
-		paint$1(at, cx, cy, k, turn).then((made) => {
-			if (made) {
-				keep(key, made);
-				if (!gone) show(made);
-			}
-		});
-		return () => {
-			gone = true;
-		};
-	}, [key]);
+	}, [now.id]);
 	return /* @__PURE__ */ import_jsx_runtime.jsx("div", {
 		ref,
-		className: "painted"
+		className: "terrain"
 	});
-});
-/** zoom에 맞춰 늘린 월드맵의 땅. fixed: 게임 내내 그대로인 자리. 강은 이것만 비켜 가므로 길이 바뀌지 않는다. edge: 세계 둘레의 여백(px), view: 보이는 곳 */
-function Land({ landAt, home, fixed, spots, width, height, zoom, edge, view }) {
-	const all = JSON.stringify([home, spots]), river = import_react.useMemo(() => riverLine(fixed, width * 18, height * 27), [home.x, home.y]), at = import_react.useMemo(() => ({
-		landAt,
-		spots,
-		river
-	}), [all, river]);
-	const w = W$1 * zoom, h = H$1 * zoom, k = zoom < .6 ? .75 : 1.25, out = [];
-	if (!view.width) return null;
-	for (let cy = Math.max(0, Math.floor((view.top - edge - h * .3) / h)); cy * H$1 < height * 27 && cy * h + edge < view.top + view.height + h * .3; cy++) for (let cx = Math.max(0, Math.floor((view.left - edge - w * .3) / w)); cx * W$1 < width * 18 && cx * w + edge < view.left + view.width + w * .3; cx++) out.push([cx, cy]);
-	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [out.map(([cx, cy]) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
-		className: "chunk",
-		style: {
-			left: edge + cx * w,
-			top: edge + cy * h,
-			width: w + .6,
-			height: h + .6
-		},
-		children: [/* @__PURE__ */ import_jsx_runtime.jsx(Water, {
-			at,
-			cx,
-			cy
-		}), /* @__PURE__ */ import_jsx_runtime.jsx(Chunk, {
-			at,
-			mark: JSON.stringify([
-				home.x,
-				home.y,
-				at.spots.filter(([x, y]) => Math.abs(x - (cx + .5) * W$1) < 400 && Math.abs(y - (cy + .5) * H$1) < 500)
-			]),
-			cx,
-			cy,
-			k
-		})]
-	}, `${cx},${cy}`)), [
-		"top",
-		"right",
-		"bottom",
-		"left"
-	].map((s) => /* @__PURE__ */ import_jsx_runtime.jsx("i", { className: `rim ${s}` }, s))] });
 }
-/** 이 조각을 지나는 강 */
-var Water = import_react.memo(function Water({ at, cx, cy }) {
-	const line = import_react.useMemo(() => at.river.filter((_, i, l) => (l[i + 1]?.[0] ?? 1e400) > cx * W$1 - 60 && (l[i - 1]?.[0] ?? -1e400) < (cx + 1) * W$1 + 60), [at, cx]), ys = line.map((p) => p[1]);
-	return Math.min(...ys) - RIVER_HALF < (cy + 1) * H$1 && Math.max(...ys) + RIVER_HALF > cy * H$1 && /* @__PURE__ */ import_jsx_runtime.jsx(River, {
-		race: "human",
-		line,
-		half: RIVER_HALF,
-		grain: 4,
-		x: cx * W$1,
-		y: cy * H$1,
-		width: W$1,
-		height: H$1
-	});
-});
 // src/ui/World.tsx
-var FADE = 15, EDGE = 60;
-/** 땅의 모양. 한 글자가 땅 그림 한 장이다. 월드맵을 넓히면 줄과 칸을 더한다 */
+var X = 18, Y = 27, TILE = 100;
+var EDGE = 60;
+/** 땅의 모양. 한 글자가 땅 한 칸(TILE)이다. 월드맵을 넓히면 줄과 칸을 더한다 */
 var LAND = [
 	"iiissffff",
 	"iissmmfww",
@@ -20603,7 +19363,7 @@ var LANDS = {
 	lava: "용암 지대"
 };
 /** 이 자리의 땅. 시작하는 땅은 늘 초원이다 */
-var landOf = (state, p) => p.x >= state.origin.x && p.x < state.origin.x + 100 && p.y >= state.origin.y && p.y < state.origin.y + 100 ? "meadow" : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / 100)))]?.[Math.max(0, Math.floor(p.x / 100))] ?? "m"];
+var landOf = (state, p) => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? "meadow" : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? "m"];
 var landAt = (state, id) => landOf(state, position(state, CONTENT, id));
 /** 성 이름의 글자색. 동맹은 파랑, 속국은 보라, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
 var tone = (ally, favor, vassal = false) => vassal ? "#d3a6ff" : ally ? "#7fb4ff" : favor >= 100 ? "#8fe3ff" : `color-mix(in srgb, #fff ${favor}%, #ff6a5c)`;
@@ -20708,7 +19468,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 	});
 	const [flash, setFlash] = import_react.useState({});
 	const me = state.playerFactionId, { realms, monsters, sites, world } = scenario(state, CONTENT), size = world;
-	const ax = 18 * zoom, ay = 27 * zoom, left = (x) => EDGE + x * ax, top = (y) => EDGE + y * ay;
+	const ax = X * zoom, ay = Y * zoom, left = (x) => EDGE + x * ax, top = (y) => EDGE + y * ay;
 	const night = isNight(state, CONTENT);
 	const heroes = Object.values(state.heroes).filter((h) => h.ownerId === me);
 	const look = () => {
@@ -20748,8 +19508,8 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 			setScale({
 				zoom: z,
 				middle: {
-					x: from.x - (p.x - b.clientWidth / 2) / (18 * z),
-					y: from.y - (p.y - b.clientHeight / 2) / (27 * z)
+					x: from.x - (p.x - b.clientWidth / 2) / (X * z),
+					y: from.y - (p.y - b.clientHeight / 2) / (Y * z)
 				}
 			});
 		};
@@ -20812,12 +19572,17 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 		y
 	}), px = (d) => {
 		const p = at(d.id);
-		return [p.x * 18, p.y * 27];
-	}, fixed = [
+		return [p.x * X, p.y * Y];
+	}, still = [
 		...scenario(state, CONTENT).cities,
 		...realms,
 		...monsters
-	].map(px), spots = [...fixed, ...sites.filter((d) => !siteGone(state.sites[d.id])).map(px)];
+	].map(px), spots = [...still, ...sites.filter((d) => !siteGone(state.sites[d.id])).map(px)];
+	const places = () => [
+		...still,
+		...sites.map(px),
+		...size.cells.map((p) => [p.x * X, p.y * Y])
+	];
 	const spot = (p) => ({
 		left: left(p.x),
 		top: top(p.y),
@@ -20844,26 +19609,6 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 			]
 		}, id);
 	};
-	const paper = (src) => `${night ? "linear-gradient(#080e3480, #080e3480), " : ""}url(${src})`;
-	const tile = (key, src, x, y, soft) => {
-		const o = soft ? FADE : 0;
-		return /* @__PURE__ */ import_jsx_runtime.jsx("div", {
-			className: soft ? "land soft" : "land",
-			style: {
-				left: left(x - o),
-				top: top(y - o),
-				width: (100 + 2 * o) * ax + 1,
-				height: (100 + 2 * o) * ay + 1,
-				backgroundImage: paper(src)
-			}
-		}, key);
-	};
-	const tiles = LAND.flatMap((row, r) => [...row].map((c, i) => ({
-		key: `${r},${i}`,
-		src: `g-${GROUND[c]}.jpg`,
-		x: i * 100,
-		y: r * 100
-	}))).filter((t) => left(t.x + 100 + FADE) > view.left - 40 && left(t.x - FADE) < view.left + view.width + 40 && top(t.y + 100 + FADE) > view.top - 40 && top(t.y - FADE) < view.top + view.height + 40);
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 		className: "worldbox",
 		children: [
@@ -20904,18 +19649,18 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 						height: size.height * ay + 120
 					},
 					children: [
-						tiles.map((t) => tile(t.key, t.src, t.x, t.y, false)),
-						tiles.map((t) => tile(`${t.key}s`, t.src, t.x, t.y, true)),
 						/* @__PURE__ */ import_jsx_runtime.jsx(Land, {
-							landAt: landXY,
-							home: state.origin,
-							fixed,
+							box,
+							id: `${state.origin.x},${state.origin.y}`,
+							make: () => survey(places(), size.width * X, size.height * Y),
+							landAt: (x, y) => landXY(x / X, y / Y),
 							spots,
-							width: size.width,
-							height: size.height,
-							zoom,
-							edge: EDGE,
-							view
+							width: size.width * X,
+							height: size.height * Y,
+							scale: zoom,
+							left: EDGE,
+							top: EDGE,
+							night
 						}),
 						/* @__PURE__ */ import_jsx_runtime.jsx("svg", {
 							className: "routes",
@@ -22289,8 +21034,719 @@ function Market({ state, city, game }) {
 		})
 	] });
 }
+// src/ui/model.ts
+var UP = 24;
+var show = ([x, y, z]) => [(x - y) * 24, (x + y) * 12 - z * UP];
+var SUN = [
+	-.37,
+	.68,
+	.63
+];
+var EYE = [
+	1,
+	1,
+	.82
+];
+/** 아래 모양(z0)과 위 모양(z1)을 이어 만든 덩어리에서 보이는 옆면과 윗면 */
+function loft(low, high, z0, z1, stuff, top = stuff) {
+	const cx = low.reduce((n, p) => n + p[0], 0) / low.length, cy = low.reduce((n, p) => n + p[1], 0) / low.length, out = [];
+	low.forEach((a, i) => {
+		const j = (i + 1) % low.length, b = low[j], c = high[j], d = high[i], dx = b[0] - a[0], dy = b[1] - a[1], ex = (c[0] + d[0] - a[0] - b[0]) / 2, ey = (c[1] + d[1] - a[1] - b[1]) / 2, ez = z1 - z0;
+		let n = [
+			dy * ez,
+			-dx * ez,
+			dx * ey - dy * ex
+		];
+		if (n[0] * ((a[0] + b[0]) / 2 - cx) + n[1] * ((a[1] + b[1]) / 2 - cy) < 0) n = n.map((v) => -v);
+		const long = Math.hypot(...n) || 1, dot = (v) => n.reduce((s, x, k) => s + x * v[k], 0) / long;
+		if (dot(EYE) <= 0) return;
+		const [l, r] = show([...a, 0])[0] < show([...b, 0])[0] ? [[a, d], [b, c]] : [[b, c], [a, d]];
+		out.push({
+			at: [
+				show([...l[0], z0]),
+				show([...r[0], z0]),
+				show([...r[1], z1]),
+				show([...l[1], z1])
+			],
+			light: Math.max(0, dot(SUN)),
+			stuff
+		});
+	});
+	if (top) out.push({
+		at: high.map((p) => show([...p, z1])),
+		light: SUN[2],
+		stuff: top
+	});
+	return out;
+}
+var ring = (x, y, n, r) => Array.from({ length: n }, (_, i) => {
+	const a = (i + .5) / n * Math.PI * 2;
+	return [x + r * Math.cos(a), y + r * Math.sin(a)];
+});
+var CONE = [[1.25, 0], [0, 1.9]], SPIRE = [
+	[1.2, 0],
+	[.55, .8],
+	[0, 2.9]
+], DOME = [
+	[1.12, 0],
+	[1.05, .4],
+	[.75, .9],
+	[.32, 1.2],
+	[0, 1.7]
+], HORN = [
+	[1.1, 0],
+	[.42, .7],
+	[.2, 1.7],
+	[0, 2.7]
+];
+var STYLES = {
+	human: {
+		sides: 12,
+		cap: CONE,
+		wall: "196,182,156",
+		roof: "78,100,152"
+	},
+	elf: {
+		sides: 10,
+		cap: SPIRE,
+		wall: "210,200,172",
+		roof: "108,136,72"
+	},
+	darkelf: {
+		sides: 6,
+		cap: SPIRE,
+		wall: "104,90,124",
+		roof: "112,70,172"
+	},
+	dwarf: {
+		sides: 4,
+		cap: [
+			[1.25, 0],
+			[.7, .8],
+			[.5, .85],
+			[.5, 1.2],
+			[0, 1.5]
+		],
+		metal: true,
+		wall: "142,140,140",
+		roof: "124,84,54"
+	},
+	orc: {
+		sides: 7,
+		cap: CONE,
+		stakes: true,
+		wall: "124,92,66",
+		roof: "132,52,44"
+	},
+	beast: {
+		sides: 8,
+		cap: CONE,
+		stakes: true,
+		wall: "158,122,80",
+		roof: "164,92,46"
+	},
+	dragon: {
+		sides: 5,
+		cap: HORN,
+		wall: "104,88,86",
+		roof: "134,46,40"
+	},
+	angel: {
+		sides: 12,
+		cap: DOME,
+		metal: true,
+		wall: "226,218,198",
+		roof: "208,168,86"
+	},
+	demon: {
+		sides: 5,
+		cap: HORN,
+		wall: "76,56,56",
+		roof: "146,36,26"
+	},
+	undead: {
+		sides: 6,
+		cap: SPIRE,
+		wall: "128,132,120",
+		roof: "72,92,84"
+	}
+};
+/** 성을 두른 성벽. walls: 성벽이 지나는 꼭짓점들, gate: 성문의 가운데. 석기 시대는 말뚝 울타리, 청동기 시대는 돌벽, 철기 시대는 지붕을 얹은 탑까지 선다. 중앙성 레벨이 오르면 높아지고 탑이 촘촘해진다 */
+function rampart(walls, gate, bridge, race, age, level) {
+	const style = STYLES[race] ?? STYLES.human, rank = age === "primitive" ? 0 : age === "bronze" ? 1 : 2, stakes = style.stakes || rank === 0, models = [], parts = [], known = /* @__PURE__ */ new Map();
+	const tall = .65 + rank * .14 + Math.min(level, 10) * .04, skin = stakes ? "wood" : "wall", every = 13 - Math.min(level, 10) * .6;
+	const put = (x, y, key, make) => {
+		let model = known.get(key);
+		if (model === void 0) {
+			model = models.push(make()) - 1;
+			known.set(key, model);
+		}
+		parts.push({
+			x,
+			y,
+			model
+		});
+	};
+	let s = 5;
+	const rnd = () => (s = s * 48271 % 0x7fffffff) / 0x7fffffff;
+	const tower = (x, y, r, h) => put(x, y, `tower${r}`, () => {
+		const faces = [...loft(ring(0, 0, style.sides, r * 1.14), ring(0, 0, style.sides, r), 0, h, skin), ...loft(ring(0, 0, style.sides, r * 1.18), ring(0, 0, style.sides, r * 1.18), h, h + .16, skin)];
+		if (rank === 2) style.cap.slice(1).forEach(([b, z], i) => {
+			const [a, y0] = style.cap[i];
+			faces.push(...loft(ring(0, 0, style.sides, r * a), ring(0, 0, style.sides, r * b), h + .16 + y0 * r, h + .16 + z * r, "roof", null));
+		});
+		else faces.push(...ring(0, 0, style.sides, r).sort((a, b) => a[0] + a[1] - b[0] - b[1]).flatMap(([a, b]) => loft(ring(a, b, 4, .2), ring(a, b, 4, stakes ? 0 : .2), h + .16, h + .42, skin)));
+		return faces;
+	});
+	const wall = (a, b) => {
+		const long = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / long, uy = (b.y - a.y) / long, n = Math.max(1, Math.round(long / (stakes ? .44 : 1.1)));
+		for (let i = 0; i < n; i++) {
+			const x = a.x + ux * long * (i + .5) / n, y = a.y + uy * long * (i + .5) / n;
+			if (stakes) {
+				const kind = Math.floor(rnd() * 6), h = tall * (.9 + kind * .04), r = .25 + kind * 2 % 5 * .012;
+				put(x, y, `stake${kind}`, () => [...loft(ring(0, 0, 6, r), ring(0, 0, 6, r * .9), 0, h, "wood", null), ...loft(ring(0, 0, 6, r * .9), ring(0, 0, 6, 0), h, h + .34, "wood", null)]);
+				continue;
+			}
+			put(x, y, `wall${[
+				ux,
+				uy,
+				long / n
+			].map((v) => v.toFixed(2))}`, () => {
+				const at = (t, side) => [ux * long / n * t - uy * side, uy * long / n * t + ux * side], box = (t0, t1, w0, w1) => [
+					at(t0, w0),
+					at(t1, w0),
+					at(t1, w1),
+					at(t0, w1)
+				];
+				const body = box(-.53, .53, -.32, .32), teeth = [[-.34, -.16], [.16, .34]].map(([p, q]) => box(-.3, .25, p, q)).sort((p, q) => p[0][0] + p[0][1] - q[0][0] - q[0][1]);
+				return [...loft(body, body, 0, tall, "wall").filter((_, k, l) => k === l.length - 1 || !end(l[k])), ...teeth.flatMap((p) => loft(p, p, tall, tall + .24, "wall"))];
+				function end(f) {
+					const [a, b] = f.at, dx = (b[0] - a[0]) / 24, dy = (b[1] - a[1]) / 12;
+					return Math.abs((dx + dy) / 2 * ux + (dy - dx) / 2 * uy) < .1;
+				}
+			});
+		}
+	};
+	const run = (a, b) => {
+		const n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / every)), at = (i) => ({
+			x: a.x + (b.x - a.x) * i / n,
+			y: a.y + (b.y - a.y) * i / n
+		});
+		for (let i = 0; i < n; i++) {
+			wall(at(i), at(i + 1));
+			if (i) tower(at(i).x, at(i).y, .62, tall + .3);
+		}
+	};
+	walls.forEach((a, i) => {
+		const b = walls[(i + 1) % walls.length];
+		tower(a.x, a.y, .85, tall + .45);
+		if (Math.abs((a.x + b.x) / 2 - gate.x) > .01 || Math.abs((a.y + b.y) / 2 - gate.y) > .01) return run(a, b);
+		const long = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / long, uy = (b.y - a.y) / long, p = (t) => [gate.x + ux * t, gate.y + uy * t], g = (t, w) => [ux * t - uy * w, uy * t + ux * w];
+		run(a, {
+			x: p(-1.9)[0],
+			y: p(-1.9)[1]
+		});
+		run({
+			x: p(1.9)[0],
+			y: p(1.9)[1]
+		}, b);
+		put(gate.x, gate.y, "gate", () => {
+			const h = tall + .4, slab = [
+				g(-1.5, -.35),
+				g(1.5, -.35),
+				g(1.5, .35),
+				g(-1.5, .35)
+			], face = ux - uy > 0 ? .36 : -.36;
+			const arch = (half, high) => [
+				show([...g(-half, face), 0]),
+				show([...g(half, face), 0]),
+				...Array.from({ length: 13 }, (_, i) => bezier([half, high * .5], [half, high], [0, high * 1.02], i / 12)).map(([t, z]) => show([...g(t, face), z])),
+				...Array.from({ length: 13 }, (_, i) => bezier([0, high * 1.02], [-half, high], [-half, high * .5], i / 12)).map(([t, z]) => show([...g(t, face), z]))
+			];
+			return [
+				...loft(slab, slab, 0, h, skin),
+				{
+					at: arch(.92, h * .86),
+					light: .75,
+					stuff: "trim"
+				},
+				{
+					at: arch(.76, h * .76),
+					light: 0,
+					stuff: "dark"
+				}
+			];
+		});
+		for (const t of [-1.9, 1.9]) tower(...p(t), .95, tall + .6);
+	});
+	put(bridge.x, bridge.y, "bridge", () => Array.from({ length: 12 }, (_, i) => {
+		const d = Math.SQRT1_2, t = i * .55 - 3.3, z = bezier([0, .12], [0, .95], [0, .12], (i + .5) / 12)[1], box = (w0, w1) => [
+			[t, w0],
+			[t + .56, w0],
+			[t + .56, w1],
+			[t, w1]
+		].map(([a, w]) => [(a - w) * d, (a + w) * d]);
+		return [...loft(box(-1, 1), box(-1, 1), z - .12, z, "wood"), ...[-1.1, .92].flatMap((w) => loft(box(w, w + .18), box(w, w + .18), z - .12, z + .34, skin))];
+	}).flat());
+	parts.sort((a, b) => a.x + a.y - b.x - b.y);
+	return {
+		models,
+		parts
+	};
+}
+// src/ui/Scenery.tsx
+/** 멀리 있는 것을 덮는 옅은 안개의 색 */
+var HAZE = {
+	human: "190,214,226",
+	elf: "178,212,190",
+	darkelf: "74,58,104",
+	dwarf: "196,208,220",
+	orc: "222,176,140",
+	beast: "236,206,150",
+	dragon: "170,150,150",
+	angel: "244,238,214",
+	demon: "110,34,22",
+	undead: "132,148,142"
+};
+/** 밟아 다져진 길과 마당의 색 */
+var ROAD = {
+	human: "214,190,150",
+	elf: "206,206,150",
+	darkelf: "150,122,196",
+	dwarf: "196,196,200",
+	orc: "176,96,62",
+	beast: "232,204,140",
+	dragon: "150,74,58",
+	angel: "255,250,236",
+	demon: "168,58,34",
+	undead: "156,168,156"
+};
+/** 종족마다의 하늘: [높은 하늘, 햇빛]. 하늘 사진(HDRI) 대신 색으로 둘러싼 빛을 낸다. 볕은 햇빛색을, 그늘은 하늘색을 받고, 지평선은 안개색(HAZE)이다 */
+var SKY = {
+	human: [[
+		74,
+		128,
+		190
+	], [
+		255,
+		240,
+		205
+	]],
+	elf: [[
+		70,
+		140,
+		150
+	], [
+		244,
+		250,
+		200
+	]],
+	darkelf: [[
+		26,
+		16,
+		58
+	], [
+		196,
+		160,
+		255
+	]],
+	dwarf: [[
+		96,
+		122,
+		156
+	], [
+		255,
+		236,
+		210
+	]],
+	orc: [[
+		150,
+		74,
+		52
+	], [
+		255,
+		206,
+		160
+	]],
+	beast: [[
+		104,
+		148,
+		190
+	], [
+		255,
+		228,
+		170
+	]],
+	dragon: [[
+		58,
+		40,
+		52
+	], [
+		255,
+		176,
+		130
+	]],
+	angel: [[
+		92,
+		150,
+		220
+	], [
+		255,
+		250,
+		225
+	]],
+	demon: [[
+		44,
+		10,
+		14
+	], [
+		255,
+		140,
+		90
+	]],
+	undead: [[
+		52,
+		66,
+		66
+	], [
+		214,
+		232,
+		214
+	]]
+};
+/** 땅의 거칠기. 대리석, 젖은 늪, 화산암과 수정 동굴은 매끈하고 흙과 풀은 거칠다 */
+var ROUGH = {
+	human: .9,
+	elf: .8,
+	darkelf: .5,
+	dwarf: .65,
+	orc: .95,
+	beast: .95,
+	dragon: .5,
+	angel: .4,
+	demon: .55,
+	undead: .5
+};
+var CELL = 8, W$1 = 96, H$1 = 48, side = 20;
+/** 블렌더로 돌, 기와, 나무판을 쌓아 구운 흑백 재질(x-*.jpg)에 종족의 색을 입힌다. metal: 금속이면 밝은 곳이 더 반짝인다 */
+function surface(color, skin, metal = false) {
+	const c = document.createElement("canvas"), q = c.getContext("2d"), n = c.width = c.height = 512, base = color.split(",").map(Number);
+	if (!skin) {
+		q.fillStyle = `rgb(${color})`;
+		q.fillRect(0, 0, n, n);
+		return c;
+	}
+	q.drawImage(skin, 0, 0, n, n);
+	const image = q.getImageData(0, 0, n, n), d = image.data;
+	for (let i = 0; i < d.length; i += 4) {
+		const v = d[i] / 168, shine = Math.max(0, v - 1) * (metal ? 190 : 40);
+		for (let k = 0; k < 3; k++) d[i + k] = base[k] * v + shine;
+	}
+	q.putImageData(image, 0, 0);
+	return c;
+}
+/** width, height: 확대하기 전의 풍경 전체의 크기(px). casts: 그림자를 드리울 건물들 [그림, 가운데 x, 바닥 y, 폭, 높이]의 JSON. 글자로 받아야 값이 같을 때 다시 그리지 않는다. glow: 건물 위에 덮는 빛 번짐(블룸)의 캔버스 */
+var Scenery = import_react.memo(function Scenery({ race, age, level, seed, plan, casts, glow, width, height, zoom }) {
+	const ref = import_react.useRef(null);
+	const k = Math.min(zoom * Math.min(devicePixelRatio, 2), Math.sqrt(9e6 / (width * height)));
+	import_react.useEffect(() => {
+		let gone = false;
+		const homes = JSON.parse(casts);
+		Promise.all([Promise.all(homes.map((h) => load$1(h[0]))), Promise.all([
+			"wall",
+			"roof",
+			"wood"
+		].map((x) => load$1(`x-${x}.jpg`)))]).then(([faces, [stone, tiles, planks]]) => {
+			const c = ref.current;
+			if (gone || !c) return;
+			c.width = Math.round(width * k);
+			c.height = Math.round(height * k);
+			const g = c.getContext("2d");
+			g.setTransform(k, 0, 0, k, c.width / 2, c.height / 2);
+			const l = -width / 2, t = -height / 2;
+			const [sky, sun] = SKY[race] ?? SKY.human, road = ROAD[race] ?? ROAD.human, rw = Math.ceil(width / CELL);
+			for (const [x, y, rx, ry] of plan.yards) {
+				g.save();
+				g.translate((x - y) * W$1 / 4, (x + y - 40) * H$1 / 4);
+				g.scale(1, ry / rx);
+				const d = g.createRadialGradient(0, 0, rx * .35, 0, 0, rx);
+				d.addColorStop(0, `rgba(${road},.3)`);
+				d.addColorStop(1, `rgba(${road},0)`);
+				g.fillStyle = d;
+				g.beginPath();
+				g.arc(0, 0, rx, 0, 7);
+				g.fill();
+				g.restore();
+			}
+			g.save();
+			g.transform(W$1 / 4, H$1 / 4, -24, H$1 / 4, 0, -side * H$1 / 2);
+			g.lineCap = g.lineJoin = "round";
+			g.strokeStyle = `rgba(${road},.1)`;
+			for (const thick of [
+				3,
+				2.6,
+				2.2,
+				1.8,
+				1.4
+			]) for (const wide of [1, .6]) {
+				g.lineWidth = thick * wide;
+				g.beginPath();
+				for (const [x1, y1, x2, y2, w] of plan.roads) if (w === wide) {
+					g.moveTo(x1, y1);
+					g.lineTo(x2, y2);
+				}
+				g.stroke();
+			}
+			g.restore();
+			const style = STYLES[race] ?? STYLES.human, tile = (i) => g.createPattern(i, "repeat");
+			const stuff = {
+				wall: tile(surface(style.wall, stone)),
+				roof: tile(surface(style.roof, tiles, style.metal)),
+				wood: tile(surface(style.stakes ? style.wall : "122,92,64", planks)),
+				trim: `rgb(${style.wall})`,
+				dark: "#120d0a"
+			};
+			const draw = (g, { at, light, stuff: kind }) => {
+				const a = at[0], b = at[1], d = at[3], fill = stuff[kind], ys = at.map((p) => p[1]), high = Math.min(...ys), low = Math.max(...ys);
+				g.beginPath();
+				for (const [x, y] of at) g.lineTo(x, y);
+				g.closePath();
+				if (typeof fill !== "string") {
+					const w = Math.hypot(b[0] - a[0], (b[1] - a[1]) * 2) || 1, h = Math.hypot(d[0] - a[0], d[1] - a[1]) || 1, k = .18;
+					fill.setTransform(new DOMMatrix([
+						(b[0] - a[0]) / w * k,
+						(b[1] - a[1]) / w * k,
+						(a[0] - d[0]) / h * k,
+						(a[1] - d[1]) / h * k,
+						d[0],
+						d[1]
+					]));
+				}
+				g.fillStyle = fill;
+				g.fill();
+				if (kind === "dark") return;
+				const e = g.createLinearGradient(0, high, 0, low + .1), dim = (1 - light) * .4;
+				e.addColorStop(0, `rgba(24,18,12,${dim})`);
+				e.addColorStop(1, `rgba(24,18,12,${dim + .2})`);
+				g.fillStyle = e;
+				g.fill();
+				if (light > .6) {
+					g.fillStyle = `rgba(${sun},${(light - .6) * .5})`;
+					g.fill();
+				}
+			};
+			g.save();
+			g.lineJoin = "round";
+			g.strokeStyle = "rgba(10,14,10,.13)";
+			g.beginPath();
+			for (const p of plan.walls) {
+				const x = (p.x - p.y) * W$1 / 4, y = (p.x + p.y - 40) * H$1 / 4;
+				g.lineTo(x + 2, y + 2);
+			}
+			g.closePath();
+			for (const w of [
+				30,
+				23,
+				16,
+				9
+			]) {
+				g.lineWidth = w;
+				g.stroke();
+			}
+			g.restore();
+			const { models, parts } = rampart(plan.walls, plan.gate, plan.bridge, race, age, level), blocks = models.map((faces) => {
+				const xs = faces.flatMap((f) => f.at.map((p) => p[0])), ys = faces.flatMap((f) => f.at.map((p) => p[1]));
+				return stamp(k, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), (q) => faces.forEach((f) => draw(q, f)));
+			});
+			const { sq, cast, lay } = shadows(l, t, width, height);
+			homes.forEach(([, x, y, w, h], n) => {
+				const i = faces[n];
+				if (!i) return;
+				const s = Math.min(w / i.naturalWidth, h / i.naturalHeight);
+				cast(x, y - w * .12, () => sq.drawImage(i, -i.naturalWidth * s / 2, -i.naturalHeight * s, i.naturalWidth * s, i.naturalHeight * s));
+			});
+			for (const p of parts) if (p.x !== plan.bridge.x || p.y !== plan.bridge.y) cast((p.x - p.y) * W$1 / 4, (p.x + p.y - 40) * H$1 / 4, () => blocks[p.model](sq, 0, 0));
+			lay(g);
+			for (const p of parts) blocks[p.model](g, (p.x - p.y) * W$1 / 4, (p.x + p.y - 40) * H$1 / 4);
+			const haze = HAZE[race] ?? HAZE.human, fog = g.createLinearGradient(0, t, 0, t + height * .42);
+			fog.addColorStop(0, `rgba(${haze},.72)`);
+			fog.addColorStop(1, `rgba(${haze},0)`);
+			g.fillStyle = fog;
+			g.fillRect(l, t, width, height);
+			const top = Math.max(120, height / 2 - side * H$1 / 2 - 90), air = g.createLinearGradient(0, t, 0, t + top);
+			air.addColorStop(0, `rgb(${sky})`);
+			air.addColorStop(.55, `rgba(${haze},.95)`);
+			air.addColorStop(1, `rgba(${haze},0)`);
+			g.fillStyle = air;
+			g.fillRect(l, t, width, top);
+			const ch = Math.ceil(top / 8), cloud = document.createElement("canvas");
+			cloud.width = rw;
+			cloud.height = ch;
+			const cg = cloud.getContext("2d"), cp = cg.createImageData(rw, ch);
+			relief(`${seed}sky`, rw, ch).forEach((n, i) => cp.data.set([...sun, Math.max(0, n) * 170 * (1 - i / rw / ch)], i * 4));
+			cg.putImageData(cp, 0, 0);
+			g.drawImage(cloud, l, t, width, top);
+			const bloom = glow.current;
+			if (!bloom) return;
+			const hot = document.createElement("canvas"), hq = hot.getContext("2d");
+			hot.width = Math.ceil(width / 2);
+			hot.height = Math.ceil(height / 2);
+			hq.setTransform(.5, 0, 0, .5, width / 4, height / 4);
+			if (race === "demon" || race === "dragon") {
+				hq.strokeStyle = "rgba(255,92,20,.3)";
+				hq.lineWidth = 46;
+				hq.lineJoin = "round";
+				hq.beginPath();
+				for (const [x, y] of plan.river) hq.lineTo(x, y);
+				hq.stroke();
+				hq.clearRect((plan.bridge.x - plan.bridge.y) * W$1 / 4 - 40, (plan.bridge.x + plan.bridge.y - 40) * H$1 / 4 - 70, 80, 130);
+			}
+			homes.forEach(([, x, y, w, h], n) => {
+				const i = faces[n];
+				if (!i) return;
+				const s = Math.min(w / i.naturalWidth, h / i.naturalHeight);
+				hq.drawImage(lamp(i), x - i.naturalWidth * s / 2, y - i.naturalHeight * s, i.naturalWidth * s, i.naturalHeight * s);
+			});
+			const light = race === "darkelf" ? "176,110,255" : race === "undead" ? "150,230,170" : "255,176,84";
+			for (const [, x, y, w] of homes) {
+				const d = hq.createRadialGradient(x, y - w * .2, 0, x, y - w * .2, w * .42);
+				d.addColorStop(0, `rgba(${light},.5)`);
+				d.addColorStop(.35, `rgba(${light},.2)`);
+				d.addColorStop(1, `rgba(${light},0)`);
+				hq.fillStyle = d;
+				hq.fillRect(x - w, y - w, w * 2, w * 2);
+			}
+			spread(hot, bloom, 2);
+		});
+		return () => {
+			gone = true;
+		};
+	}, [
+		race,
+		age,
+		level,
+		seed,
+		plan,
+		casts,
+		glow,
+		width,
+		height,
+		k
+	]);
+	return /* @__PURE__ */ import_jsx_runtime.jsx("canvas", {
+		ref,
+		"aria-hidden": "true"
+	});
+});
+/** 공기에 떠다니는 것: [색, 크기(px), 가로로 흐르는 거리, 세로로 흐르는 거리(vh)]. 사람 꽃가루, 엘프 반딧불, 다크엘프 포자, 드워프 눈, 오크와 야수 흙먼지, 용과 악마 불티, 천사 빛 가루, 언데드 재 */
+var MOTES = {
+	human: [
+		"255,246,200",
+		4,
+		16,
+		-8
+	],
+	elf: [
+		"214,255,140",
+		6,
+		8,
+		-14
+	],
+	darkelf: [
+		"190,140,255",
+		6,
+		5,
+		-20
+	],
+	dwarf: [
+		"255,255,255",
+		5,
+		12,
+		36
+	],
+	orc: [
+		"236,176,120",
+		5,
+		34,
+		-4
+	],
+	beast: [
+		"250,220,150",
+		4,
+		30,
+		6
+	],
+	dragon: [
+		"255,140,60",
+		5,
+		10,
+		-36
+	],
+	angel: [
+		"255,244,190",
+		6,
+		4,
+		16
+	],
+	demon: [
+		"255,96,40",
+		5,
+		8,
+		-40
+	],
+	undead: [
+		"196,206,196",
+		4,
+		14,
+		22
+	]
+};
+/** 화면에 덮는 공기: 땅과 건물의 색조를 묶는 색보정, 왼쪽 위에서 드는 빛줄기, 떠다니는 입자. 투명도와 위치만 움직여 아이폰에서도 가볍다 */
+var Air = import_react.memo(function Air({ race }) {
+	const [color, size, dx, dy] = MOTES[race] ?? MOTES.human, [sky, sun] = SKY[race] ?? SKY.human;
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+		className: "air",
+		"aria-hidden": "true",
+		style: {
+			"--sun": sun.join(),
+			"--shade": sky.map((n) => Math.round(n * .35)).join(),
+			"--mote": color,
+			"--dx": `${dx}vw`,
+			"--dy": `${dy}vh`
+		},
+		children: [
+			/* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "tone" }),
+			/* @__PURE__ */ import_jsx_runtime.jsx("div", { className: "rays" }),
+			Array.from({ length: 18 }, (_, i) => {
+				const far = .5 + i * 37 % 10 / 10;
+				return /* @__PURE__ */ import_jsx_runtime.jsx("i", { style: {
+					left: `${i * 61 % 100}%`,
+					top: `${i * 47 % 100}%`,
+					width: size * far,
+					height: size * far,
+					animationDuration: `${9 + i * 5 % 8}s`,
+					animationDelay: `${-i * 1.7}s`
+				} }, i);
+			})
+		]
+	});
+});
 // src/ui/Village.tsx
 var W = 48, H = 24;
+/** 종족마다 성을 둘러싼 땅. 월드맵의 땅과 같은 그림을 쓴다 */
+var SOIL = {
+	human: "meadow",
+	elf: "forest",
+	darkelf: "forest",
+	dwarf: "snow",
+	orc: "canyon",
+	beast: "desert",
+	dragon: "lava",
+	angel: "meadow",
+	demon: "lava",
+	undead: "swamp"
+};
+var WIDE = 3200, HIGH = 2400, BIG$1 = 1.5;
 /** 도시마다 마을의 좌우가 다르다 */
 var mirrored = (id) => [...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 2 === 1;
 /** focus: 방금 지은 건물의 이름. 그 자리를 화면 가운데로 옮긴다 */
@@ -22314,7 +21770,7 @@ function Village({ state, city, game, focus }) {
 		o.observe(b);
 		return () => o.disconnect();
 	}, []);
-	const plan = layout(race, mirrored(city.id), (id) => building(id).size), spot = (id, plot) => plan.spots[id][plot];
+	const turn = mirrored(city.id), plan = layout(race, turn, (id) => building(id).size), spot = (id, plot) => plan.spots[id][plot];
 	const left = (x, y) => (x - y) * W / 2, top = (x, y) => (x + y - 40) * H / 2;
 	const clamp = (z) => Math.max(.4, Math.min(1.8, z)), center = () => {
 		const b = box.current;
@@ -22440,6 +21896,22 @@ function Village({ state, city, game, focus }) {
 		});
 		setOpen({ at: id });
 	};
+	const on = (x, y) => [x / BIG$1 + WIDE / 2, y / BIG$1 + HIGH / 2], wall = [...plan.walls, plan.walls[0]], line = (ax, ay, bx, by) => {
+		const n = Math.ceil(Math.hypot(left(bx, by) - left(ax, ay), top(bx, by) - top(ax, ay)) / 60);
+		return Array.from({ length: n + 1 }, (_, i) => on(left(ax + (bx - ax) * i / n, ay + (by - ay) * i / n), top(ax + (bx - ax) * i / n, ay + (by - ay) * i / n)));
+	};
+	const dry = import_react.useMemo(() => [
+		...Object.entries(plan.spots).flatMap(([id, l]) => {
+			const s = building(id).size;
+			return l.flatMap((p) => [
+				-.35,
+				0,
+				.35
+			].map((o) => on(left(p.x, p.y) + o * W * s, top(p.x, p.y) + H * s * .8)));
+		}),
+		...plan.roads.flatMap(([ax, ay, bx, by]) => line(ax, ay, bx, by)),
+		...plan.walls.flatMap((a, i) => line(a.x, a.y, wall[i + 1].x, wall[i + 1].y))
+	], [plan]);
 	const night = isNight(state, CONTENT), casts = JSON.stringify(spots.flatMap(({ def, b, x, y }) => b ? [[
 		art(b.level ? b.defId : "build", race, age),
 		left(x, y),
@@ -22477,6 +21949,20 @@ function Village({ state, city, game, focus }) {
 							height: height * zoom
 						},
 						children: [
+							/* @__PURE__ */ import_jsx_runtime.jsx(Land, {
+								box,
+								id: `${race}${turn}`,
+								make: () => yard(plan.river.map(([x, y]) => on(x, y)), 21, dry, WIDE, HIGH, [960 / BIG$1, 440]),
+								landAt: () => SOIL[race] ?? "meadow",
+								spots: dry,
+								width: WIDE,
+								height: HIGH,
+								scale: zoom * BIG$1,
+								left: (width / 2 - WIDE / 2 * BIG$1) * zoom,
+								top: (height / 2 - HIGH / 2 * BIG$1) * zoom,
+								night,
+								town: true
+							}),
 							view.w > 0 && /* @__PURE__ */ import_jsx_runtime.jsx(Scenery, {
 								race,
 								age,
@@ -23655,50 +23141,6265 @@ function pleaText(state, p) {
 	return p.kind === "trade" ? `${thing(p.take)}만큼 드릴 테니, ${thing(p.targetId)}만큼 보내 주십시오.` : p.kind === "hunt" ? `가까운 곳에 ${placeName(state, CONTENT, p.targetId)} Lv.${monster(state, CONTENT, p.targetId).level} 무리가 나타나 백성들이 떨고 있습니다. 잡아 주십시오.` : p.kind === "avenge" ? josa(`우리를 위협하는 ${placeName(state, CONTENT, p.targetId)}을(를) 한 번 이겨 혼내 주십시오.`) : "붙잡힌 우리 영웅을 돌려보내 주십시오.";
 }
 var allWords = (state) => Object.keys(state.realms).filter((id) => state.realms[id].word && realm(state, CONTENT, id));
-// src/ui/duel.ts
-var CLASH = 3.1, FINISH = 12.6;
-var SPAN = {
-	hit: 1,
-	block: .9,
-	dodge: .95,
-	combo: 1.45
+// src/ui/bones.ts
+var BONES = {
+	"human-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.286, .378],
+					[.167, .462]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .734],
+					[.317, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .385],
+					[.823, .464]
+				],
+				leg: [
+					[.535, .52],
+					[.623, .734],
+					[.664, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.285, .37],
+					[.165, .459]
+				],
+				leg: [
+					[.455, .52],
+					[.375, .734],
+					[.317, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .379],
+					[.821, .463]
+				],
+				leg: [
+					[.535, .52],
+					[.626, .734],
+					[.666, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.284, .369],
+					[.163, .459]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .734],
+					[.32, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .381],
+					[.821, .463]
+				],
+				leg: [
+					[.535, .52],
+					[.626, .734],
+					[.666, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.286, .368],
+					[.167, .46]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .734],
+					[.317, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .378],
+					[.821, .463]
+				],
+				leg: [
+					[.535, .52],
+					[.627, .734],
+					[.665, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.286, .366],
+					[.167, .46]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .736],
+					[.318, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .378],
+					[.821, .463]
+				],
+				leg: [
+					[.535, .52],
+					[.628, .736],
+					[.666, .921]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.286, .368],
+					[.167, .46]
+				],
+				leg: [
+					[.455, .52],
+					[.373, .736],
+					[.321, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .38],
+					[.823, .462]
+				],
+				leg: [
+					[.535, .52],
+					[.626, .736],
+					[.665, .921]
+				]
+			}
+		}
+	],
+	"human-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.312, .362],
+					[.216, .454]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .73],
+					[.315, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.685, .366],
+					[.782, .452]
+				],
+				leg: [
+					[.535, .52],
+					[.654, .73],
+					[.699, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.31, .362],
+					[.212, .452]
+				],
+				leg: [
+					[.455, .52],
+					[.365, .73],
+					[.313, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.684, .373],
+					[.78, .454]
+				],
+				leg: [
+					[.535, .52],
+					[.649, .73],
+					[.697, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.307, .362],
+					[.206, .452]
+				],
+				leg: [
+					[.455, .52],
+					[.355, .73],
+					[.304, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.68, .378],
+					[.772, .46]
+				],
+				leg: [
+					[.535, .52],
+					[.644, .73],
+					[.694, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.314, .367],
+					[.22, .454]
+				],
+				leg: [
+					[.455, .52],
+					[.368, .732],
+					[.316, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.686, .373],
+					[.784, .453]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .732],
+					[.7, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.31, .366],
+					[.212, .454]
+				],
+				leg: [
+					[.455, .52],
+					[.366, .732],
+					[.312, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.685, .375],
+					[.782, .457]
+				],
+				leg: [
+					[.535, .52],
+					[.654, .732],
+					[.699, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.309, .361],
+					[.21, .454]
+				],
+				leg: [
+					[.455, .52],
+					[.36, .732],
+					[.312, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.68, .381],
+					[.772, .459]
+				],
+				leg: [
+					[.535, .52],
+					[.649, .732],
+					[.697, .917]
+				]
+			}
+		}
+	],
+	"elf-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .352],
+					[.194, .437]
+				],
+				leg: [
+					[.455, .52],
+					[.395, .732],
+					[.349, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .358],
+					[.808, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.625, .732],
+					[.657, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .348],
+					[.194, .434]
+				],
+				leg: [
+					[.455, .52],
+					[.395, .732],
+					[.349, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .355],
+					[.808, .435]
+				],
+				leg: [
+					[.535, .52],
+					[.623, .732],
+					[.658, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .35],
+					[.194, .435]
+				],
+				leg: [
+					[.455, .52],
+					[.397, .732],
+					[.35, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .356],
+					[.808, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.624, .732],
+					[.657, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .353],
+					[.194, .437]
+				],
+				leg: [
+					[.455, .52],
+					[.395, .732],
+					[.349, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .36],
+					[.808, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.623, .732],
+					[.658, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .351],
+					[.194, .437]
+				],
+				leg: [
+					[.455, .52],
+					[.397, .732],
+					[.35, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .356],
+					[.808, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.627, .732],
+					[.656, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .353],
+					[.194, .438]
+				],
+				leg: [
+					[.455, .52],
+					[.397, .732],
+					[.352, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .358],
+					[.808, .437]
+				],
+				leg: [
+					[.535, .52],
+					[.628, .732],
+					[.656, .917]
+				]
+			}
+		}
+	],
+	"elf-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.309, .41],
+					[.21, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.375, .747],
+					[.313, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.718, .4],
+					[.845, .516]
+				],
+				leg: [
+					[.535, .52],
+					[.679, .747],
+					[.711, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.294, .398],
+					[.183, .512]
+				],
+				leg: [
+					[.455, .52],
+					[.35, .747],
+					[.291, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .408],
+					[.819, .513]
+				],
+				leg: [
+					[.535, .52],
+					[.653, .747],
+					[.692, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.281, .385],
+					[.157, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.323, .747],
+					[.266, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.691, .414],
+					[.794, .514]
+				],
+				leg: [
+					[.535, .52],
+					[.629, .747],
+					[.67, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.309, .402],
+					[.21, .511]
+				],
+				leg: [
+					[.455, .52],
+					[.374, .747],
+					[.316, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.719, .395],
+					[.847, .509]
+				],
+				leg: [
+					[.535, .52],
+					[.682, .747],
+					[.723, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.293, .397],
+					[.181, .512]
+				],
+				leg: [
+					[.455, .52],
+					[.35, .747],
+					[.291, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .398],
+					[.819, .511]
+				],
+				leg: [
+					[.535, .52],
+					[.653, .747],
+					[.692, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.28, .393],
+					[.155, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.324, .747],
+					[.265, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.691, .405],
+					[.794, .511]
+				],
+				leg: [
+					[.535, .52],
+					[.63, .747],
+					[.67, .932]
+				]
+			}
+		}
+	],
+	"darkelf-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.299, .381],
+					[.192, .483]
+				],
+				leg: [
+					[.455, .52],
+					[.404, .73],
+					[.344, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .381],
+					[.819, .483]
+				],
+				leg: [
+					[.535, .52],
+					[.642, .73],
+					[.676, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.295, .372],
+					[.185, .483]
+				],
+				leg: [
+					[.455, .52],
+					[.393, .73],
+					[.336, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.7, .381],
+					[.812, .483]
+				],
+				leg: [
+					[.535, .52],
+					[.635, .73],
+					[.666, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.29, .375],
+					[.175, .48]
+				],
+				leg: [
+					[.455, .52],
+					[.383, .73],
+					[.327, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .382],
+					[.802, .482]
+				],
+				leg: [
+					[.535, .52],
+					[.627, .73],
+					[.661, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .382],
+					[.194, .484]
+				],
+				leg: [
+					[.455, .52],
+					[.407, .73],
+					[.344, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .376],
+					[.819, .482]
+				],
+				leg: [
+					[.535, .52],
+					[.644, .73],
+					[.677, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.296, .373],
+					[.187, .481]
+				],
+				leg: [
+					[.455, .52],
+					[.398, .73],
+					[.336, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.7, .381],
+					[.812, .481]
+				],
+				leg: [
+					[.535, .52],
+					[.639, .73],
+					[.669, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.29, .373],
+					[.175, .482]
+				],
+				leg: [
+					[.455, .52],
+					[.384, .73],
+					[.326, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .385],
+					[.802, .482]
+				],
+				leg: [
+					[.535, .52],
+					[.627, .73],
+					[.659, .915]
+				]
+			}
+		}
+	],
+	"darkelf-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .377],
+					[.2, .491]
+				],
+				leg: [
+					[.455, .52],
+					[.334, .742],
+					[.278, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.692, .403],
+					[.796, .494]
+				],
+				leg: [
+					[.535, .52],
+					[.66, .742],
+					[.718, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.298, .381],
+					[.19, .49]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .742],
+					[.28, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .406],
+					[.8, .498]
+				],
+				leg: [
+					[.535, .52],
+					[.661, .742],
+					[.717, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.301, .395],
+					[.196, .492]
+				],
+				leg: [
+					[.455, .52],
+					[.334, .742],
+					[.277, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .405],
+					[.8, .498]
+				],
+				leg: [
+					[.535, .52],
+					[.662, .742],
+					[.718, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .39],
+					[.2, .491]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .742],
+					[.279, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .406],
+					[.8, .501]
+				],
+				leg: [
+					[.535, .52],
+					[.662, .742],
+					[.717, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.302, .393],
+					[.198, .49]
+				],
+				leg: [
+					[.455, .52],
+					[.34, .742],
+					[.28, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .402],
+					[.8, .496]
+				],
+				leg: [
+					[.535, .52],
+					[.664, .742],
+					[.717, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .394],
+					[.2, .492]
+				],
+				leg: [
+					[.455, .52],
+					[.34, .742],
+					[.28, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .405],
+					[.8, .498]
+				],
+				leg: [
+					[.535, .52],
+					[.663, .742],
+					[.719, .927]
+				]
+			}
+		}
+	],
+	"dwarf-m": [
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .967,
+			near: {
+				arm: [
+					[.4, .3],
+					[.272, .433],
+					[.159, .543]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .732],
+					[.319, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .435],
+					[.86, .546]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .732],
+					[.722, .917]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .967,
+			near: {
+				arm: [
+					[.4, .3],
+					[.264, .431],
+					[.144, .54]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .732],
+					[.31, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.733, .444],
+					[.851, .546]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .732],
+					[.711, .917]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .967,
+			near: {
+				arm: [
+					[.4, .3],
+					[.261, .434],
+					[.138, .544]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .732],
+					[.296, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.727, .453],
+					[.839, .549]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .732],
+					[.707, .917]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .969,
+			near: {
+				arm: [
+					[.4, .3],
+					[.271, .433],
+					[.157, .543]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .734],
+					[.316, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.741, .433],
+					[.866, .544]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .734],
+					[.725, .919]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .969,
+			near: {
+				arm: [
+					[.4, .3],
+					[.263, .429],
+					[.142, .536]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .734],
+					[.306, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.734, .436],
+					[.853, .545]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .734],
+					[.716, .919]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .969,
+			near: {
+				arm: [
+					[.4, .3],
+					[.261, .434],
+					[.138, .544]
+				],
+				leg: [
+					[.43, .57],
+					[.396, .734],
+					[.3, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.728, .437],
+					[.841, .545]
+				],
+				leg: [
+					[.56, .57],
+					[.639, .734],
+					[.706, .919]
+				]
+			}
+		}
+	],
+	"dwarf-f": [
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.266, .454],
+					[.147, .54]
+				],
+				leg: [
+					[.43, .57],
+					[.398, .747],
+					[.33, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .456],
+					[.86, .538]
+				],
+				leg: [
+					[.56, .57],
+					[.666, .747],
+					[.722, .932]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.264, .446],
+					[.144, .54]
+				],
+				leg: [
+					[.43, .57],
+					[.38, .747],
+					[.322, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .457],
+					[.86, .537]
+				],
+				leg: [
+					[.56, .57],
+					[.65, .747],
+					[.712, .932]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.263, .448],
+					[.142, .541]
+				],
+				leg: [
+					[.43, .57],
+					[.377, .747],
+					[.315, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .462],
+					[.86, .538]
+				],
+				leg: [
+					[.56, .57],
+					[.639, .747],
+					[.71, .932]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.266, .453],
+					[.147, .54]
+				],
+				leg: [
+					[.43, .57],
+					[.403, .747],
+					[.329, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .439],
+					[.86, .536]
+				],
+				leg: [
+					[.56, .57],
+					[.65, .747],
+					[.722, .932]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.264, .43],
+					[.144, .538]
+				],
+				leg: [
+					[.43, .57],
+					[.393, .747],
+					[.321, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .458],
+					[.86, .537]
+				],
+				leg: [
+					[.56, .57],
+					[.659, .747],
+					[.712, .932]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.264, .434],
+					[.144, .54]
+				],
+				leg: [
+					[.43, .57],
+					[.398, .747],
+					[.33, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .459],
+					[.86, .538]
+				],
+				leg: [
+					[.56, .57],
+					[.661, .747],
+					[.716, .932]
+				]
+			}
+		}
+	],
+	"orc-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .412],
+					[.106, .522]
+				],
+				leg: [
+					[.455, .52],
+					[.393, .745],
+					[.351, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .426],
+					[.905, .527]
+				],
+				leg: [
+					[.535, .52],
+					[.639, .745],
+					[.662, .93]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .41],
+					[.106, .52]
+				],
+				leg: [
+					[.455, .52],
+					[.397, .745],
+					[.352, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .426],
+					[.905, .526]
+				],
+				leg: [
+					[.535, .52],
+					[.633, .745],
+					[.658, .93]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .401],
+					[.106, .518]
+				],
+				leg: [
+					[.455, .52],
+					[.391, .745],
+					[.349, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .429],
+					[.905, .529]
+				],
+				leg: [
+					[.535, .52],
+					[.623, .745],
+					[.657, .93]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .414],
+					[.106, .522]
+				],
+				leg: [
+					[.455, .52],
+					[.396, .747],
+					[.351, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .426],
+					[.905, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.638, .747],
+					[.662, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .39],
+					[.106, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.402, .747],
+					[.348, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .427],
+					[.905, .53]
+				],
+				leg: [
+					[.535, .52],
+					[.637, .747],
+					[.661, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .392],
+					[.106, .52]
+				],
+				leg: [
+					[.455, .52],
+					[.396, .747],
+					[.348, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .428],
+					[.905, .531]
+				],
+				leg: [
+					[.535, .52],
+					[.64, .747],
+					[.658, .932]
+				]
+			}
+		}
+	],
+	"orc-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .408],
+					[.136, .523]
+				],
+				leg: [
+					[.455, .52],
+					[.357, .747],
+					[.28, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .426],
+					[.862, .526]
+				],
+				leg: [
+					[.535, .52],
+					[.673, .747],
+					[.721, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .414],
+					[.136, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.358, .747],
+					[.279, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .427],
+					[.862, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.672, .747],
+					[.72, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .417],
+					[.136, .524]
+				],
+				leg: [
+					[.455, .52],
+					[.357, .747],
+					[.286, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .428],
+					[.862, .527]
+				],
+				leg: [
+					[.535, .52],
+					[.664, .747],
+					[.713, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .418],
+					[.136, .524]
+				],
+				leg: [
+					[.455, .52],
+					[.357, .747],
+					[.282, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .427],
+					[.862, .525]
+				],
+				leg: [
+					[.535, .52],
+					[.664, .747],
+					[.724, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .417],
+					[.136, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.357, .747],
+					[.284, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .427],
+					[.862, .526]
+				],
+				leg: [
+					[.535, .52],
+					[.673, .747],
+					[.717, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .416],
+					[.136, .521]
+				],
+				leg: [
+					[.455, .52],
+					[.361, .747],
+					[.285, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .427],
+					[.862, .527]
+				],
+				leg: [
+					[.535, .52],
+					[.67, .747],
+					[.715, .932]
+				]
+			}
+		}
+	],
+	"beast-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .959,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .406],
+					[.106, .513]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .724],
+					[.313, .909]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .413],
+					[.886, .506]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .724],
+					[.684, .909]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .959,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .406],
+					[.106, .513]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .724],
+					[.313, .909]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .413],
+					[.886, .506]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .724],
+					[.683, .909]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .407],
+					[.106, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .726],
+					[.313, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .414],
+					[.886, .507]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .726],
+					[.686, .911]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .406],
+					[.106, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .726],
+					[.313, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .413],
+					[.886, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .726],
+					[.686, .911]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .407],
+					[.106, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .726],
+					[.313, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .413],
+					[.886, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .726],
+					[.686, .911]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .407],
+					[.106, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .726],
+					[.313, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .414],
+					[.886, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .726],
+					[.686, .911]
+				]
+			}
+		}
+	],
+	"beast-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .424],
+					[.2, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.394, .738],
+					[.327, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.692, .428],
+					[.796, .517]
+				],
+				leg: [
+					[.535, .52],
+					[.642, .738],
+					[.675, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.305, .422],
+					[.202, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.393, .738],
+					[.328, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.693, .429],
+					[.798, .518]
+				],
+				leg: [
+					[.535, .52],
+					[.646, .738],
+					[.679, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .424],
+					[.2, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.394, .738],
+					[.327, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.693, .429],
+					[.798, .518]
+				],
+				leg: [
+					[.535, .52],
+					[.645, .738],
+					[.682, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .423],
+					[.2, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.395, .738],
+					[.327, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.692, .427],
+					[.796, .516]
+				],
+				leg: [
+					[.535, .52],
+					[.645, .738],
+					[.68, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .424],
+					[.2, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.396, .738],
+					[.327, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.693, .429],
+					[.798, .518]
+				],
+				leg: [
+					[.535, .52],
+					[.645, .738],
+					[.682, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.305, .417],
+					[.202, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.395, .738],
+					[.327, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.693, .429],
+					[.798, .518]
+				],
+				leg: [
+					[.535, .52],
+					[.644, .738],
+					[.682, .923]
+				]
+			}
+		}
+	],
+	"dragon-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .409],
+					[.161, .527]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.268, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .527]
+				],
+				leg: [
+					[.535, .52],
+					[.665, .744],
+					[.701, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .408],
+					[.161, .527]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.268, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.665, .744],
+					[.701, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .394],
+					[.161, .527]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.267, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .527]
+				],
+				leg: [
+					[.535, .52],
+					[.665, .744],
+					[.701, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .401],
+					[.161, .529]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.267, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.666, .744],
+					[.7, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .399],
+					[.161, .529]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.267, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.665, .744],
+					[.703, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .395],
+					[.161, .529]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.267, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.665, .744],
+					[.701, .929]
+				]
+			}
+		}
+	],
+	"dragon-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .959,
+			near: {
+				arm: [
+					[.42, .24],
+					[.32, .385],
+					[.231, .464]
+				],
+				leg: [
+					[.455, .52],
+					[.404, .724],
+					[.354, .909]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .38],
+					[.819, .464]
+				],
+				leg: [
+					[.535, .52],
+					[.654, .724],
+					[.702, .909]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .959,
+			near: {
+				arm: [
+					[.42, .24],
+					[.306, .375],
+					[.204, .464]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .724],
+					[.327, .909]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.691, .38],
+					[.794, .464]
+				],
+				leg: [
+					[.535, .52],
+					[.628, .724],
+					[.677, .909]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .955,
+			near: {
+				arm: [
+					[.42, .24],
+					[.292, .376],
+					[.179, .466]
+				],
+				leg: [
+					[.455, .52],
+					[.358, .72],
+					[.303, .905]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.68, .385],
+					[.772, .463]
+				],
+				leg: [
+					[.535, .52],
+					[.607, .72],
+					[.65, .905]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.319, .385],
+					[.23, .466]
+				],
+				leg: [
+					[.455, .52],
+					[.409, .726],
+					[.354, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .383],
+					[.819, .466]
+				],
+				leg: [
+					[.535, .52],
+					[.653, .726],
+					[.699, .911]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.306, .377],
+					[.204, .465]
+				],
+				leg: [
+					[.455, .52],
+					[.377, .726],
+					[.327, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.691, .381],
+					[.794, .466]
+				],
+				leg: [
+					[.535, .52],
+					[.629, .726],
+					[.674, .911]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.293, .374],
+					[.181, .467]
+				],
+				leg: [
+					[.455, .52],
+					[.354, .726],
+					[.304, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.681, .386],
+					[.774, .466]
+				],
+				leg: [
+					[.535, .52],
+					[.607, .726],
+					[.653, .911]
+				]
+			}
+		}
+	],
+	"angel-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .963,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .36],
+					[.161, .448]
+				],
+				leg: [
+					[.455, .52],
+					[.374, .728],
+					[.314, .913]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.722, .36],
+					[.853, .45]
+				],
+				leg: [
+					[.535, .52],
+					[.659, .728],
+					[.707, .913]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.278, .343],
+					[.151, .445]
+				],
+				leg: [
+					[.455, .52],
+					[.359, .73],
+					[.304, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.72, .362],
+					[.849, .45]
+				],
+				leg: [
+					[.535, .52],
+					[.658, .73],
+					[.707, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .963,
+			near: {
+				arm: [
+					[.42, .24],
+					[.272, .337],
+					[.142, .445]
+				],
+				leg: [
+					[.455, .52],
+					[.351, .728],
+					[.289, .913]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.713, .36],
+					[.835, .452]
+				],
+				leg: [
+					[.535, .52],
+					[.642, .728],
+					[.69, .913]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .367],
+					[.161, .453]
+				],
+				leg: [
+					[.455, .52],
+					[.373, .73],
+					[.313, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.724, .364],
+					[.856, .455]
+				],
+				leg: [
+					[.535, .52],
+					[.663, .73],
+					[.709, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.279, .342],
+					[.153, .449]
+				],
+				leg: [
+					[.455, .52],
+					[.362, .73],
+					[.306, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.72, .37],
+					[.849, .455]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .73],
+					[.705, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.275, .341],
+					[.146, .448]
+				],
+				leg: [
+					[.455, .52],
+					[.354, .73],
+					[.297, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.715, .37],
+					[.839, .455]
+				],
+				leg: [
+					[.535, .52],
+					[.645, .73],
+					[.694, .915]
+				]
+			}
+		}
+	],
+	"angel-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .348],
+					[.2, .41]
+				],
+				leg: [
+					[.455, .52],
+					[.39, .718],
+					[.338, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.71, .342],
+					[.829, .409]
+				],
+				leg: [
+					[.535, .52],
+					[.641, .718],
+					[.672, .903]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.287, .33],
+					[.169, .408]
+				],
+				leg: [
+					[.455, .52],
+					[.354, .718],
+					[.313, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .346],
+					[.802, .407]
+				],
+				leg: [
+					[.535, .52],
+					[.607, .718],
+					[.644, .903]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.278, .336],
+					[.151, .41]
+				],
+				leg: [
+					[.455, .52],
+					[.337, .718],
+					[.291, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.686, .349],
+					[.784, .408]
+				],
+				leg: [
+					[.535, .52],
+					[.592, .718],
+					[.631, .903]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.309, .353],
+					[.21, .413]
+				],
+				leg: [
+					[.455, .52],
+					[.394, .718],
+					[.341, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.71, .347],
+					[.829, .409]
+				],
+				leg: [
+					[.535, .52],
+					[.638, .718],
+					[.671, .903]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.29, .341],
+					[.175, .411]
+				],
+				leg: [
+					[.455, .52],
+					[.368, .718],
+					[.317, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.696, .347],
+					[.804, .41]
+				],
+				leg: [
+					[.535, .52],
+					[.616, .718],
+					[.646, .903]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.28, .338],
+					[.155, .412]
+				],
+				leg: [
+					[.455, .52],
+					[.339, .718],
+					[.29, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.686, .359],
+					[.784, .41]
+				],
+				leg: [
+					[.535, .52],
+					[.591, .718],
+					[.625, .903]
+				]
+			}
+		}
+	],
+	"demon-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .376],
+					[.2, .455]
+				],
+				leg: [
+					[.455, .52],
+					[.41, .732],
+					[.359, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.719, .378],
+					[.847, .461]
+				],
+				leg: [
+					[.535, .52],
+					[.632, .732],
+					[.673, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.29, .365],
+					[.175, .451]
+				],
+				leg: [
+					[.455, .52],
+					[.385, .732],
+					[.335, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .382],
+					[.823, .458]
+				],
+				leg: [
+					[.535, .52],
+					[.611, .732],
+					[.65, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.277, .359],
+					[.149, .452]
+				],
+				leg: [
+					[.455, .52],
+					[.36, .732],
+					[.31, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .384],
+					[.802, .458]
+				],
+				leg: [
+					[.535, .52],
+					[.586, .732],
+					[.628, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .379],
+					[.2, .457]
+				],
+				leg: [
+					[.455, .52],
+					[.405, .734],
+					[.355, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.719, .376],
+					[.847, .459]
+				],
+				leg: [
+					[.535, .52],
+					[.635, .734],
+					[.676, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.29, .366],
+					[.175, .453]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .736],
+					[.333, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .382],
+					[.823, .458]
+				],
+				leg: [
+					[.535, .52],
+					[.61, .736],
+					[.649, .921]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.277, .363],
+					[.149, .455]
+				],
+				leg: [
+					[.455, .52],
+					[.354, .736],
+					[.31, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .385],
+					[.802, .459]
+				],
+				leg: [
+					[.535, .52],
+					[.588, .736],
+					[.631, .921]
+				]
+			}
+		}
+	],
+	"demon-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.339, .392],
+					[.267, .508]
+				],
+				leg: [
+					[.455, .52],
+					[.419, .742],
+					[.355, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.72, .402],
+					[.849, .509]
+				],
+				leg: [
+					[.535, .52],
+					[.712, .742],
+					[.76, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.312, .411],
+					[.216, .505]
+				],
+				leg: [
+					[.455, .52],
+					[.373, .744],
+					[.308, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .414],
+					[.8, .507]
+				],
+				leg: [
+					[.535, .52],
+					[.664, .744],
+					[.709, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.294, .402],
+					[.183, .509]
+				],
+				leg: [
+					[.455, .52],
+					[.341, .742],
+					[.278, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.682, .419],
+					[.776, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.641, .742],
+					[.686, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.34, .419],
+					[.269, .504]
+				],
+				leg: [
+					[.455, .52],
+					[.419, .742],
+					[.357, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.721, .379],
+					[.851, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.712, .742],
+					[.762, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.312, .405],
+					[.216, .504]
+				],
+				leg: [
+					[.455, .52],
+					[.369, .742],
+					[.308, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .406],
+					[.802, .506]
+				],
+				leg: [
+					[.535, .52],
+					[.662, .742],
+					[.711, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.298, .402],
+					[.19, .507]
+				],
+				leg: [
+					[.455, .52],
+					[.347, .742],
+					[.28, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.686, .414],
+					[.784, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.642, .742],
+					[.688, .927]
+				]
+			}
+		}
+	],
+	"undead-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.295, .417],
+					[.185, .526]
+				],
+				leg: [
+					[.455, .52],
+					[.409, .74],
+					[.359, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .412],
+					[.823, .524]
+				],
+				leg: [
+					[.535, .52],
+					[.628, .74],
+					[.663, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.285, .391],
+					[.165, .524]
+				],
+				leg: [
+					[.455, .52],
+					[.392, .74],
+					[.336, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.693, .415],
+					[.798, .525]
+				],
+				leg: [
+					[.535, .52],
+					[.608, .74],
+					[.64, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .374],
+					[.136, .523]
+				],
+				leg: [
+					[.455, .52],
+					[.367, .74],
+					[.317, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.68, .427],
+					[.772, .526]
+				],
+				leg: [
+					[.535, .52],
+					[.588, .74],
+					[.617, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.297, .404],
+					[.188, .512]
+				],
+				leg: [
+					[.455, .52],
+					[.416, .738],
+					[.359, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.709, .404],
+					[.827, .518]
+				],
+				leg: [
+					[.535, .52],
+					[.633, .738],
+					[.661, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.281, .386],
+					[.157, .521]
+				],
+				leg: [
+					[.455, .52],
+					[.39, .738],
+					[.336, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.696, .413],
+					[.804, .523]
+				],
+				leg: [
+					[.535, .52],
+					[.607, .738],
+					[.63, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .381],
+					[.136, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.369, .738],
+					[.314, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.684, .419],
+					[.78, .514]
+				],
+				leg: [
+					[.535, .52],
+					[.598, .738],
+					[.622, .923]
+				]
+			}
+		}
+	],
+	"undead-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.313, .38],
+					[.218, .485]
+				],
+				leg: [
+					[.455, .52],
+					[.413, .74],
+					[.356, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.717, .392],
+					[.843, .48]
+				],
+				leg: [
+					[.535, .52],
+					[.646, .74],
+					[.681, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.285, .39],
+					[.165, .483]
+				],
+				leg: [
+					[.455, .52],
+					[.366, .74],
+					[.313, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.708, .395],
+					[.825, .483]
+				],
+				leg: [
+					[.535, .52],
+					[.599, .74],
+					[.635, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.282, .389],
+					[.159, .482]
+				],
+				leg: [
+					[.455, .52],
+					[.353, .74],
+					[.296, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.685, .408],
+					[.782, .477]
+				],
+				leg: [
+					[.535, .52],
+					[.584, .74],
+					[.625, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.313, .396],
+					[.218, .481]
+				],
+				leg: [
+					[.455, .52],
+					[.414, .742],
+					[.356, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.718, .392],
+					[.845, .476]
+				],
+				leg: [
+					[.535, .52],
+					[.643, .742],
+					[.68, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.288, .392],
+					[.171, .485]
+				],
+				leg: [
+					[.455, .52],
+					[.367, .742],
+					[.313, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.708, .391],
+					[.825, .48]
+				],
+				leg: [
+					[.535, .52],
+					[.604, .742],
+					[.636, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.28, .38],
+					[.155, .481]
+				],
+				leg: [
+					[.455, .52],
+					[.354, .742],
+					[.297, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.685, .4],
+					[.782, .477]
+				],
+				leg: [
+					[.535, .52],
+					[.583, .742],
+					[.62, .927]
+				]
+			}
+		}
+	]
+}, 
+// src/ui/fight.ts
+STEP = 1 / 60, CLASH = 2.2, FINISH = 12.6;
+var contacts = (combo) => combo ? [.3, .58] : [.42];
+var makeRng = (seed) => {
+	let a = ((Number.isInteger(seed) ? seed : Math.round(seed * 1e6)) | 0) ^ 0x9e3779b9;
+	return () => {
+		a = a + 0x6d2b79f5 | 0;
+		let t = Math.imul(a ^ a >>> 15, 1 | a);
+		t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+		return ((t ^ t >>> 14) >>> 0) / 4294967296;
+	};
 };
-/** 공격이 닿는 때(공격 시간에서의 비율) */
-var contacts = (b) => b.move === "combo" ? [.3, .58] : [.42];
-function duel(seed, won) {
-	let x = seed * 7919 + 13;
-	const roll = () => (x = (x * 16807 + 11) % 0x7fffffff) / 0x7fffffff, list = [], ends = won ? 0 : 1;
-	let side = roll() < .5 ? 0 : 1, at = 0, before = null;
-	while (at < 9) {
-		const moves = [
-			"hit",
-			"block",
-			"dodge",
-			"combo"
-		].filter((m) => m !== before), move = moves[Math.floor(roll() * moves.length)];
-		list.push({
-			from: at,
-			span: SPAN[move],
-			side,
-			move,
-			last: false
-		});
-		at += SPAN[move];
-		before = move;
-		side = side ? 0 : 1;
+var clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+var toStep = (t) => Math.floor(t / STEP + 1e-6);
+var limit = (f) => f.ranged ? 2 : 2.1 + (f.beast && f.size > 2.5 ? .35 * f.size : 0);
+var minSep = (a, b) => .55 + .12 * (a.size + b.size);
+var effReach = (a, b) => Math.max(a.reach, minSep(a, b) + .18);
+function fight(seed, won, fighters) {
+	const n = fighters.length, steps = Math.round(16 / STEP);
+	const frames = Array.from({ length: n }, () => []);
+	const blows = [];
+	if (n === 0) return {
+		frames,
+		blows
+	};
+	const rand = makeRng(seed);
+	const rng = (a, b) => a + rand() * (b - a);
+	const sides = [[], []];
+	for (let i = 0; i < n; i++) {
+		const f = fighters[i];
+		if (f) sides[f.side].push(i);
 	}
-	const k = 9.5 / at;
-	return [...list.map((b) => ({
-		...b,
-		from: CLASH + b.from * k,
-		span: b.span * k
-	})), {
-		from: FINISH,
-		span: 1.7,
-		side: ends,
-		move: "hit",
-		last: true
-	}];
+	const winSide = won ? 0 : 1, loseSide = won ? 1 : 0;
+	const finishAt = 13.314;
+	const winners = sides[winSide], losers = sides[loseSide];
+	let finIdx = -1, finTarget = -1;
+	for (const i of winners) {
+		const f = fighters[i];
+		if (!f) continue;
+		if (f.falls > 14.299999999999999 && (finIdx < 0 || !f.ranged && fighters[finIdx]?.ranged)) finIdx = i;
+	}
+	if (finIdx < 0 && winners.length > 0) finIdx = winners[0] ?? -1;
+	let bestDiff = 1e400;
+	for (const i of losers) {
+		const f = fighters[i];
+		if (!f || f.falls < 12.5) continue;
+		const d = Math.abs(f.falls - finishAt);
+		if (d < bestDiff) {
+			bestDiff = d;
+			finTarget = i;
+		}
+	}
+	if (finTarget < 0 && losers.length > 0) finTarget = losers.reduce((b, i) => (fighters[i]?.falls ?? -1) > (fighters[b]?.falls ?? -1) ? i : b, losers[0] ?? -1);
+	const st = [];
+	for (let i = 0; i < n; i++) {
+		const f = fighters[i];
+		const dir = f.side === 0 ? 1 : -1;
+		const own = sides[f.side], opp = sides[f.side === 0 ? 1 : 0];
+		const rank = own.indexOf(i);
+		const foe = opp.length > 0 ? opp[rank % opp.length] ?? i : i;
+		const foeF = fighters[foe];
+		const homeZ = own.length <= 1 ? .5 : .18 + .64 * (rank / (own.length - 1));
+		const startX = -dir * (4 + f.size + rank * .35 + rng(0, .25));
+		const meetX = -dir * (f.ranged ? foeF?.ranged ? rng(1.3, 1.45) : rng(1.5, 1.7) : f.beast && f.size > 2.5 ? 1.05 + .22 * f.size + rng(0, .2) : .85 + rank * .22 + rng(0, .25));
+		const dist = Math.abs(meetX - startX);
+		const runV = Math.min(6.1, dist / rng(1.45, 1.72));
+		const s = {
+			x: startX,
+			z: homeZ,
+			homeZ,
+			meetX,
+			runV,
+			deed: "run",
+			since: 0,
+			span: dist / runV,
+			combo: false,
+			foe,
+			push: dir * runV,
+			vxPush: 0,
+			cd: rng(.05, .36),
+			met: false,
+			wantRoar: f.beast || rand() < .38,
+			finRoar: finishAt + rng(.98, 1.25),
+			atkAt: -9,
+			hitIdx: 0,
+			prepIdx: 0,
+			drive: 0,
+			lead: .16,
+			hurtRun: 0,
+			burst: false,
+			cntAt: 1e400,
+			sDir: rand() < .5 ? 1 : -1,
+			zDir: rand() < .5 ? 1 : -1,
+			justAtk: false,
+			killFor: -1,
+			killAt: 1e400,
+			killStart: 1e400,
+			killSpan: .75,
+			isLast: false
+		};
+		st.push(s);
+		frames[i]?.push({
+			x: s.x,
+			z: s.z,
+			deed: s.deed,
+			since: 0,
+			span: s.span,
+			combo: false,
+			foe,
+			push: s.push
+		});
+	}
+	const hits = [0, 0], totalBlows = [0, 0];
+	const pairs = Math.max(1, Math.min(sides[0].length, sides[1].length));
+	const decay = 5.5;
+	const applyPush = (victim, attacker, dist) => {
+		const fv = fighters[victim], fa = fighters[attacker], sv = st[victim];
+		if (!fv || !fa || !sv || fv.size > 3) return;
+		const d = dist * (fa.size > 3 ? 1.4 : 1);
+		sv.vxPush += (fv.side === 0 ? -1 : 1) * d * decay;
+	};
+	const pickFoe = (i) => {
+		const fi = fighters[i], si = st[i];
+		if (!fi || !si) return 0;
+		const opp = sides[fi.side === 0 ? 1 : 0];
+		let best = si.foe, bestScore = 1e400;
+		for (const j of opp) {
+			const sj = st[j];
+			if (!sj || sj.deed === "fall") continue;
+			let load = 0;
+			for (let k = 0; k < n; k++) if (k !== i && st[k]?.deed !== "fall" && st[k]?.foe === j) load++;
+			const score = Math.abs(si.x - sj.x) + load * 1.1;
+			if (score < bestScore) {
+				bestScore = score;
+				best = j;
+			}
+		}
+		return best;
+	};
+	const startAttack = (i, t, span, combo, drive) => {
+		const s = st[i];
+		if (!s) return;
+		s.deed = "attack";
+		s.since = 0;
+		s.span = span;
+		s.combo = combo;
+		s.atkAt = t;
+		s.hitIdx = 0;
+		s.prepIdx = 0;
+		s.drive = drive;
+		s.lead = rng(.14, .18);
+		s.cntAt = 1e400;
+		s.justAtk = false;
+		s.burst = false;
+	};
+	const enterFall = (i, t) => {
+		const f = fighters[i], s = st[i];
+		if (!f || !s || s.deed === "fall") return;
+		s.deed = "fall";
+		s.since = 0;
+		s.span = Math.max(1, 16 - t + 1);
+		s.combo = false;
+		s.killFor = -1;
+		s.isLast = false;
+		s.cntAt = 1e400;
+		s.vxPush = (f.side === 0 ? -1 : 1) * .35 * decay;
+	};
+	const prevX = new Array(n).fill(0);
+	const fellNow = new Array(n).fill(false);
+	for (let step = 1; step <= steps; step++) {
+		const t = step * STEP;
+		for (let i = 0; i < n; i++) {
+			const f = fighters[i], s = st[i];
+			if (!f || !s) continue;
+			prevX[i] = s.x;
+			fellNow[i] = false;
+			s.since += STEP;
+			if (s.deed !== "fall" && f.falls < 16 && step >= toStep(f.falls)) {
+				enterFall(i, t);
+				fellNow[i] = true;
+			}
+			if (s.deed === "fall") continue;
+			if (st[s.foe]?.deed === "fall" && s.killFor < 0) s.foe = pickFoe(i);
+			if (s.since >= s.span - 1e-6) {
+				if (s.deed === "run" && !s.met) {
+					s.met = true;
+					if (s.wantRoar && t < 2.0500000000000003) {
+						s.deed = "roar";
+						s.since = 0;
+						s.span = clamp(CLASH - t - .05, .28, .45);
+						s.wantRoar = false;
+					} else {
+						s.deed = "step";
+						s.since = 0;
+						s.span = rng(.25, .42);
+					}
+				} else if (s.deed === "attack") {
+					s.deed = "step";
+					s.since = 0;
+					s.span = rng(.2, .42);
+					s.justAtk = true;
+					const slow = (totalBlows[0] + totalBlows[1]) / Math.max(.5, t - CLASH) > 1.35 * pairs;
+					s.cd = f.ranged ? rng(slow ? .34 : .26, .45) : rng(slow ? .28 : .12, slow ? .45 : .38);
+					s.sDir = rand() < .5 ? 1 : -1;
+					s.zDir = rand() < .5 ? 1 : -1;
+				} else if (s.deed === "hurt") {
+					s.deed = "step";
+					s.since = 0;
+					s.span = rng(.14, .3);
+					s.justAtk = false;
+					s.cd = s.burst ? .05 : rng(.12, .28);
+				} else if (s.deed === "block" || s.deed === "dodge") {
+					s.deed = "step";
+					s.since = 0;
+					s.span = rng(.12, .26);
+					s.justAtk = false;
+					s.cd = s.cntAt <= t + .016666666666666666 ? 0 : rng(.1, .28);
+					if (s.cntAt <= t + .016666666666666666) s.cntAt = 1e400;
+				} else if (s.deed === "roar") {
+					s.deed = t > 12.6 ? "idle" : "step";
+					s.since = 0;
+					s.span = t > 12.6 ? 16 : rng(.18, .34);
+				} else {
+					s.deed = "step";
+					s.since = 0;
+					s.span = rng(.22, .42);
+					s.justAtk = false;
+					s.sDir = rand() < .5 ? 1 : -1;
+					s.zDir = rand() < .5 ? 1 : -1;
+				}
+			}
+		}
+		for (let v = 0; v < n; v++) {
+			const fv = fighters[v], sv = st[v];
+			if (!fv || !sv || sv.deed === "fall" || fv.falls >= 16) continue;
+			if (v === finTarget && Math.abs(fv.falls - finishAt) <= .15) continue;
+			if (fv.falls - t > .95 || fv.falls - t < .15) continue;
+			if (st.some((x) => x.killFor === v)) continue;
+			const opp = sides[fv.side === 0 ? 1 : 0];
+			let killer = -1, bestD = 1e400;
+			for (const k of opp) {
+				const fk = fighters[k], sk = st[k];
+				if (!fk || !sk || sk.deed === "fall" || sk.killFor >= 0 || fk.falls <= fv.falls + .1) continue;
+				if (fv.falls >= 12 && k === finIdx) continue;
+				const d = Math.abs(sk.x - sv.x) + (sk.foe === v ? 0 : 1);
+				if (d < bestD) {
+					bestD = d;
+					killer = k;
+				}
+			}
+			if (killer >= 0) {
+				const fk = fighters[killer], sk = st[killer];
+				const base = fk.size > 3 ? .92 : .74;
+				const kStart = Math.max(t + STEP, Math.round((fv.falls - .42 * base) / STEP) * STEP);
+				sk.killFor = v;
+				sk.killAt = fv.falls;
+				sk.killStart = kStart;
+				sk.killSpan = Math.max(.45, (fv.falls - kStart) / .42);
+				sk.isLast = false;
+				sk.foe = v;
+			}
+		}
+		if (finIdx >= 0 && finTarget >= 0 && step === toStep(12.1)) {
+			const sf = st[finIdx], stg = st[finTarget];
+			if (sf && stg && sf.deed !== "fall") {
+				sf.killFor = finTarget;
+				sf.killAt = finishAt;
+				sf.killStart = FINISH;
+				sf.killSpan = 1.7;
+				sf.isLast = true;
+				sf.foe = finTarget;
+				stg.foe = finIdx;
+				for (const id of [finIdx, finTarget]) {
+					const s = st[id];
+					if (s && s.deed !== "fall") {
+						s.deed = "step";
+						s.since = 0;
+						s.span = .55;
+						s.combo = false;
+					}
+				}
+			}
+		}
+		for (let k = 0; k < n; k++) {
+			const fk = fighters[k], sk = st[k];
+			if (!fk || !sk || sk.deed === "fall" || sk.killFor < 0) continue;
+			if (step === toStep(sk.killStart)) {
+				sk.foe = sk.killFor;
+				startAttack(k, t, sk.killSpan, false, fk.ranged ? 0 : sk.isLast ? .52 : .45);
+			}
+		}
+		for (let a = 0; a < n; a++) {
+			const fa = fighters[a], sa = st[a];
+			if (!fa || !sa || sa.deed !== "attack") continue;
+			const cs = contacts(sa.combo);
+			while (sa.prepIdx < cs.length) {
+				const frac = cs[sa.prepIdx] ?? .42;
+				const tC = sa.isLast ? finishAt : sa.killFor >= 0 ? sa.killAt : sa.atkAt + frac * sa.span;
+				if (tC < 2.2) {
+					sa.prepIdx++;
+					continue;
+				}
+				if (t < tC - sa.lead) break;
+				sa.prepIdx++;
+				const d = sa.foe, fd = fighters[d], sd = st[d];
+				if (!fd || !sd || sd.deed === "fall" || sa.killFor === d) continue;
+				if (!fa.ranged && !fd.ranged && sd.deed === "attack" && sd.foe === a) {
+					const fdFrac = contacts(sd.combo)[sd.hitIdx];
+					if (fdFrac !== void 0 && Math.abs(sd.atkAt + fdFrac * sd.span - tC) <= .16) continue;
+				}
+				if (sd.hurtRun >= 2 && sd.deed !== "dodge" && sd.deed !== "block") {
+					sd.deed = "dodge";
+					sd.since = 0;
+					sd.span = sa.lead + .18;
+					sd.combo = false;
+					sd.hurtRun = 0;
+					sd.burst = false;
+					sd.cntAt = tC + .12;
+					continue;
+				}
+				if (sd.deed !== "step" && sd.deed !== "idle" && sd.deed !== "run") continue;
+				const willMiss = !fa.ranged && Math.abs(sa.x - sd.x) - sa.drive * .4 > effReach(fa, fd) + .05;
+				let blkP = fd.beast ? 0 : .27;
+				let ddgP = fd.beast ? fd.size > 3 ? .24 : .36 : .24;
+				const diff = hits[winSide] - hits[loseSide];
+				const aWin = fa.side === winSide;
+				const mul = aWin && diff >= 2 ? 1.4 : !aWin && diff <= -1 ? 1.45 : aWin && diff <= -1 ? .65 : 1;
+				blkP *= mul;
+				ddgP *= mul;
+				if (sd.hurtRun >= 1) ddgP += .1;
+				const r = rand();
+				if (willMiss || r >= blkP && r < blkP + ddgP) {
+					sd.deed = "dodge";
+					sd.since = 0;
+					sd.span = sa.lead + rng(.16, .23);
+					sd.combo = false;
+					sd.cntAt = rand() < .55 ? tC + rng(.1, .15) : 1e400;
+				} else if (r < blkP) {
+					sd.deed = "block";
+					sd.since = 0;
+					sd.span = sa.lead + rng(.15, .22);
+					sd.combo = false;
+					sd.cntAt = rand() < .45 ? tC + .1 : 1e400;
+				}
+			}
+		}
+		for (let a = 0; a < n; a++) {
+			const fa = fighters[a], sa = st[a];
+			if (!fa || !sa || sa.deed !== "attack") continue;
+			const cs = contacts(sa.combo);
+			while (sa.hitIdx < cs.length) {
+				const frac = cs[sa.hitIdx] ?? .42;
+				const tC = sa.isLast ? finishAt : sa.killFor >= 0 ? sa.killAt : sa.atkAt + frac * sa.span;
+				if (step < toStep(tC)) break;
+				sa.hitIdx++;
+				if (tC < 2.199999) continue;
+				const d = sa.foe, fd = fighters[d], sd = st[d];
+				if (!fd || !sd || fd.side === fa.side) continue;
+				if (sa.killFor === d) {
+					const hard = sa.isLast ? 1 : rng(.78, .95);
+					blows.push({
+						at: tC,
+						by: a,
+						to: d,
+						how: "hit",
+						hard,
+						last: sa.isLast
+					});
+					hits[fa.side]++;
+					totalBlows[fa.side]++;
+					if (fd.falls < 16) enterFall(d, t);
+					else {
+						sd.deed = "hurt";
+						sd.since = 0;
+						sd.span = .45;
+					}
+					sa.killFor = -1;
+					sa.isLast = false;
+					continue;
+				}
+				if (sd.deed === "fall") continue;
+				if (!fa.ranged && !fd.ranged && sd.deed === "attack" && sd.foe === a && sd.killFor < 0) {
+					const fdFrac = contacts(sd.combo)[sd.hitIdx];
+					if (fdFrac !== void 0 && Math.abs(sd.atkAt + fdFrac * sd.span - tC) <= .16) {
+						sd.hitIdx++;
+						blows.push({
+							at: tC,
+							by: a,
+							to: d,
+							how: "clash",
+							hard: rng(.55, .85),
+							last: false
+						});
+						applyPush(a, d, rng(.25, .45));
+						applyPush(d, a, rng(.25, .45));
+						for (const id of [a, d]) {
+							const sx = st[id];
+							sx.deed = "step";
+							sx.since = 0;
+							sx.span = rng(.18, .27);
+							sx.cd = rng(.1, .24);
+							sx.combo = false;
+							sx.hurtRun = 0;
+							sx.burst = false;
+							sx.justAtk = false;
+						}
+						break;
+					}
+				}
+				if (sd.deed === "block" && !fd.beast) {
+					const hard = rng(.35, .72);
+					blows.push({
+						at: tC,
+						by: a,
+						to: d,
+						how: "block",
+						hard,
+						last: false
+					});
+					totalBlows[fa.side]++;
+					sd.hurtRun = 0;
+					applyPush(d, a, .12 + hard * .14);
+					if (sd.cntAt < 1e400) sd.span = Math.min(sd.span, sd.since + .1);
+					continue;
+				}
+				const outReach = !fa.ranged && Math.abs(sa.x - sd.x) > effReach(fa, fd) + .05;
+				if (sd.deed === "dodge" || outReach) {
+					blows.push({
+						at: tC,
+						by: a,
+						to: d,
+						how: "dodge",
+						hard: rng(.25, .55),
+						last: false
+					});
+					totalBlows[fa.side]++;
+					sd.hurtRun = 0;
+					if (sd.deed !== "dodge" && (sd.deed === "step" || sd.deed === "idle" || sd.deed === "run")) {
+						sd.deed = "dodge";
+						sd.since = 0;
+						sd.span = .22;
+					}
+					continue;
+				}
+				const hard = Math.min(.95, (fa.size > 3 ? rng(.62, .92) : rng(.35, .82)) + (sa.hitIdx > 1 ? .1 : 0));
+				blows.push({
+					at: tC,
+					by: a,
+					to: d,
+					how: "hit",
+					hard,
+					last: false
+				});
+				hits[fa.side]++;
+				totalBlows[fa.side]++;
+				sd.hurtRun++;
+				if (sd.hurtRun >= 2) sd.burst = true;
+				if (sd.deed === "attack" && (sd.killFor >= 0 || fd.size > 3 || rand() < .42)) applyPush(d, a, .18);
+				else {
+					sd.deed = "hurt";
+					sd.since = 0;
+					sd.span = .3 + hard * .15;
+					sd.combo = false;
+					sd.cntAt = 1e400;
+					applyPush(d, a, .3 + hard * .4);
+				}
+			}
+		}
+		for (let v = 0; v < n; v++) {
+			if (!fellNow[v]) continue;
+			const fv = fighters[v];
+			if (blows.some((b) => b.to === v && Math.abs(b.at - fv.falls) < .06)) continue;
+			const opp = sides[fv.side === 0 ? 1 : 0];
+			const by = opp.find((k) => st[k]?.deed !== "fall") ?? opp[0];
+			if (by !== void 0) {
+				const isLast = v === finTarget && Math.abs(fv.falls - finishAt) <= .15 && !blows.some((b) => b.last);
+				blows.push({
+					at: isLast ? finishAt : fv.falls,
+					by,
+					to: v,
+					how: "hit",
+					hard: isLast ? 1 : .85,
+					last: isLast
+				});
+			}
+		}
+		for (let i = 0; i < n; i++) {
+			const f = fighters[i], s = st[i];
+			if (!f || !s || s.deed === "fall" || !s.met) continue;
+			if (t >= 12.6) {
+				if (f.side === winSide && s.finRoar < 16 && t >= s.finRoar && s.deed !== "attack" && s.killFor < 0) {
+					s.deed = "roar";
+					s.since = 0;
+					s.span = rng(1.1, 1.5);
+					s.finRoar = 25;
+				}
+				continue;
+			}
+			if (t < 1.9500000000000002 || t >= 12.1) continue;
+			if (s.deed !== "step" && s.deed !== "idle" && s.deed !== "run") continue;
+			if (s.killFor >= 0 && t >= s.killStart - .55) continue;
+			const fe = fighters[s.foe], se = st[s.foe];
+			if (!fe || !se || se.deed === "fall") continue;
+			const oppSide = f.side === 0 ? 1 : 0;
+			let rate = se.deed === "hurt" || se.deed === "step" && se.justAtk ? 2.1 : 1;
+			if (totalBlows[f.side] < totalBlows[oppSide] - 1) rate *= 1.3;
+			else if (totalBlows[f.side] > totalBlows[oppSide] + 2) rate *= .75;
+			s.cd -= STEP * rate;
+			if (s.cd <= 0 || s.cntAt <= t) {
+				const dist = Math.abs(s.x - se.x);
+				const er = effReach(f, fe);
+				if (!f.ranged && dist > er + .35) {
+					if (dist > er + .85 && s.deed !== "run") {
+						s.deed = "run";
+						s.since = 0;
+						s.span = .45;
+					}
+					continue;
+				}
+				const comboP = (totalBlows[0] + totalBlows[1]) / Math.max(.5, t - 2.2) > 1.35 * pairs ? .08 : f.size > 3 ? .16 : .24;
+				const combo = rand() < comboP && t + 1.38 < 12.1 && (s.killFor < 0 || t + 1.38 < s.killStart);
+				const span = combo ? f.size > 3 ? rng(1.15, 1.48) : rng(1.05, 1.34) : f.size > 3 ? rng(.9, 1.28) : rng(.72, .94);
+				if (t + (contacts(combo)[0] ?? .42) * span < 2.22 || t + span > 12.139999999999999) continue;
+				startAttack(i, t, span, combo, f.ranged ? 0 : rng(.32, .56));
+			}
+		}
+		for (let i = 0; i < n; i++) {
+			const f = fighters[i], s = st[i];
+			if (!f || !s) continue;
+			const dir = f.side === 0 ? 1 : -1;
+			const fe = fighters[s.foe], se = st[s.foe];
+			let vx = s.vxPush, vz = 0;
+			if (s.deed === "run" && !s.met) {
+				const diff = s.meetX - s.x;
+				vx = clamp(diff / STEP, -s.runV, s.runV);
+				if (Math.abs(diff) <= .05 && t >= 1.2) s.since = s.span;
+				vz = (s.homeZ - s.z) * 1.5;
+			} else if (s.deed === "attack" && !f.ranged) {
+				const u = clamp(s.since / s.span, 0, 1);
+				let dv = 0;
+				if (!s.combo) dv = u <= .42 ? s.drive / (.42 * s.span) * (Math.PI / 2) * Math.sin(Math.PI * (u / .42)) : -.16 * (s.drive / (.58 * s.span)) * Math.sin(Math.PI * ((u - .42) / .58));
+				else dv = u <= .3 ? .55 * s.drive / (.3 * s.span) * (Math.PI / 2) * Math.sin(Math.PI * (u / .3)) : u <= .58 ? .45 * s.drive / (.28 * s.span) * (Math.PI / 2) * Math.sin(Math.PI * ((u - .3) / .28)) : -.14 * (s.drive / (.42 * s.span)) * Math.sin(Math.PI * ((u - .58) / .42));
+				vx += dir * dv;
+				if (se) vz = (se.z - s.z) * .3;
+			} else if (s.deed === "dodge") {
+				vx += -dir * 1.65;
+				vz = s.zDir * .5;
+			} else if ((s.deed === "step" || s.deed === "run") && fe && se) {
+				let tx = s.x;
+				if (t >= 12.1 && t < 12.6 && (i === finIdx || i === finTarget) && finIdx >= 0 && finTarget >= 0) {
+					const ff = fighters[finIdx], ft = fighters[finTarget];
+					const tDist = ff.ranged ? 2.6 : clamp(effReach(ff, ft) + .22, minSep(ff, ft) + .28, effReach(ff, ft) + .35);
+					const dirFin = ff.side === 0 ? 1 : -1;
+					const tgtX = dirFin * Math.min(limit(ft) - .15, tDist * .5);
+					const finX = clamp(tgtX - dirFin * tDist, -limit(ff) + .15, limit(ff) - .15);
+					tx = i === finIdx ? finX : tgtX;
+				} else if (t >= 12.6 && s.killFor < 0) tx = -dir * Math.min(limit(f) - .2, 1.3);
+				else if (f.ranged) tx = Math.abs(se.x - s.x) < 2.3 ? -dir * 1.9 : se.x - dir * 2.7;
+				else {
+					const er = effReach(f, fe), sep = minSep(f, fe);
+					const ideal = s.killFor >= 0 && t >= s.killStart - .65 ? Math.max(sep + .08, er - .05) : Math.max(sep + .12, er * .92 + (s.justAtk ? .18 : 0) + s.sDir * .14);
+					const mid = (s.x + se.x) * .5;
+					tx = se.x - dir * ideal - .45 * mid;
+				}
+				const spd = s.deed === "run" ? 3.8 : f.ranged && Math.abs(se.x - s.x) < 2 ? 3.1 : 1.75;
+				vx += clamp((tx - s.x) * 4, -spd, spd);
+				vz = s.zDir * .2 + (s.homeZ - s.z) * .35;
+			}
+			s.vxPush *= Math.exp(-5.5 * STEP);
+			const maxDx = s.met ? .098 : .105;
+			s.x += clamp(vx * STEP, -maxDx, maxDx);
+			s.z = clamp(s.z + clamp(vz * STEP, -.015, .015), .05, .95);
+			const lim = limit(f);
+			if (s.met) s.x = clamp(s.x, -lim, lim);
+			else if (t >= 1.9 && Math.abs(s.x) <= lim) s.met = true;
+		}
+		for (const sideList of sides) for (let p = 0; p < sideList.length; p++) for (let q = p + 1; q < sideList.length; q++) {
+			const i = sideList[p], j = sideList[q];
+			const si = st[i], sj = st[j], fi = fighters[i], fj = fighters[j];
+			if (!si || !sj || !fi || !fj || !si.met || !sj.met || si.deed === "fall" || sj.deed === "fall") continue;
+			if (Math.abs(si.x - sj.x) < .55 && Math.abs(si.z - sj.z) < .28) {
+				const dz = si.z <= sj.z ? -.008 : .008;
+				si.z = clamp(si.z + dz, .05, .95);
+				sj.z = clamp(sj.z - dz, .05, .95);
+				const dx = si.x <= sj.x ? -.006 : .006;
+				si.x = clamp(si.x + dx, -limit(fi), limit(fi));
+				sj.x = clamp(sj.x - dx, -limit(fj), limit(fj));
+			}
+		}
+		for (let pass = 0; pass < 2; pass++) for (const i of sides[0]) for (const j of sides[1]) {
+			const fi = fighters[i], fj = fighters[j], si = st[i], sj = st[j];
+			if (!fi || !fj || !si || !sj) continue;
+			const sep = minSep(fi, fj) + .005;
+			const gap = sj.x - si.x;
+			if (gap >= sep) continue;
+			const need = sep - gap;
+			const roomI = si.met ? Math.max(0, si.x + limit(fi)) : 99;
+			const roomJ = sj.met ? Math.max(0, limit(fj) - sj.x) : 99;
+			const wI = si.deed === "fall" && sj.deed !== "fall" ? .05 : fi.size > 3 ? .2 : 1;
+			const wJ = sj.deed === "fall" && si.deed !== "fall" ? .05 : fj.size > 3 ? .2 : 1;
+			let pI = Math.min(roomI, need * (wI / (wI + wJ)));
+			const pJ = Math.min(roomJ, need - pI);
+			if (pI + pJ < need) pI = Math.min(roomI, need - pJ);
+			si.x -= pI;
+			sj.x += pJ;
+		}
+		for (let i = 0; i < n; i++) {
+			const s = st[i];
+			if (!s) continue;
+			s.push = (s.x - (prevX[i] ?? s.x)) / STEP;
+			frames[i]?.push({
+				x: s.x,
+				z: s.z,
+				deed: s.deed,
+				since: s.since,
+				span: s.span,
+				combo: s.combo,
+				foe: s.foe,
+				push: s.push
+			});
+		}
+	}
+	blows.sort((a, b) => a.at - b.at);
+	return {
+		frames,
+		blows
+	};
+}
+function sample(list, t) {
+	const n = list.length;
+	if (n === 0) return {
+		x: 0,
+		z: .5,
+		deed: "idle",
+		since: 0,
+		span: 1,
+		combo: false,
+		foe: 0,
+		push: 0
+	};
+	const f = Number.isFinite(t) ? clamp(t / STEP, 0, n - 1) : 0;
+	const i = Math.floor(f), j = Math.min(n - 1, i + 1), u = f - i;
+	const a = list[i], b = list[j] ?? a;
+	if (!a || !b) return {
+		x: 0,
+		z: .5,
+		deed: "idle",
+		since: 0,
+		span: 1,
+		combo: false,
+		foe: 0,
+		push: 0
+	};
+	const same = a.deed === b.deed && b.since >= a.since;
+	return {
+		x: a.x + (b.x - a.x) * u,
+		z: a.z + (b.z - a.z) * u,
+		deed: a.deed,
+		since: same ? a.since + (b.since - a.since) * u : a.since + u * STEP,
+		span: a.span,
+		combo: a.combo,
+		foe: a.foe,
+		push: a.push + (b.push - a.push) * u
+	};
+}
+// src/ui/rig.ts
+/** 몸짓 하나. 각도는 도(0 앞, 90 아래, -90 위)이고, 길이는 골반에서 땅까지를 1로 본다.
+x, y: 골반이 옮겨 간 거리, lean: 앞으로 숙인 정도, head: 고개, arm, reach: 오른 주먹의 방향과 뻗은 정도(0~1), aim: 무기의 방향, off, far: 왼 주먹의 방향과 뻗은 정도,
+grip: 왼손도 무기를 잡는지(0~1), slide: 왼손이 잡는 자리(오른손에서의 거리), n*, f*: 오른발과 왼발의 자리(골반 아래에서)와 들린 높이와 꺾인 각도, pull: 당긴 시위(0~1), glow: 모인 마력(0~1) */
+var KEYS = [
+	"x",
+	"y",
+	"lean",
+	"head",
+	"arm",
+	"reach",
+	"aim",
+	"off",
+	"far",
+	"grip",
+	"slide",
+	"nx",
+	"ny",
+	"nr",
+	"fx",
+	"fy",
+	"fr",
+	"pull",
+	"glow"
+];
+var STAND = {
+	x: 0,
+	y: .08,
+	lean: 4,
+	head: 0,
+	arm: 62,
+	reach: .62,
+	aim: -48,
+	off: 78,
+	far: .62,
+	grip: 0,
+	slide: 0,
+	nx: -.34,
+	ny: 0,
+	nr: 0,
+	fx: .34,
+	fy: 0,
+	fr: 0,
+	pull: 0,
+	glow: 0
+};
+var LUNGE = {
+	x: .2,
+	y: .17,
+	lean: 18,
+	nx: -.55,
+	nr: 14,
+	fx: .62
+}, BACK = {
+	x: -.12,
+	y: .07,
+	lean: -9,
+	nx: -.4,
+	fx: .3
+};
+var ARMS = {
+	sword: {
+		long: .66,
+		hold: .13,
+		guard: {},
+		hit: [
+			[.21, {
+				...BACK,
+				arm: -118,
+				reach: .75,
+				aim: -168,
+				off: 20,
+				far: .7,
+				head: 6
+			}],
+			[.31, {
+				x: .01,
+				y: .14,
+				lean: 3,
+				nx: -.4,
+				fx: .52,
+				arm: -94,
+				reach: .9,
+				aim: -158,
+				off: 20,
+				far: .75,
+				head: -3,
+				fy: .09
+			}],
+			[.42, {
+				...LUNGE,
+				arm: 1,
+				reach: .97,
+				aim: 3,
+				off: 140,
+				far: .7,
+				head: -8
+			}],
+			[.51, {
+				...LUNGE,
+				x: .24,
+				y: .22,
+				lean: 24,
+				arm: 54,
+				reach: .9,
+				aim: 63,
+				off: 160,
+				far: .75,
+				head: -7
+			}],
+			[.68, {
+				x: .1,
+				lean: 12,
+				arm: 85,
+				reach: .54,
+				aim: 26,
+				off: 116,
+				fx: .62,
+				nx: -.49
+			}]
+		],
+		combo: [
+			[.16, {
+				...BACK,
+				arm: -118,
+				reach: .86,
+				aim: -165,
+				off: 20
+			}],
+			[.3, {
+				...LUNGE,
+				arm: 0,
+				reach: .96,
+				aim: 8,
+				off: 140
+			}],
+			[.38, {
+				...LUNGE,
+				arm: 60,
+				reach: .85,
+				aim: 60,
+				off: 150
+			}],
+			[.48, {
+				x: -.06,
+				y: .12,
+				lean: -2,
+				arm: 120,
+				reach: .5,
+				aim: 0,
+				off: 10,
+				far: .8
+			}],
+			[.58, {
+				...LUNGE,
+				x: .3,
+				lean: 24,
+				arm: -4,
+				reach: 1,
+				aim: -3,
+				off: 165,
+				far: .8
+			}],
+			[.74, {
+				...LUNGE,
+				x: .2,
+				arm: 10,
+				reach: .85,
+				aim: -12
+			}]
+		]
+	},
+	spear: {
+		long: 1.22,
+		hold: .3,
+		guard: {
+			arm: 112,
+			reach: .55,
+			aim: -14,
+			grip: 1,
+			slide: .34
+		},
+		hit: [
+			[.22, {
+				x: -.18,
+				y: .07,
+				lean: -9,
+				nx: -.4,
+				fx: .3,
+				arm: 158,
+				reach: .78,
+				aim: -4,
+				grip: 1,
+				slide: .42
+			}],
+			[.32, {
+				x: -.06,
+				y: .17,
+				lean: 4,
+				nx: -.4,
+				fx: .51,
+				arm: 160,
+				reach: .82,
+				aim: -3,
+				grip: 1,
+				slide: .42,
+				head: -4,
+				fy: .08
+			}],
+			[.375, {
+				x: .13,
+				y: .18,
+				lean: 13,
+				arm: 67,
+				reach: .39,
+				aim: -3,
+				slide: .27,
+				fx: .62,
+				nx: -.44
+			}],
+			[.42, {
+				...LUNGE,
+				x: .3,
+				lean: 22,
+				arm: 8,
+				reach: .88,
+				aim: -1,
+				grip: 1,
+				slide: .15,
+				head: -9
+			}],
+			[.475, {
+				...LUNGE,
+				x: .33,
+				y: .21,
+				lean: 25,
+				arm: 9,
+				reach: .92,
+				aim: 0,
+				grip: 1,
+				slide: .15,
+				head: -9
+			}],
+			[.65, {
+				arm: 117,
+				reach: .6,
+				aim: -4,
+				grip: 1,
+				slide: .32,
+				x: .04,
+				y: .16,
+				lean: 6,
+				fx: .62,
+				nx: -.51
+			}]
+		],
+		combo: [
+			[.17, {
+				...BACK,
+				x: -.16,
+				arm: 158,
+				reach: .78,
+				aim: -4,
+				grip: 1,
+				slide: .42
+			}],
+			[.3, {
+				...LUNGE,
+				x: .26,
+				arm: 8,
+				reach: .96,
+				aim: -1,
+				grip: 1,
+				slide: .12
+			}],
+			[.38, {
+				...LUNGE,
+				x: .1,
+				arm: 80,
+				reach: .6,
+				aim: -40,
+				grip: 1,
+				slide: .25
+			}],
+			[.47, {
+				...BACK,
+				arm: -70,
+				reach: .75,
+				aim: -128,
+				grip: 1,
+				slide: .2
+			}],
+			[.58, {
+				...LUNGE,
+				lean: 24,
+				arm: 18,
+				reach: .9,
+				aim: 12,
+				grip: 1,
+				slide: .2
+			}],
+			[.7, {
+				...LUNGE,
+				arm: 50,
+				reach: .8,
+				aim: 28,
+				grip: 1,
+				slide: .24
+			}]
+		]
+	},
+	blade: {
+		long: .64,
+		hold: .13,
+		guard: {
+			arm: 84,
+			reach: .66,
+			aim: 24,
+			off: 48,
+			far: .6
+		},
+		hit: [
+			[.18, {
+				x: -.12,
+				y: .2,
+				lean: 10,
+				nx: -.4,
+				fx: .3,
+				arm: 148,
+				reach: .74,
+				aim: 158,
+				off: 30,
+				far: .75,
+				head: -6
+			}],
+			[.315, {
+				x: -.03,
+				y: .27,
+				lean: 12,
+				nx: -.4,
+				fx: .51,
+				arm: 135,
+				reach: .92,
+				aim: 149,
+				off: 30,
+				far: .78,
+				head: -7,
+				fy: .07
+			}],
+			[.42, {
+				...LUNGE,
+				y: .13,
+				lean: 10,
+				arm: 4,
+				reach: .98,
+				aim: -6,
+				off: 120,
+				far: .7,
+				head: -5
+			}],
+			[.515, {
+				...LUNGE,
+				y: .06,
+				lean: -4,
+				arm: -56,
+				reach: .95,
+				aim: -102,
+				off: 154,
+				far: .8
+			}],
+			[.69, {
+				arm: -18,
+				reach: .52,
+				aim: -82,
+				x: .09,
+				y: .12,
+				off: 108,
+				fx: .56
+			}]
+		],
+		combo: [
+			[.16, {
+				...BACK,
+				y: .2,
+				lean: 10,
+				arm: 146,
+				reach: .9,
+				aim: 156,
+				off: 30,
+				far: .75
+			}],
+			[.3, {
+				...LUNGE,
+				lean: 8,
+				arm: 2,
+				reach: .97,
+				aim: -8,
+				off: 120
+			}],
+			[.4, {
+				...LUNGE,
+				y: .05,
+				lean: -6,
+				arm: -84,
+				reach: .95,
+				aim: -140,
+				off: 130
+			}],
+			[.48, {
+				...LUNGE,
+				x: .1,
+				y: .06,
+				lean: -6,
+				arm: -92,
+				reach: .92,
+				aim: -152,
+				off: 60
+			}],
+			[.58, {
+				...LUNGE,
+				x: .28,
+				lean: 22,
+				arm: 6,
+				reach: .98,
+				aim: 14,
+				off: 150
+			}],
+			[.72, {
+				...LUNGE,
+				lean: 24,
+				arm: 84,
+				reach: .9,
+				aim: 96,
+				off: 160
+			}]
+		]
+	},
+	axe: {
+		long: .82,
+		hold: .34,
+		guard: {
+			arm: 72,
+			reach: .6,
+			aim: -42,
+			grip: 1,
+			slide: -.17
+		},
+		hit: [
+			[.155, {
+				y: .31,
+				lean: 16,
+				arm: 100,
+				reach: .6,
+				aim: 10,
+				grip: 1,
+				slide: -.17,
+				x: -.08,
+				head: -9
+			}],
+			[.275, {
+				x: .06,
+				y: -.3,
+				lean: -14,
+				arm: -87,
+				reach: .9,
+				aim: -146,
+				grip: 1,
+				slide: -.17,
+				nx: -.34,
+				ny: .49,
+				nr: 50,
+				fx: .18,
+				fy: .34,
+				fr: 10,
+				head: 6
+			}],
+			[.35, {
+				x: .16,
+				y: -.12,
+				lean: 6,
+				head: -6,
+				arm: -44,
+				reach: .88,
+				aim: -110,
+				nx: -.42,
+				ny: .29,
+				nr: 47,
+				fx: .55,
+				fy: .16,
+				fr: -8
+			}],
+			[.42, {
+				x: .2,
+				y: .24,
+				lean: 26,
+				nx: -.55,
+				nr: 22,
+				fx: .62,
+				head: -14,
+				arm: 16,
+				reach: .95,
+				aim: 19,
+				grip: 1,
+				slide: -.17
+			}],
+			[.505, {
+				...LUNGE,
+				x: .25,
+				y: .38,
+				lean: 36,
+				head: -14,
+				arm: 41,
+				reach: .93,
+				aim: 51,
+				grip: 1,
+				slide: -.17
+			}],
+			[.715, {
+				...LUNGE,
+				x: .1,
+				y: .24,
+				lean: 23,
+				arm: 76,
+				reach: .7,
+				aim: 29,
+				grip: 1,
+				slide: -.17,
+				head: -8
+			}]
+		],
+		combo: [
+			[.16, {
+				...BACK,
+				arm: 160,
+				reach: .8,
+				aim: 170,
+				grip: 1,
+				slide: -.15
+			}],
+			[.3, {
+				...LUNGE,
+				arm: 6,
+				reach: .95,
+				aim: -4,
+				grip: 1,
+				slide: -.17
+			}],
+			[.37, {
+				...LUNGE,
+				y: .1,
+				lean: 0,
+				arm: -60,
+				reach: .9,
+				aim: -96,
+				grip: 1,
+				slide: -.17
+			}],
+			[.47, {
+				...LUNGE,
+				x: .12,
+				y: -.14,
+				lean: -14,
+				arm: -108,
+				reach: .9,
+				aim: -168,
+				grip: 1,
+				slide: -.17,
+				ny: .2,
+				nr: 40,
+				fy: .2
+			}],
+			[.58, {
+				...LUNGE,
+				y: .32,
+				lean: 34,
+				head: -12,
+				arm: 28,
+				reach: .95,
+				aim: 36,
+				grip: 1,
+				slide: -.17
+			}],
+			[.74, {
+				...LUNGE,
+				y: .3,
+				lean: 30,
+				arm: 46,
+				reach: .9,
+				aim: 50,
+				grip: 1,
+				slide: -.17
+			}]
+		]
+	},
+	mace: {
+		long: .66,
+		hold: .16,
+		guard: {
+			arm: 96,
+			reach: .72,
+			aim: -20,
+			off: 46,
+			far: .62
+		},
+		hit: [
+			[.16, {
+				x: -.1,
+				lean: 12,
+				arm: 162,
+				reach: .76,
+				aim: 151,
+				off: 10,
+				far: .75,
+				y: .16
+			}],
+			[.255, {
+				x: -.16,
+				y: .07,
+				lean: -6,
+				nx: -.4,
+				fx: .3,
+				arm: 225,
+				reach: .95,
+				aim: 200,
+				off: 0,
+				far: .8,
+				head: 6
+			}],
+			[.345, {
+				x: .09,
+				y: .12,
+				lean: 8,
+				nx: -.4,
+				fx: .6,
+				arm: 301,
+				reach: .96,
+				aim: 265,
+				off: 20,
+				far: .8,
+				nr: 14
+			}],
+			[.42, {
+				...LUNGE,
+				y: .24,
+				lean: 28,
+				arm: 372,
+				reach: .96,
+				aim: 372,
+				off: 170,
+				far: .8,
+				head: -12
+			}],
+			[.53, {
+				...LUNGE,
+				x: .26,
+				y: .26,
+				lean: 32,
+				arm: 404,
+				reach: .95,
+				aim: 423,
+				off: 180,
+				far: .85,
+				head: -9
+			}],
+			[.735, {
+				...LUNGE,
+				x: .1,
+				lean: 14,
+				arm: 458,
+				reach: .59,
+				aim: 409,
+				off: 109
+			}],
+			[1, {
+				arm: 456,
+				aim: 340
+			}]
+		],
+		combo: [
+			[.1, {
+				x: -.1,
+				arm: 168,
+				reach: .9,
+				aim: 172,
+				off: 10
+			}],
+			[.2, {
+				...BACK,
+				arm: 262,
+				reach: .95,
+				aim: 244,
+				off: 20
+			}],
+			[.3, {
+				...LUNGE,
+				lean: 24,
+				arm: 368,
+				reach: .96,
+				aim: 378,
+				off: 160
+			}],
+			[.4, {
+				...LUNGE,
+				lean: 20,
+				arm: 462,
+				reach: .95,
+				aim: 486,
+				off: 150
+			}],
+			[.49, {
+				...LUNGE,
+				x: .12,
+				lean: -6,
+				arm: 606,
+				reach: .95,
+				aim: 606,
+				off: 40
+			}],
+			[.58, {
+				...LUNGE,
+				x: .3,
+				y: .26,
+				lean: 30,
+				arm: 732,
+				reach: .97,
+				aim: 744,
+				off: 170
+			}],
+			[.76, {
+				...LUNGE,
+				lean: 24,
+				arm: 776,
+				reach: .9,
+				aim: 770
+			}],
+			[1, {
+				arm: 816,
+				aim: 700
+			}]
+		]
+	},
+	bow: {
+		long: .8,
+		hold: .5,
+		left: true,
+		shot: "arrow",
+		guard: {
+			arm: 70,
+			reach: .5,
+			aim: 12,
+			off: 42,
+			far: .72
+		},
+		hit: [
+			[.085, {
+				lean: 0,
+				arm: 4,
+				reach: .64,
+				aim: 4,
+				off: 3,
+				far: .92
+			}],
+			[.22, {
+				x: -.03,
+				y: .07,
+				lean: -5,
+				nx: -.4,
+				fx: .3,
+				arm: -29,
+				reach: .26,
+				aim: -3,
+				off: -4,
+				far: .98,
+				pull: 1
+			}],
+			[.28, {
+				x: -.03,
+				y: .07,
+				lean: -5,
+				nx: -.4,
+				fx: .3,
+				arm: -32,
+				reach: .25,
+				aim: -3,
+				off: -4,
+				far: .98,
+				pull: 1
+			}],
+			[.301, {
+				x: -.05,
+				lean: -6,
+				arm: 78,
+				reach: .09,
+				aim: -2,
+				off: -5,
+				far: .98
+			}],
+			[.337, {
+				x: -.07,
+				y: .07,
+				lean: -7,
+				nx: -.4,
+				fx: .3,
+				arm: 185,
+				reach: .39,
+				aim: -1,
+				off: -5,
+				far: .98
+			}],
+			[.47, {
+				lean: -4,
+				arm: 168,
+				reach: .46,
+				aim: 6,
+				off: 3,
+				far: .96
+			}],
+			[.71, {
+				arm: 100,
+				reach: .5,
+				aim: 22,
+				off: 32,
+				far: .85
+			}]
+		],
+		combo: [
+			[.03, {
+				lean: 0,
+				arm: 12,
+				reach: .8,
+				aim: 4,
+				off: 8,
+				far: .92
+			}],
+			[.1, {
+				...BACK,
+				lean: -5,
+				arm: -16,
+				reach: .3,
+				aim: -3,
+				off: -4,
+				far: .98,
+				pull: 1
+			}],
+			[.16, {
+				...BACK,
+				lean: -5,
+				arm: -18,
+				reach: .28,
+				aim: -3,
+				off: -4,
+				far: .98,
+				pull: 1
+			}],
+			[.18, {
+				...BACK,
+				lean: -7,
+				arm: 176,
+				reach: .5,
+				aim: -6,
+				off: -5,
+				far: .98
+			}],
+			[.26, {
+				arm: 72,
+				reach: .41,
+				aim: -2,
+				off: -2,
+				far: .95
+			}],
+			[.31, {
+				lean: 0,
+				arm: 10,
+				reach: .8,
+				aim: -2,
+				off: -2,
+				far: .95
+			}],
+			[.38, {
+				...BACK,
+				lean: -6,
+				arm: -17,
+				reach: .28,
+				aim: -5,
+				off: -6,
+				far: .98,
+				pull: 1
+			}],
+			[.44, {
+				...BACK,
+				lean: -6,
+				arm: -18,
+				reach: .28,
+				aim: -5,
+				off: -6,
+				far: .98,
+				pull: 1
+			}],
+			[.46, {
+				...BACK,
+				lean: -8,
+				arm: 176,
+				reach: .52,
+				aim: -8,
+				off: -7,
+				far: .98
+			}],
+			[.68, {
+				lean: -4,
+				arm: 165,
+				reach: .55,
+				off: -2,
+				far: .96,
+				aim: -2
+			}]
+		]
+	},
+	crossbow: {
+		long: .62,
+		hold: .28,
+		shot: "bolt",
+		guard: {
+			arm: 58,
+			reach: .52,
+			aim: 14,
+			grip: 1,
+			slide: .19
+		},
+		hit: [
+			[.16, {
+				x: 0,
+				y: .13,
+				lean: 9,
+				nx: -.4,
+				fx: .3,
+				head: 2,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.28, {
+				x: 0,
+				y: .13,
+				lean: 9,
+				nx: -.4,
+				fx: .3,
+				head: 2,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.319, {
+				x: -.08,
+				y: .1,
+				lean: -3,
+				nx: -.4,
+				fx: .3,
+				arm: -6,
+				reach: .42,
+				aim: -11,
+				grip: 1,
+				slide: .2,
+				head: 7
+			}],
+			[.405, {
+				lean: 5,
+				arm: 14,
+				reach: .5,
+				aim: 2,
+				grip: 1,
+				slide: .2
+			}],
+			[.59, {
+				y: .14,
+				lean: 18,
+				head: 10,
+				arm: 50,
+				reach: .6,
+				aim: 49,
+				grip: 1,
+				slide: .18
+			}],
+			[.755, {
+				y: .12,
+				lean: 12,
+				head: 8,
+				arm: 64,
+				reach: .56,
+				aim: 42,
+				grip: 1,
+				slide: -.08
+			}]
+		],
+		combo: [
+			[.08, {
+				y: .13,
+				lean: 6,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.16, {
+				y: .13,
+				lean: 6,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.19, {
+				...BACK,
+				lean: -9,
+				arm: -6,
+				reach: .42,
+				aim: -19,
+				grip: 1,
+				slide: .2
+			}],
+			[.28, {
+				lean: 10,
+				arm: 40,
+				reach: .55,
+				aim: 40,
+				grip: 1,
+				slide: -.04
+			}],
+			[.36, {
+				y: .15,
+				lean: 8,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.44, {
+				y: .15,
+				lean: 8,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.48, {
+				...BACK,
+				lean: -10,
+				arm: -8,
+				reach: .42,
+				aim: -21,
+				grip: 1,
+				slide: .2
+			}],
+			[.7, {
+				arm: 20,
+				reach: .5,
+				aim: 2,
+				grip: 1,
+				slide: .2
+			}]
+		]
+	},
+	mage: {
+		long: 1.02,
+		hold: .5,
+		shot: "frost",
+		guard: {
+			lean: 1,
+			arm: 40,
+			reach: .62,
+			aim: -84,
+			off: 70,
+			far: .62
+		},
+		hit: [
+			[.135, {
+				x: -.12,
+				y: .02,
+				lean: -8,
+				nx: -.4,
+				fx: .3,
+				head: -8,
+				arm: -52,
+				reach: .95,
+				aim: -98,
+				off: 14,
+				far: .69,
+				glow: .7
+			}],
+			[.207, {
+				x: -.045,
+				y: .02,
+				lean: -10,
+				nx: -.4,
+				fx: .45,
+				head: -8,
+				arm: -58,
+				reach: .96,
+				aim: -104,
+				off: -17,
+				far: .85,
+				glow: 1,
+				fy: .06
+			}],
+			[.28, {
+				...LUNGE,
+				lean: 12,
+				arm: 2,
+				reach: .9,
+				aim: -22,
+				off: 79,
+				far: .62,
+				glow: 1,
+				head: -6
+			}],
+			[.391, {
+				...LUNGE,
+				y: .21,
+				lean: 21,
+				arm: 17,
+				reach: .9,
+				aim: -9,
+				off: 142,
+				far: .79,
+				glow: .08
+			}],
+			[.68, {
+				arm: 56,
+				reach: .7,
+				aim: -49,
+				off: 99,
+				far: .75,
+				lean: 11
+			}]
+		],
+		combo: [
+			[.08, {
+				...BACK,
+				y: .02,
+				lean: -8,
+				arm: -52,
+				reach: .95,
+				aim: -98,
+				off: -30,
+				far: .8,
+				glow: 1
+			}],
+			[.16, {
+				...LUNGE,
+				lean: 10,
+				arm: 2,
+				reach: .9,
+				aim: -22,
+				off: 100,
+				far: .7,
+				glow: 1
+			}],
+			[.27, {
+				x: .05,
+				lean: 2,
+				arm: 70,
+				reach: .6,
+				aim: -60,
+				off: 150,
+				far: .8,
+				glow: .4
+			}],
+			[.36, {
+				...BACK,
+				y: -.02,
+				lean: -12,
+				head: -8,
+				arm: -66,
+				reach: .97,
+				aim: -112,
+				off: -40,
+				far: .9,
+				glow: 1
+			}],
+			[.44, {
+				...LUNGE,
+				x: .26,
+				lean: 16,
+				arm: 2,
+				reach: .95,
+				aim: -18,
+				off: -2,
+				far: 1,
+				glow: 1
+			}],
+			[.62, {
+				...LUNGE,
+				arm: 6,
+				reach: .9,
+				aim: -24,
+				off: 4,
+				far: .95,
+				glow: .1
+			}]
+		]
+	},
+	warlock: {
+		long: .28,
+		hold: -.1,
+		shot: "curse",
+		guard: {
+			arm: 20,
+			reach: .6,
+			aim: -90,
+			off: 60,
+			far: .6
+		},
+		hit: [
+			[.125, {
+				x: -.12,
+				y: .21,
+				lean: 6,
+				nx: -.4,
+				fx: .3,
+				head: -6,
+				arm: 28,
+				reach: .42,
+				aim: -90,
+				off: -21,
+				far: .62,
+				glow: .6
+			}],
+			[.215, {
+				x: -.12,
+				y: .07,
+				lean: -14,
+				nx: -.4,
+				fx: .3,
+				head: -10,
+				arm: -58,
+				reach: .78,
+				aim: -90,
+				off: 20,
+				far: .79,
+				glow: 1
+			}],
+			[.28, {
+				...LUNGE,
+				lean: 20,
+				arm: 0,
+				reach: .98,
+				aim: -30,
+				off: 121,
+				far: .68,
+				glow: 1,
+				head: -9
+			}],
+			[.395, {
+				...LUNGE,
+				y: .23,
+				lean: 25,
+				arm: 21,
+				reach: .95,
+				aim: -16,
+				off: 163,
+				far: .82,
+				glow: .06
+			}],
+			[.66, {
+				arm: 54,
+				reach: .45,
+				aim: -80,
+				off: 26,
+				far: .69
+			}]
+		],
+		combo: [
+			[.08, {
+				...BACK,
+				lean: -8,
+				arm: -60,
+				reach: .9,
+				aim: -90,
+				off: 170,
+				far: .8,
+				glow: 1
+			}],
+			[.16, {
+				...LUNGE,
+				lean: 14,
+				arm: 4,
+				reach: .97,
+				aim: -30,
+				off: 120,
+				glow: 1
+			}],
+			[.27, {
+				arm: 90,
+				reach: .7,
+				aim: -60,
+				off: 90,
+				far: .8,
+				glow: .5
+			}],
+			[.36, {
+				...BACK,
+				y: -.02,
+				lean: -16,
+				head: -10,
+				arm: -88,
+				reach: .98,
+				aim: -90,
+				off: -32,
+				far: .82,
+				glow: 1
+			}],
+			[.44, {
+				...LUNGE,
+				x: .28,
+				lean: 24,
+				arm: 2,
+				reach: 1,
+				aim: -30,
+				off: 10,
+				far: .96,
+				glow: 1
+			}],
+			[.64, {
+				...LUNGE,
+				arm: 12,
+				reach: .9,
+				aim: -40,
+				off: 30,
+				glow: .1
+			}]
+		]
+	}
+};
+var armsOf = (classId) => ARMS[classId] ?? ARMS.sword;
+var full = (classId, p = {}) => ({
+	...STAND,
+	...armsOf(classId).guard,
+	...p
+});
+/** 동작 곡선: 열쇠 자세들을 멈추지 않고 부드럽게 지난다. 처음과 끝은 겨눈 자세다 */
+function track(classId, keys, f) {
+	const open = full(classId), last = keys.at(-1), list = [
+		[0, open],
+		...keys.map(([t, p]) => [t, full(classId, p)]),
+		...last[0] < 1 ? [[1, open]] : []
+	];
+	f = Math.max(0, Math.min(1, f));
+	let i = 0;
+	while (i < list.length - 2 && f > list[i + 1][0]) i++;
+	const [t0, a] = list[i], [t1, b] = list[i + 1], [tp, p] = list[i - 1] ?? [t0, a], [tn, n] = list[i + 2] ?? [t1, b], d = t1 - t0, u = (f - t0) / d, u2 = u * u, u3 = u2 * u, out = {};
+	for (const k of KEYS) {
+		const step = b[k] - a[k], m = (ends, slope) => !ends || slope * step <= 0 ? 0 : Math.sign(step) * Math.min(Math.abs(slope * d), Math.abs(step) * 3);
+		const m0 = m(i > 0 && (a[k] - p[k]) * step > 0, (b[k] - p[k]) / (t1 - tp)), m1 = m(i < list.length - 2 && (n[k] - b[k]) * step > 0, (n[k] - a[k]) / (tn - t0));
+		out[k] = (2 * u3 - 3 * u2 + 1) * a[k] + (u3 - 2 * u2 + u) * m0 + (3 * u2 - 2 * u3) * b[k] + (u3 - u2) * m1;
+	}
+	return out;
+}
+/** 이 순간의 몸짓. t: 초 */
+function pose(classId, act, t) {
+	const g = full(classId), breath = Math.sin(t * 2.6), { left } = armsOf(classId), two = g.grip ? {
+		grip: 1,
+		slide: g.slide
+	} : {};
+	const age = act.kind === "attack" || act.kind === "step" ? 0 : act.since ?? (act.kind === "fall" ? 1 : .16);
+	const variant = Math.sin((t - age) * 5), pulse = (at, width) => Math.exp(-(((age - at) / width) ** 2));
+	switch (act.kind) {
+		case "attack": return track(classId, act.combo ? armsOf(classId).combo : armsOf(classId).hit, act.f);
+		case "idle": return {
+			...g,
+			y: g.y + breath * .012,
+			lean: g.lean + breath * .9,
+			x: Math.sin(t * 1.3) * .03,
+			arm: g.arm + breath * 2.5,
+			aim: g.aim + Math.sin(t * 2.6 - .8) * 3,
+			off: g.off - breath * 3
+		};
+		case "step": {
+			const k = Math.min(1, Math.abs(act.fast) / 1.2), q = act.far * 5.5, up = (v) => Math.max(0, Math.sin(v)) * .13 * k, side = act.fast < 0 ? -1 : 1;
+			return {
+				...g,
+				y: g.y + .03 * k,
+				lean: g.lean + act.fast * 2.5,
+				aim: g.aim + Math.sin(t * 5) * 3,
+				nx: g.nx + Math.cos(q) * .17 * k,
+				ny: up(-q * side),
+				fx: g.fx - Math.cos(q) * .17 * k,
+				fy: up(q * side)
+			};
+		}
+		case "run": {
+			const p = t * 11, foot = (q) => {
+				const up = Math.max(0, -Math.sin(q));
+				return {
+					x: Math.cos(q) * .5,
+					y: up * .34,
+					r: up * 62 - Math.max(0, Math.cos(q)) * 14
+				};
+			}, n = foot(p), f = foot(p + Math.PI), swing = Math.cos(p);
+			return {
+				...g,
+				x: .06,
+				y: .05 - Math.abs(Math.sin(p)) * .08,
+				lean: 17,
+				head: -8,
+				arm: left ? 88 + swing * 46 : 92 - swing * 16,
+				reach: left ? .6 : .72,
+				aim: left ? 30 : classId === "mage" || classId === "spear" ? -24 + swing * 4 : classId === "warlock" ? -90 : 14 - swing * 8,
+				off: left ? 60 : 82 + swing * 46,
+				far: left ? .7 : .62,
+				...two,
+				nx: n.x,
+				ny: n.y,
+				nr: n.r,
+				fx: f.x,
+				fy: f.y,
+				fr: f.r
+			};
+		}
+		case "roar": {
+			const w = Math.sin(t * 9) * 4;
+			return {
+				...g,
+				y: .05,
+				lean: -8,
+				head: -14,
+				arm: -74 + w,
+				reach: .93,
+				aim: left ? -40 : -82 + w * 1.5,
+				off: left ? -50 : 148,
+				far: left ? .92 : .8,
+				grip: 0,
+				glow: .8
+			};
+		}
+		case "block": {
+			const k = pulse(.15, .078);
+			return {
+				...g,
+				x: -.13 * k,
+				y: .14 + .1 * k,
+				lean: 7 - 17 * k,
+				head: 5,
+				nx: -.44,
+				...left ? {
+					off: -14,
+					far: .7,
+					aim: -24,
+					arm: 30,
+					reach: .5
+				} : classId === "warlock" ? {
+					arm: -8,
+					reach: .8,
+					off: -14,
+					far: .85,
+					glow: 1
+				} : {
+					arm: 6 + 12 * variant,
+					reach: .77 - .23 * k,
+					aim: -62 - 17 * k,
+					off: g.grip ? g.off : 20,
+					far: .66,
+					...two
+				}
+			};
+		}
+		case "dodge": {
+			const k = pulse(.12, .115), duck = (1 + variant) / 2;
+			return {
+				...g,
+				x: -.32 * k,
+				y: .12 + (.08 + duck * .19) * k,
+				lean: (-34 + duck * 24) * k,
+				head: 9 * k,
+				arm: 99,
+				reach: .69,
+				aim: g.aim + 32 * k,
+				off: 24,
+				far: .7,
+				nx: -.54,
+				fx: .34,
+				fy: .06 * k,
+				fr: -12 * k
+			};
+		}
+		case "hit": {
+			const k = pulse(.055, .115), sink = pulse(.19, .1);
+			return {
+				...g,
+				x: -.18 * k - .1 * sink,
+				y: .09 + .16 * sink,
+				lean: (-27 + variant * 11) * k + 12 * sink,
+				head: -16 * pulse(.09, .08) + sink * 8,
+				arm: g.arm + 44 * k,
+				reach: .74,
+				aim: g.aim + 67 * pulse(.135, .13),
+				off: 63 - 49 * k,
+				far: .8,
+				nx: -.49,
+				fy: .1 * k,
+				fr: -17 * k
+			};
+		}
+		case "fall": {
+			const drop = (start) => {
+				const u = Math.max(0, Math.min(1, (age - start) / .33));
+				return u * u * (3 - 2 * u);
+			};
+			const k = drop(0), fold = drop(.15), bounce = pulse(.41, .055);
+			return {
+				...g,
+				x: -.16 + .19 * k,
+				y: .11 + .53 * k - .045 * bounce,
+				lean: -26 + (78 + variant * 7) * fold,
+				head: -12 + 41 * drop(.23),
+				arm: 117 - 65 * fold,
+				reach: .69,
+				aim: g.aim + (45 - g.aim) * fold,
+				off: 20 + 93 * k,
+				far: .69,
+				grip: g.grip * (1 - fold),
+				nx: -.54,
+				nr: 63 * k,
+				fx: .34
+			};
+		}
+	}
+}
+/** 여러 순간의 몸짓을 섞는다. 동작이 바뀔 때 끊기지 않는다 */
+function blend(list) {
+	const out = {};
+	for (const k of KEYS) out[k] = list.reduce((n, p) => n + p[k], 0) / list.length;
+	return out;
+}
+var rad = Math.PI / 180, gap = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]), turn = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+var apply = ({ from, to, a }, x, y) => {
+	const c = Math.cos(a), s = Math.sin(a), dx = x - from[0], dy = y - from[1];
+	return [to[0] + dx * c - dy * s, to[1] + dx * s + dy * c];
+};
+/** 몸짓을 그림의 뼈대에 맞춰 푼다. 손과 발의 자리에서 팔꿈치와 무릎을 구한다 */
+function solve(b, p, classId) {
+	const leg = b.foot - b.hip[1], tall = b.foot - b.top[1], lean = p.lean * rad, { long, hold, left } = armsOf(classId);
+	const pelvis = {
+		from: b.hip,
+		to: [b.hip[0] + p.x * leg, b.hip[1] + p.y * leg],
+		a: lean * .35
+	};
+	const waist = [b.hip[0] * .65 + b.neck[0] * .35, b.hip[1] * .65 + b.neck[1] * .35], chest = {
+		from: waist,
+		to: apply(pelvis, ...waist),
+		a: lean
+	}, head = {
+		from: b.neck,
+		to: apply(chest, ...b.neck),
+		a: lean * .45 + p.head * rad
+	};
+	/** 두 마디를 굽혀 끝이 to에 닿게 한다. side: 굽는 쪽 */
+	const reach = ([r, m, e], root, to, side) => {
+		const u = gap(r, m), l = gap(m, e), d = Math.max(Math.abs(u - l) + 1e-4, Math.min(u + l - 1e-4, gap(root, to))), way = turn(root, to), a = way + side * Math.acos(Math.max(-1, Math.min(1, (u * u + d * d - l * l) / (2 * u * d))));
+		const mid = [root[0] + Math.cos(a) * u, root[1] + Math.sin(a) * u], end = [root[0] + Math.cos(way) * d, root[1] + Math.sin(way) * d];
+		return [{
+			from: r,
+			to: root,
+			a: a - turn(r, m)
+		}, {
+			from: m,
+			to: mid,
+			a: turn(mid, end) - turn(m, e)
+		}];
+	};
+	const size = (l) => gap(l[0], l[1]) + gap(l[1], l[2]), polar = (at, deg, r) => [at[0] + Math.cos(deg * rad) * r, at[1] + Math.sin(deg * rad) * r];
+	const ns = apply(chest, ...b.near.arm[0]), fs = apply(chest, ...b.far.arm[0]);
+	const target = polar(ns, p.arm, size(b.near.arm) * p.reach), center = polar(fs, p.aim, -p.slide * tall);
+	const floor = b.foot - Math.max(0, Math.sin(p.aim * rad)) * long * tall * (1 - hold);
+	if (!left) target[1] = Math.min(target[1], floor);
+	const excess = Math.max(0, gap(center, target) - size(b.far.arm) + 1e-4);
+	const handle = polar(target, turn(target, center) / rad, excess * p.grip);
+	if (!left) handle[1] = Math.min(handle[1], floor);
+	const near = reach(b.near.arm, ns, handle, 1), fist = apply(near[1], ...b.near.arm[2]);
+	const aim = p.aim * rad;
+	const free = polar(fs, p.off, size(b.far.arm) * p.far), held = [fist[0] + Math.cos(aim) * p.slide * tall, fist[1] + Math.sin(aim) * p.slide * tall], far = reach(b.far.arm, fs, [free[0] + (held[0] - free[0]) * p.grip, free[1] + (held[1] - free[1]) * p.grip], 1), palm = apply(far[1], ...b.far.arm[2]);
+	const walk = (l, x, y, r) => {
+		const sole = b.foot - l[2][1], ankle = [b.hip[0] + x * leg, b.foot - Math.max(0, y) * leg - sole * (Math.cos(r * rad) + Math.abs(Math.sin(r * rad)) * 1.25)], [t, s] = reach(l, apply(pelvis, ...l[0]), ankle, -1);
+		return [
+			t,
+			s,
+			{
+				from: l[2],
+				to: apply(s, ...l[2]),
+				a: r * rad
+			}
+		];
+	};
+	const hand = left ? palm : fist, along = (k) => {
+		const a = left ? aim - Math.PI / 2 : aim;
+		return [hand[0] + Math.cos(a) * long * tall * k, hand[1] + Math.sin(a) * long * tall * k];
+	};
+	return {
+		bones: [
+			pelvis,
+			chest,
+			head,
+			...near,
+			...far,
+			...walk(b.near.leg, p.nx, p.ny, p.nr),
+			...walk(b.far.leg, p.fx, p.fy, p.fr)
+		],
+		hand,
+		other: left ? fist : palm,
+		aim,
+		tip: along(1 - hold),
+		butt: along(-hold)
+	};
+}
+// src/ui/puppet.ts
+/** 인형 하나가 차지하는 자리(영웅 그림 한 칸을 1로 본다): 무기를 높이 들어도 잘리지 않는 크기 */
+var VIEW = {
+	x: -.8,
+	y: -.85,
+	w: 2.95,
+	h: 1.97
+};
+var KINDS = Object.keys(ARMS), GRID = 30, MASK = 160, LAYERS = 6;
+var soft = (v) => {
+	v = Math.max(0, Math.min(1, v));
+	return v * v * (3 - 2 * v);
+};
+var seg = (x, y, a, b) => {
+	const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+	return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t);
+};
+/** 그림의 이 자리가 각 겹에 얼마나 드는지. 어깨와 골반은 두 겹에 함께 들어 팔다리를 들어도 틈이 없다 */
+function cut(b, x, y) {
+	const limb = (l, r) => Math.min(seg(x, y, l[0], l[1]), seg(x, y, l[1], l[2])) / r, toe = (l) => [l[2][0] + .07, b.foot - .02], { near, far, neck, hip, top, foot } = b;
+	const an = limb(near.arm, .06), af = limb(far.arm, .055), ln = Math.min(limb(near.leg, .065), seg(x, y, near.leg[2], toe(near.leg)) / .05), lf = Math.min(limb(far.leg, .065), seg(x, y, far.leg[2], toe(far.leg)) / .05);
+	const body = Math.min(seg(x, y, neck, hip) / .11, seg(x, y, [(top[0] + neck[0]) / 2, top[1] + .05], neck) / .09), legs = Math.min(ln, lf);
+	const arm = (d, l) => {
+		const mine = soft((Math.min(body, legs) - d) * 3 + .5) * soft((2.1 - d) * 3), from = Math.hypot(x - l[0][0], y - l[0][1]);
+		return [
+			Math.max(mine, soft((.066 - from) / .02)),
+			mine * soft((from - .045) / .025),
+			soft((.055 - Math.hypot(x - l[2][0], y - l[2][1])) / .015)
+		];
+	};
+	const [n, nOnly] = arm(an, near.arm), [f, fOnly, palm] = arm(af, far.arm), line = hip[1] + (foot - hip[1]) * .2, own = soft((2.4 - legs) * 2) * (1 - nOnly) * (1 - fOnly), below = soft((y - line) / .014 + .5), from = soft((y - hip[1]) / .02), split = soft((lf - ln) * 4 + .5);
+	return [
+		f,
+		own * from * (1 - split),
+		own * from * split,
+		Math.max(0, 1 - Math.max(nOnly, fOnly, own * below)),
+		n,
+		f * palm
+	];
+}
+/** 각 겹의 이 자리가 따르는 뼈와 그 몫 */
+function follow(b, layer, x, y) {
+	const two = (l, first) => {
+		const long = Math.hypot(l[2][0] - l[0][0], l[2][1] - l[0][1]), t = soft(((x - l[1][0]) * (l[2][0] - l[0][0]) + (y - l[1][1]) * (l[2][1] - l[0][1])) / long / .07 + .5);
+		return [[first, 1 - t], [first + 1, t]];
+	};
+	if (layer === 4) return two(b.near.arm, 3);
+	if (layer === 0 || layer === 5) return two(b.far.arm, 5);
+	if (layer !== 3) {
+		const l = layer === 2 ? b.near.leg : b.far.leg, i = layer === 2 ? 7 : 10, [[, u], [, d]] = two(l, i), t = soft((y - l[2][1]) / .035 + .5);
+		return [
+			[i, u],
+			[i + 1, d * (1 - t)],
+			[i + 2, d * t]
+		];
+	}
+	const u = (b.hip[1] - y) / (b.hip[1] - b.neck[1]), chest = soft((u - .1) / .5), head = soft((u - .96) / .14) * soft((.19 - Math.abs(x - b.neck[0])) / .05);
+	return [
+		[0, 1 - chest],
+		[1, chest * (1 - head)],
+		[2, chest * head]
+	];
+}
+var VERT = `#version 300 es
+in vec2 at, uv, cut; out vec2 u, c;
+void main() { u = uv; c = cut; gl_Position = vec4(at.x * 2. - 1., 1. - at.y * 2., 0., 1.); }`;
+var FRAG = `#version 300 es
+precision mediump float; uniform sampler2D img, mask; uniform vec4 tint; uniform float dark; in vec2 u, c; out vec4 o;
+void main() { vec4 p = mix(texture(img, u), tint, tint.a > 0. ? 1. : 0.); if (c.x >= 0.) p *= texture(mask, c).r; o = vec4(p.rgb * (1. - dark), p.a); }`;
+/** WebGL을 못 쓰는 기기면 null */
+function stage(dolls) {
+	const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", {
+		alpha: true,
+		antialias: true
+	});
+	if (!gl) return null;
+	const unit = dolls.length > 2 ? 330 : 512, w = Math.round(VIEW.w * unit / 4) * 4, h = Math.round(VIEW.h * unit / 4) * 4;
+	canvas.width = w * dolls.length;
+	canvas.height = h * 1.25;
+	const program = gl.createProgram();
+	for (const [kind, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]]) {
+		const s = gl.createShader(kind);
+		gl.shaderSource(s, text);
+		gl.compileShader(s);
+		gl.attachShader(program, s);
+	}
+	gl.linkProgram(program);
+	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+		console.error(gl.getProgramInfoLog(program));
+		return null;
+	}
+	gl.useProgram(program);
+	const buffer = gl.createBuffer();
+	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+	[
+		"at",
+		"uv",
+		"cut"
+	].forEach((n, i) => {
+		const l = gl.getAttribLocation(program, n);
+		gl.enableVertexAttribArray(l);
+		gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 24, i * 8);
+	});
+	const U = (n) => gl.getUniformLocation(program, n), tint = U("tint"), dark = U("dark");
+	gl.uniform1i(U("img"), 0);
+	gl.uniform1i(U("mask"), 1);
+	gl.enable(gl.BLEND);
+	gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+	const made = /* @__PURE__ */ new Map();
+	const smooth = (mips) => {
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+		if (mips) gl.generateMipmap(gl.TEXTURE_2D);
+	};
+	const picture = (i) => {
+		let t = made.get(i);
+		if (!t) {
+			t = gl.createTexture();
+			made.set(i, t);
+			gl.bindTexture(gl.TEXTURE_2D, t);
+			gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+			if (i.naturalWidth) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i);
+			else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, /* @__PURE__ */ new Uint8Array(4));
+			gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+			smooth(true);
+		}
+		return t;
+	};
+	const all = dolls.map((d) => {
+		const pixels = new Uint8Array(960 * MASK);
+		for (let y = 0; y < MASK; y++) for (let x = 0; x < MASK; x++) cut(d.bones, (x + .5) / MASK, (y + .5) / MASK).forEach((v, l) => {
+			pixels[y * MASK * LAYERS + l * MASK + x] = v * 255;
+		});
+		const tex = picture(d.img), armsTex = picture(d.arms), mask = gl.createTexture();
+		gl.bindTexture(gl.TEXTURE_2D, mask);
+		gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 960, MASK, 0, gl.RED, gl.UNSIGNED_BYTE, pixels);
+		smooth(false);
+		const spots = [], weights = [], parts = [], cx = d.cell % 3, cy = Math.floor(d.cell / 3);
+		for (let layer = 0; layer < LAYERS; layer++) {
+			const from = weights.length;
+			for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+				let most = 0;
+				for (let y = Math.floor(j / GRID * MASK) - 1; y <= (j + 1) / GRID * MASK; y++) for (let x = Math.floor(i / GRID * MASK) - 1; x <= (i + 1) / GRID * MASK; x++) if (x >= 0 && y >= 0 && x < MASK && y < MASK) most = Math.max(most, pixels[y * MASK * LAYERS + layer * MASK + x]);
+				if (most > 3) for (const [a, b] of [
+					[0, 0],
+					[1, 0],
+					[0, 1],
+					[1, 0],
+					[1, 1],
+					[0, 1]
+				]) {
+					const x = (i + a) / GRID, y = (j + b) / GRID;
+					spots.push(x, y, (cx + x) / 3, (cy + y) / 2, (layer + Math.max(.004, Math.min(.996, x))) / LAYERS, y);
+					weights.push(follow(d.bones, layer, x, y));
+				}
+			}
+			parts.push({
+				layer,
+				from,
+				count: weights.length - from
+			});
+		}
+		return {
+			...d,
+			tex,
+			armsTex,
+			mask,
+			spots: new Float32Array(spots),
+			parts,
+			weights
+		};
+	});
+	const draw = (poses, t) => {
+		gl.viewport(0, 0, canvas.width, canvas.height);
+		gl.clearColor(0, 0, 0, 0);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		return all.map((d, n) => {
+			const p = poses[n], s = solve(d.bones, p, d.classId), arms = ARMS[d.classId] ?? ARMS.sword, tall = d.bones.foot - d.bones.top[1], put = new Float32Array(d.spots);
+			const view = (x, y) => [(x - VIEW.x) / VIEW.w, (y - VIEW.y) / VIEW.h];
+			d.weights.forEach((l, i) => {
+				const x = d.spots[i * 6], y = d.spots[i * 6 + 1];
+				let px = 0, py = 0;
+				for (const [b, k] of l) if (k) {
+					const q = apply(s.bones[b], x, y);
+					px += q[0] * k;
+					py += q[1] * k;
+				}
+				const loose = l.length === 3 && l[0][0] === 0 ? Math.max(0, seg(x, y, d.bones.neck, d.bones.hip) - .13) : 0;
+				const v = view(px + Math.sin(t * 3.1 + y * 9) * loose * .1 - p.x * loose * .25, py + Math.sin(t * 2.3 + x * 7) * loose * .07);
+				put[i * 6] = v[0];
+				put[i * 6 + 1] = v[1];
+			});
+			const quad = (a, b, half, box, flip = false) => {
+				const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / long * half * (flip ? -1 : 1), ny = (b[0] - a[0]) / long * half * (flip ? -1 : 1);
+				return [
+					[
+						a,
+						-1,
+						0,
+						0
+					],
+					[
+						b,
+						-1,
+						1,
+						0
+					],
+					[
+						a,
+						1,
+						0,
+						1
+					],
+					[
+						b,
+						-1,
+						1,
+						0
+					],
+					[
+						b,
+						1,
+						1,
+						1
+					],
+					[
+						a,
+						1,
+						0,
+						1
+					]
+				].flatMap(([q, k, u, v]) => {
+					const [x, y] = q;
+					return [
+						...view(x + nx * k, y + ny * k),
+						box[0] + u * box[2],
+						box[1] + v * box[3],
+						-1,
+						-1
+					];
+				});
+			};
+			const row = Math.max(0, KINDS.indexOf(d.classId)), bow = !!arms.left, weapon = quad(s.butt, s.tip, arms.long * tall / 4, [
+				0,
+				(row + .004) / 9,
+				1,
+				.992 / 9
+			]), lines = [];
+			if (bow) {
+				const back = arms.long * tall * .32, c = Math.cos(s.aim), i = Math.sin(s.aim), end = (q, k) => [q[0] - c * back + (s.hand[0] - q[0]) * k, q[1] - i * back + (s.hand[1] - q[1]) * k], [u, v] = [end(s.tip, .02), end(s.butt, .02)], rest = [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2], k = Math.min(1, p.pull * 1.4), nock = [rest[0] + (s.other[0] - rest[0]) * k, rest[1] + (s.other[1] - rest[1]) * k];
+				lines.push(...quad(u, nock, .0022, [
+					0,
+					0,
+					0,
+					0
+				]), ...quad(nock, v, .0022, [
+					0,
+					0,
+					0,
+					0
+				]));
+				if (p.pull > .3) lines.push(...quad(nock, [s.hand[0] + c * .1, s.hand[1] + i * .1], .0042, [
+					0,
+					0,
+					0,
+					0
+				]));
+			}
+			for (const [vx, vy, vw, vh, black] of [[
+				n * w,
+				h / 4,
+				w,
+				h,
+				0
+			], [
+				n * w / 4,
+				0,
+				w / 4,
+				h / 4,
+				1
+			]]) {
+				gl.viewport(vx, vy, vw, vh);
+				gl.uniform1f(dark, black);
+				gl.activeTexture(gl.TEXTURE1);
+				gl.bindTexture(gl.TEXTURE_2D, d.mask);
+				gl.activeTexture(gl.TEXTURE0);
+				const body = (...layers) => {
+					gl.bindTexture(gl.TEXTURE_2D, d.tex);
+					gl.uniform4f(tint, 0, 0, 0, 0);
+					gl.bufferData(gl.ARRAY_BUFFER, put, gl.DYNAMIC_DRAW);
+					for (const l of layers) gl.drawArrays(gl.TRIANGLES, d.parts[l].from, d.parts[l].count);
+				};
+				const arm = () => {
+					gl.bindTexture(gl.TEXTURE_2D, d.armsTex);
+					gl.uniform4f(tint, 0, 0, 0, 0);
+					gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(weapon), gl.DYNAMIC_DRAW);
+					gl.drawArrays(gl.TRIANGLES, 0, 6);
+					if (lines.length) {
+						gl.uniform4f(tint, .86, .82, .7, 1);
+						gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.DYNAMIC_DRAW);
+						gl.drawArrays(gl.TRIANGLES, 0, lines.length / 6);
+					}
+				};
+				if (bow) {
+					arm();
+					body(0, 1, 2, 3, 4);
+				} else {
+					body(0, 1, 2, 3);
+					arm();
+					if (p.grip > .5) body(5);
+					body(4);
+				}
+			}
+			return s;
+		});
+	};
+	return {
+		canvas,
+		draw,
+		w,
+		h,
+		close: () => gl.getExtension("WEBGL_lose_context")?.loseContext()
+	};
 }
 // src/ui/Scene.tsx
 /** 종족의 키(m): 남, 여 */
@@ -23737,46 +29438,32 @@ var BIG = {
 	boss9: 7.5,
 	boss10: 9
 };
-/** 동작 그림의 칸. hero: 0 자세, 1~4 달리기, 5 막기, 6 피하기, 7 외침, 8 자세, 9 치켜듦, 10 휘두름, 11 닿음, 12 따라감, 13 되베기, 14 맞음, 15 무릎.
-beast: 0 자세, 1~2 걷기, 3 움츠림, 4 공격, 5 따라감, 6 맞음, 7 쓰러짐 */
-var HERO = {
-	w: 620,
-	h: 440,
-	cols: 4
-}, BEAST = {
+/** 몬스터 동작 그림의 칸: 0 자세, 1~2 걷기, 3 움츠림, 4 공격, 5 따라감, 6 맞음, 7 쓰러짐 */
+var BEAST = {
 	w: 560,
 	h: 420,
 	cols: 4
 };
-var HEAD = {
-	"human-m": .911,
-	"human-f": .894,
-	"orc-m": .873,
-	"orc-f": .93,
-	"elf-m": .802,
-	"elf-f": .925,
-	"darkelf-m": .872,
-	"darkelf-f": .882,
-	"dwarf-m": .845,
-	"dwarf-f": .865,
-	"beast-m": .869,
-	"beast-f": .9,
-	"dragon-m": .802,
-	"dragon-f": .924,
-	"angel-m": .847,
-	"angel-f": .882,
-	"demon-m": .909,
-	"demon-f": .875,
-	"undead-m": .865,
-	"undead-f": .904
+/** 거친 종족은 검은 쇠 무기를, 나머지는 은빛 무기를 든다 */
+var DARK = [
+	"orc",
+	"beast",
+	"demon",
+	"undead",
+	"dragon",
+	"darkelf"
+];
+var MAGIC = {
+	frost: "#7fc4ff",
+	curse: "#c57bff"
 };
-var ARROW = "#e9d9b0", SHOT = {
-	bow: ARROW,
-	crossbow: ARROW,
-	mage: "#7fc4ff",
-	warlock: "#c57bff"
+var FELL = FINISH + .714, SLOW = .5, DRAG = .38;
+var END = 16 + SLOW / DRAG - SLOW;
+/** 화면의 시간을 싸움의 시간으로 바꾼다. 승부가 갈리는 순간은 느리게 흐른다 */
+var warp = (s) => {
+	const a = FELL - .2;
+	return s < a ? s : s < a + SLOW / DRAG ? a + (s - a) * DRAG : s - SLOW / DRAG + SLOW;
 };
-var FELL = FINISH + .714;
 var load = (src) => new Promise((done) => {
 	const i = new Image();
 	i.onload = () => done(i);
@@ -23804,31 +29491,26 @@ function shade(img) {
 /** 이 전투에 나오는 영웅과 몬스터. 병사는 그리지 않는다 */
 async function cast(state, r) {
 	const prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? ""), list = [];
-	const add = (src, a) => {
-		const seed = list.length * .37;
-		list.push(load(src).then((img) => ({
-			...a,
+	const hero = async (h, side, i, falls) => {
+		const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === "m" ? 0 : 1] ?? 1.8, cell = h.face ?? 0, arms = ARMS[h.classId] ?? ARMS.sword, [img, held] = await Promise.all([load(`a-${key}.webp`), load(`arms-${DARK.includes(h.raceId) ? "dark" : "light"}.webp`)]);
+		return {
 			img,
-			dark: shade(img),
-			seed
-		})));
-	};
-	const hero = (h, side, i, n, falls) => {
-		const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === "m" ? 0 : 1] ?? 1.8;
-		add(`a-${key}.webp`, {
-			cell: HERO,
-			kind: "hero",
-			order: i,
+			dark: null,
+			doll: {
+				img,
+				cell,
+				bones: (BONES[key] ?? BONES["human-m"])[cell],
+				arms: held,
+				classId: h.classId
+			},
 			side,
-			x: (n > 1 ? .9 + i % 4 * .6 + (i > 3 ? .3 : 0) : .5 + tall * .24) + (prey?.boss ? (BIG[prey.art.slice(2)] ?? 2) * .2 : 0),
-			depth: n > 1 ? i * .37 % 1 * .85 : .1,
-			size: 1 / (HEAD[key] ?? .86),
 			tall,
+			reach: .72 + arms.long * tall * .42,
+			seed: i * .37 + side * .5,
 			falls,
-			bow: key === "elf-m",
-			shot: SHOT[h.classId] ?? (key === "elf-m" ? ARROW : null),
+			shot: arms.shot ?? null,
 			name: h.name
-		});
+		};
 	};
 	const guard = (raceId) => ({
 		name: "",
@@ -23836,24 +29518,23 @@ async function cast(state, r) {
 		sex: "m",
 		classId: "sword",
 		level: 1
-	}), ours = r.heroes.length ? r.heroes : [guard(state.factions[r.ownerId].raceId)];
-	ours.forEach((h, i) => hero(h, 0, i, ours.length, r.won ? 1e400 : FELL + i * .08));
+	});
+	(r.heroes.length ? r.heroes : [guard(state.factions[r.ownerId].raceId)]).forEach((h, i) => list.push(hero(h, 0, i, r.won ? 1e400 : FELL + i * .12)));
 	if (prey) {
-		const n = Math.min(5, prey.count), key = prey.art.slice(2);
-		for (let i = 0; i < n; i++) add(`a-${prey.art}.webp`, {
-			cell: BEAST,
-			kind: "beast",
-			order: i,
+		const n = Math.min(5, prey.count), tall = BIG[prey.art.slice(2)] ?? 2;
+		for (let i = 0; i < n; i++) list.push(load(`a-${prey.art}.webp`).then((img) => ({
+			img,
+			dark: shade(img),
+			doll: null,
 			side: 1,
-			x: prey.boss ? .5 + (BIG[key] ?? 2) * .2 : .9 + i % 3 * .7,
-			depth: n > 1 ? .1 + i * .43 % 1 * .8 : .2,
-			size: 1.08,
-			tall: BIG[key] ?? 2,
+			tall,
+			reach: .9 + tall * .3,
+			seed: .5 + i * .37,
 			falls: r.won ? prey.count > 1 && i ? CLASH + i * 2 : FELL : 1e400,
 			shot: null,
 			name: i ? "" : prey.name
-		});
-	} else hero(r.rival ?? guard("human"), 1, 0, 1, r.won ? FELL : 1e400);
+		})));
+	} else list.push(hero(r.rival ?? guard("human"), 1, 0, r.won ? FELL : 1e400));
 	return Promise.all(list);
 }
 /** 전장의 배경: 성은 그 종족의 성문 앞, 나머지는 그곳의 땅 */
@@ -23876,15 +29557,32 @@ function Scene({ state, r, onClose }) {
 	const [now] = import_react.useState(() => state);
 	const prey = monster(now, CONTENT, Object.keys(r.enemy)[0] ?? "");
 	import_react.useEffect(() => {
-		let alive = true, frame = 0;
+		let alive = true, frame = 0, dolls = null;
 		const c = canvas.current, g = c.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 		clock.current = {
 			from: 0,
 			skip: still
 		};
-		Promise.all([load(backdrop(now, r)), cast(now, r)]).then(([ground, actors]) => {
+		Promise.all([
+			load(backdrop(now, r)),
+			cast(now, r),
+			Promise.all([
+				"spark",
+				"dust",
+				"frost",
+				"curse"
+			].map(async (n) => [n, await load(`fx-${n}.webp`)]))
+		]).then(([ground, actors, fx]) => {
 			if (!alive) return;
-			const beats = duel(r.tick, r.won), haze = document.createElement("canvas");
+			dolls = stage(actors.flatMap((a) => a.doll ?? []));
+			const war = fight(r.tick, r.won, actors.map((a) => ({
+				side: a.side,
+				ranged: !!a.shot,
+				beast: !a.doll,
+				size: a.tall,
+				reach: a.reach,
+				falls: a.falls
+			}))), effects = Object.fromEntries(fx), haze = document.createElement("canvas");
 			haze.width = 56;
 			haze.height = 84;
 			if (ground.naturalWidth) haze.getContext("2d").drawImage(ground, 0, 0, 56, 84);
@@ -23892,15 +29590,15 @@ function Scene({ state, r, onClose }) {
 				if (!alive) return;
 				const k = clock.current;
 				k.from ||= at;
-				const t = k.skip ? 16 : Math.min(16, (at - k.from) / 1e3);
+				const s = k.skip ? END : Math.min(END, (at - k.from) / 1e3);
 				const dpr = Math.min(2.5, devicePixelRatio), W = c.clientWidth, H = c.clientHeight;
 				if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) {
 					c.width = Math.round(W * dpr);
 					c.height = Math.round(H * dpr);
 				}
 				g.setTransform(dpr, 0, 0, dpr, 0, 0);
-				paint(g, W, H, t, ground, haze, actors, beats, r, isNight(now, CONTENT, r.tick));
-				if (t < 16) frame = requestAnimationFrame(draw);
+				paint(g, W, H, warp(s), ground, haze, actors, war, dolls, effects, r, isNight(now, CONTENT, r.tick));
+				if (s < END) frame = requestAnimationFrame(draw);
 				else setOver(true);
 			};
 			frame = requestAnimationFrame(draw);
@@ -23908,6 +29606,7 @@ function Scene({ state, r, onClose }) {
 		return () => {
 			alive = false;
 			cancelAnimationFrame(frame);
+			dolls?.close();
 		};
 	}, [now, r]);
 	const names = [r.heroes.length > 1 ? r.heroName : r.heroes[0] ? `${r.heroes[0].name} Lv.${r.heroes[0].level}` : "수비군", prey ? `${prey.name} Lv.${prey.level}` : r.rival ? `${r.rival.name} Lv.${r.rival.level}` : "수비군"];
@@ -23966,124 +29665,95 @@ function Scene({ state, r, onClose }) {
 		]
 	});
 }
-/** 영웅의 공격 동작: [이때까지(공격 시간의 비율), 칸] */
-var SWING = [
-	[.26, 9],
-	[.37, 10],
-	[.54, 11],
-	[.76, 12],
-	[1, 8]
-], COMBO = [
-	[.17, 9],
-	[.25, 10],
-	[.37, 11],
-	[.47, 12],
-	[.57, 13],
-	[.72, 11],
-	[.86, 12],
-	[1, 8]
-];
-var BOW = [
-	[.12, 9],
-	[.2, 10],
-	[.28, 11],
-	[.62, 12],
-	[1, 8]
-], VOLLEY = [
-	[.05, 9],
-	[.1, 10],
-	[.16, 11],
-	[.34, 12],
-	[.72, 13],
-	[1, 8]
-];
 var BITE = [
 	[.34, 3],
 	[.58, 4],
 	[.8, 5],
 	[1, 0]
 ];
-var pick = (l, f) => l.find(([to]) => f < to)?.[1] ?? 0;
-function paint(g, W, H, t, ground, haze, actors, beats, r, night) {
-	const heroes = actors.filter((a) => a.kind === "hero" && a.side === 0), foes = actors.filter((a) => a.side === 1), most = Math.max(...actors.map((a) => a.tall));
-	const metre = Math.min(H * .34 / 1.9, W * .5 / 1.52, H * .6 / most, W * .85 / most, W * .5 / (Math.max(0, ...heroes.map((a) => a.x)) + .55));
-	const floor = (depth) => H * (.73 - depth * .18), shrink = (depth) => 1 - depth * .42;
+/** 싸움의 기록 한 순간을 영웅의 몸짓으로 */
+function act(f) {
+	switch (f.deed) {
+		case "attack": return {
+			kind: "attack",
+			f: f.since / f.span,
+			combo: f.combo
+		};
+		case "hurt": return {
+			kind: "hit",
+			since: f.since
+		};
+		case "fall":
+		case "block":
+		case "dodge": return {
+			kind: f.deed,
+			since: f.since
+		};
+		case "step": return {
+			kind: "step",
+			far: f.x,
+			fast: f.push
+		};
+		default: return { kind: f.deed };
+	}
+}
+function paint(g, W, H, t, ground, haze, actors, war, dolls, fx, r, night) {
+	const most = Math.max(...actors.map((a) => a.tall)), metre = Math.min(H * .34 / 1.9, W / 4.7, H * .6 / most, W * .8 / most);
+	const floor = (z) => H * (.73 - z * .16), shrink = (z) => 1 - z * .34, frame = (i, at) => sample(war.frames[i], at);
 	/** 화면의 높이 y에 있는 땅이 카메라를 따라 밀리는 정도. 먼 곳은 적게, 가까운 곳은 많이 밀려 깊이가 느껴진다 */
 	const slide = (y) => .3 + Math.max(0, Math.min(1, (y / H - .47) / .53)) * .95;
-	const blow = (at) => {
-		const n = beats.findIndex((b) => at >= b.from && at < b.from + b.span);
-		return n < 0 ? null : {
-			b: beats[n],
-			n,
-			f: (at - beats[n].from) / beats[n].span
-		};
+	/** 여러 순간을 섞어 동작이 끊기지 않는다 */
+	const moves = (i, at) => {
+		const a = actors[i], now = frame(i, Math.max(0, at)), id = a.doll.classId;
+		const sample = (f, d) => pose(id, a.side && f.deed === "step" ? {
+			kind: "step",
+			far: -f.x,
+			fast: -f.push
+		} : act(f), at - d + a.seed * 9);
+		const current = sample(now, 0);
+		if (now.deed === "attack" && now.since >= .1) return current;
+		return blend([
+			0,
+			.025,
+			.05,
+			.075,
+			.1
+		].map((d) => {
+			if (!d || now.deed === "attack" && d <= now.since) return current;
+			const p = sample(frame(i, Math.max(0, at - d)), d);
+			if (id === "mace") for (const k of ["arm", "aim"]) p[k] += 360 * Math.round((current[k] - p[k]) / 360);
+			return p;
+		}));
 	};
-	const up = (side, at) => (side ? foes : heroes).filter((a) => a.falls > at);
-	/** 지금 치는 이와 맞는 이. 여럿이면 번갈아 나선다 */
-	const striker = (w) => {
-		const l = up(w.b.side, w.b.from);
-		return l[w.n % Math.max(1, l.length)] ?? null;
-	};
-	const target = (w) => {
-		const l = up(w.b.side ? 0 : 1, w.b.from);
-		return l.find((a) => a.falls < w.b.from + w.b.span) ?? l[(w.n >> 1) % Math.max(1, l.length)] ?? null;
-	};
-	/** 막거나 피했는지. 연속 공격은 첫 번째만 막는다 */
-	const answer = (w, i) => w.b.last ? "hit" : w.b.move === "combo" ? i ? "hit" : "block" : w.b.move;
-	/** 이 순간의 자리와 동작 */
-	const at = (a, when) => {
-		const enter = ease((when + .55 - a.seed * .15) / 2.3), moving = enter < .97, w = blow(when), circle = when > 3.1 && a.falls > when ? 1 : 0;
-		const depth = Math.max(0, a.depth + .08 + circle * Math.sin(when * .8 + a.side * Math.PI + a.seed) * .08), u = metre * shrink(depth);
-		let x = W * .5 - a.x * u * .95 - (1 - enter) * Math.max(W * .6, a.tall * u), pose = 0, lean = 0;
-		const beast = a.kind === "beast", idle = beast ? 0 : Math.floor(when * .9 + a.seed * 3) % 2 ? 8 : 0;
-		if (when >= a.falls) {
-			pose = beast ? when < a.falls + .3 ? 6 : 7 : when < a.falls + .45 ? 14 : 15;
-			x -= u * .35 * ease((when - a.falls) / .45);
-		} else if (moving) pose = beast ? 1 + Math.floor(when * 4.5 + a.seed) % 2 : 1 + Math.floor(when * 8 + a.seed * 7) % 4;
-		else if (when < 3.1) pose = when > 2.15 && when < 2.95 ? beast ? 3 : 7 : idle;
-		else if (!w) pose = when > 12.6 ? beast ? 3 : 7 : idle;
-		else if (w.b.side === a.side && (w.b.last || a === striker(w))) {
-			pose = pick(beast ? BITE : w.b.move === "combo" ? a.bow ? VOLLEY : COMBO : a.bow ? BOW : SWING, w.f);
-			const c = contacts(w.b).at(-1), go = w.f < c ? ease((w.f - .1) / (c - .1)) : 1 - ease((w.f - c - .14) / (.84 - c));
-			if (!a.shot) x += go * u * (beast ? .25 + a.tall * .08 : .62);
-			if (beast) lean = (w.f < .34 ? -ease(w.f / .3) * .05 : .07 * go) * (a.tall > 4 ? .6 : 1);
-		} else if (a === target(w)) {
-			pose = idle;
-			contacts(w.b).forEach((c, i) => {
-				const s = (w.f - c) * w.b.span, how = answer(w, i);
-				if (how === "hit" ? s >= 0 && s < .34 : s > -.2 && s < .28) pose = beast ? 6 : how === "block" ? 5 : how === "dodge" ? 6 : 14;
-				const back = how === "dodge" ? .42 : how === "block" ? .14 : .3, k = how === "dodge" ? s + .2 : s;
-				if (k > 0 && k < .7) x -= u * back * Math.sin(Math.min(1, k / .7) * Math.PI);
-			});
-		} else pose = idle;
-		return {
-			x: a.side ? W - x : x,
-			y: floor(depth),
-			u,
-			pose,
-			moving,
-			lean,
-			depth
-		};
-	};
-	const w = blow(t), by = w && striker(w), to = w && target(w);
-	let since = 1e400, nth = 0;
-	if (w) contacts(w.b).forEach((c, i) => {
-		const s = (w.f - c) * w.b.span;
-		if (s >= 0) {
-			since = s;
-			nth = i;
-		}
-	});
-	const how = w ? answer(w, nth) : "hit", struck = since < .34 && how !== "dodge", last = t >= FINISH;
-	const shake = struck ? (w.b.last ? 10 : how === "block" ? 2.5 : 5) * (.34 - since) / .34 : 0;
-	const s = ground.naturalWidth ? Math.max(W / ground.naturalWidth, H / ground.naturalHeight) * 1.1 : 1, gw = ground.naturalWidth * s, gh = ground.naturalHeight * s;
-	const room = Math.max(0, (gw - W) / 2 / 1.25 - 4), open = 1 - ease((t - .5) / 1.7), close = last ? ease((t - FINISH) / .6) * (1 - ease((t - FINISH - 1.5) / 1)) : 0, punch = struck ? (.34 - since) * .16 : 0;
-	const mean = (l) => l.reduce((n, a) => n + at(a, t).x, 0) / Math.max(1, l.length), chase = (t < 1.5 ? 0 : ((by && to ? at(by, t).x + at(to, t).x : mean(heroes) + mean(foes)) / 2 - W / 2) * ease((t - 1.5) / .8)) * .9;
-	const turn = (Math.sin((t - 2) * .62) * .15 * ease((t - 1.5) / 2) + (by ? (by.side ? .03 : -.03) * Math.sin(Math.min(1, w.f) * Math.PI) : 0)) * W, pan = Math.max(-room, Math.min(room, turn + chase));
-	const zoom = 1 + Math.min(1.2, .18 + (H * .3 / (metre * 1.8) - 1) * .6) * open + close * .3 + punch + .07 * (1 - Math.cos((t - 2) * .9)) * (t > 2 ? 1 : 0), eye = W * (.28 + .22 * (1 - open)), high = H * .62;
+	let wide = 0, heart = 0;
+	const deep = actors.reduce((n, _, i) => n + frame(i, t).z, 0) / actors.length, near = metre * shrink(deep);
+	const looks = [
+		-.45,
+		-.3,
+		-.15,
+		0,
+		.15,
+		.3,
+		.45
+	];
+	for (const d of looks) {
+		const at = Math.max(1.4, Math.min(16, t + d)), up = actors.map((a, i) => ({
+			x: frame(i, at).x,
+			half: a.doll ? .68 : a.tall * .55,
+			on: a.falls > Math.min(FINISH - .5, at - 1.2)
+		})).filter((a) => a.on), lo = Math.min(...up.map((a) => a.x - a.half)), hi = Math.max(...up.map((a) => a.x + a.half));
+		wide += (hi - lo) / looks.length;
+		heart += (lo + hi) / 2 / looks.length;
+	}
+	const hard = war.blows.reduce((n, b) => {
+		const s = t - b.at;
+		return s >= 0 && s < .3 && b.how !== "dodge" ? Math.max(n, (b.last ? 1.6 : b.how === "hit" ? .4 + b.hard * .5 : .35) * (1 - s / .3)) : n;
+	}, 0);
+	const s = ground.naturalWidth ? Math.max(W / ground.naturalWidth, H / ground.naturalHeight) * 1.1 : 1, gw = ground.naturalWidth * s, gh = ground.naturalHeight * s, room = Math.max(0, (gw - W) / 2 / 1.25 - 4);
+	const close = ease((t - FINISH) / .7) * (1 - ease((t - FINISH - 1.7) / 1)), pan = Math.max(-room, Math.min(room, (heart * near + Math.sin(t * .55) * W * .03) / slide(floor(deep)))), open = 1 - ease((t - .2) / 1.8);
+	const zoom = Math.max(1, Math.min(2.2, W * .98 / (wide * near))) * (1 + close * .12 + open * .15) + hard * .035, eye = W * .5, high = H * .68;
 	g.save();
-	g.translate(Math.sin(t * 90) * shake, Math.cos(t * 77) * shake);
+	g.translate(Math.sin(t * 90) * hard * 6, Math.cos(t * 77) * hard * 6);
 	g.translate(eye, high);
 	g.rotate(Math.sin(t * .4) * .008 + close * .02 * (r.won ? -1 : 1));
 	g.scale(zoom, zoom);
@@ -24093,7 +29763,7 @@ function paint(g, W, H, t, ground, haze, actors, beats, r, night) {
 	if (ground.naturalWidth) {
 		const left = (W - gw) / 2, top = (H - gh) / 2, line = H * .47, far = (line - top) / s;
 		g.drawImage(ground, 0, 0, ground.naturalWidth, far, left - pan * slide(0), top, gw, line - top);
-		g.globalAlpha = Math.min(.85, open * .5 + close);
+		g.globalAlpha = Math.min(.85, (zoom - 1) * .5 + close * .5);
 		if (g.globalAlpha > .02) g.drawImage(haze, 0, 0, haze.width, haze.height * far / ground.naturalHeight, left - pan * slide(0), top, gw, line - top);
 		g.globalAlpha = 1;
 		const end = top + gh, rows = 44, step = (end - line) / rows;
@@ -24106,113 +29776,213 @@ function paint(g, W, H, t, ground, haze, actors, beats, r, night) {
 		g.fillStyle = "rgba(8,14,52,.55)";
 		g.fillRect(-W, -H, W * 3, H * 3);
 	}
-	const shots = [], see = (a, when) => {
-		const p = at(a, when);
+	/** 이 순간 화면에서의 자리 */
+	const spot = (i, at) => {
+		const f = frame(i, at), y = floor(f.z), u = metre * shrink(f.z);
 		return {
-			...p,
-			x: p.x - pan * slide(p.y)
+			f,
+			x: W / 2 + f.x * u - pan * slide(y),
+			y,
+			u
 		};
 	};
-	const cell = (a, p) => [p % a.cell.cols * a.cell.w, Math.floor(p / a.cell.cols) * a.cell.h];
-	for (const a of actors.toSorted((p, q) => at(q, t).depth - at(p, t).depth)) {
-		const now = see(a, t), { x, y, u, pose, moving } = now, h = a.tall * u * a.size, wide = h * a.cell.w / a.cell.h, flip = a.side && a.kind !== "beast" ? -1 : 1;
-		for (let i = 0; i < 5; i++) {
-			const born = (Math.floor(t / .16) - i) * .16, age = (t - born) / .8, p = born > 0 ? at(a, born) : null, q = p && at(a, born + .03);
-			if (!p || !q || age >= 1 || Math.abs(q.x - p.x) < u * .02) continue;
-			g.fillStyle = `rgba(190,172,140,${.22 * (1 - age)})`;
+	/** 효과 그림(16장)의 한 장면 */
+	const puff = (name, p, x, y, size, light = true) => {
+		const i = fx[name];
+		if (!i?.naturalWidth || p < 0 || p >= 1) return !!i?.naturalWidth;
+		const n = Math.floor(p * 16), c = i.naturalWidth / 4;
+		g.globalCompositeOperation = light ? "lighter" : "source-over";
+		g.drawImage(i, n % 4 * c, Math.floor(n / 4) * c, c, c, x - size / 2, y - size / 2, size, size);
+		g.globalCompositeOperation = "source-over";
+		return true;
+	};
+	const order = actors.map((_, i) => i).filter((i) => actors[i].doll), solved = dolls?.draw(order.map((i) => moves(i, t)), t) ?? [];
+	/** 그림 한 칸을 1로 본 좌표를 화면으로. 인형의 골반 아래 땅이 제자리에 온다 */
+	const place = (i, at) => {
+		const a = actors[i], { x, y, u } = spot(i, at), b = a.doll.bones, k = a.tall * u / (b.foot - b.top[1]), dir = a.side ? -1 : 1;
+		return {
+			k,
+			dir,
+			on: (p) => [x + (p[0] - b.hip[0]) * k * dir, y + (p[1] - b.foot) * k]
+		};
+	};
+	for (const i of actors.map((_, i) => i).toSorted((p, q) => frame(q, t).z - frame(p, t).z)) {
+		const a = actors[i], { f, x, y, u } = spot(i, t), h = a.tall * u, dir = a.side ? -1 : 1, gone = a.falls < 11.6 ? 1 - ease((t - a.falls - 1.1) / .8) : 1;
+		if (!gone) continue;
+		for (let n = 0; n < 5; n++) {
+			const born = (Math.floor(t / .16) - n) * .16, age = (t - born) / .8;
+			if (born <= 0 || age >= 1) continue;
+			const p = spot(i, born);
+			if (Math.abs(p.f.push) < 1) continue;
+			g.fillStyle = `rgba(190,172,140,${.2 * (1 - age)})`;
 			g.beginPath();
-			g.ellipse(p.x - pan * slide(p.y) - (a.side ? -1 : 1) * age * u * .15, p.y - age * u * .12, u * (.1 + age * .26) * Math.sqrt(a.tall / 1.8), u * (.05 + age * .13) * Math.sqrt(a.tall / 1.8), 0, 0, 7);
+			g.ellipse(p.x - Math.sign(p.f.push) * age * u * .15, p.y - age * u * .12, u * (.1 + age * .26) * Math.sqrt(a.tall / 1.8), u * (.05 + age * .13) * Math.sqrt(a.tall / 1.8), 0, 0, 7);
 			g.fill();
 		}
 		g.fillStyle = "#0006";
 		g.beginPath();
-		g.ellipse(x, y - h * .01, h * (a.kind === "beast" ? .38 : .2), h * .032, 0, 0, 7);
+		g.ellipse(x, y - h * .005, h * (a.doll ? .24 : .38), h * .032, 0, 0, 7);
 		g.fill();
-		const [cx, cy] = cell(a, pose), bounce = moving && a.kind === "hero" ? Math.abs(Math.sin(t * 12.5 + a.seed * 5)) * h * .02 : 0;
-		g.save();
-		g.translate(x, y);
-		g.transform(1, 0, -.75, .3, 0, 0);
-		g.scale(flip, 1);
-		g.globalAlpha = night ? .22 : .42;
-		g.drawImage(a.dark, cx / 4, cy / 4, a.cell.w / 4, a.cell.h / 4, -wide / 2, -h, wide, h);
-		g.restore();
-		if (!a.img.naturalWidth) continue;
-		const body = (p, alpha) => {
-			const [sx, sy] = cell(a, p.pose), idle = p.pose === 0 || p.pose === 8 ? Math.sin(t * 3.2 + a.seed * 9) * .008 : 0;
+		/** 왼쪽 위의 해가 땅에 눕힌 그림자 */
+		const lie = (paint) => {
 			g.save();
-			g.globalAlpha = alpha;
-			g.translate(p.x, p.y);
-			g.rotate(p.lean * (a.side ? -1 : 1));
-			g.scale(flip, 1 + idle);
-			g.drawImage(a.img, sx, sy, a.cell.w, a.cell.h, -wide / 2, -h - bounce, wide, h);
+			g.translate(x, y);
+			g.transform(1, 0, -.75, .3, 0, 0);
+			g.globalAlpha = (night ? .22 : .42) * gone;
+			paint();
 			g.restore();
 		};
-		if (a === by && since > -.1 && since < .16) for (const d of [.09, .05]) body(see(a, t - d), .22);
-		const old = see(a, Math.max(0, t - .03));
-		if (old.pose !== pose) {
-			body({
-				...now,
-				pose: old.pose
-			}, .4);
-			body(now, 1);
-		} else body(now, 1);
-		if (a.shot && w && a === by) for (const c of contacts(w.b)) {
-			const f = (w.f - c + .14) / .14, aim = to ? see(to, t) : null;
-			if (f > 0 && f < 1 && aim && to) shots.push(() => {
-				const ey = aim.y - Math.min(to.tall, 2.4) * aim.u * .55, from = y - h * .6, sx = x + (aim.x - x) * f, sy = from + (ey - from) * f - Math.sin(f * Math.PI) * 6;
-				g.save();
-				g.translate(sx, sy);
-				g.rotate(Math.atan2(ey - from - Math.cos(f * Math.PI) * 12, aim.x - x));
-				if (a.shot !== ARROW) {
-					g.globalCompositeOperation = "lighter";
-					const r = u * .28, q = g.createRadialGradient(0, 0, 0, 0, 0, r);
-					q.addColorStop(0, "#fff");
-					q.addColorStop(.35, a.shot);
-					q.addColorStop(1, "#0000");
-					g.fillStyle = q;
-					g.fillRect(-r, -r, r * 2, r * 2);
-				} else {
-					g.strokeStyle = a.shot;
-					g.lineWidth = Math.max(1.5, u * .018);
-					g.beginPath();
-					g.moveTo(-u * .3, 0);
-					g.lineTo(u * .12, 0);
-					g.stroke();
-				}
-				g.restore();
+		if (a.doll) {
+			if (!dolls) continue;
+			const n = order.indexOf(i), b = a.doll.bones, k = h / (b.foot - b.top[1]), box = [
+				(VIEW.x - b.hip[0]) * k,
+				(VIEW.y - b.foot) * k,
+				VIEW.w * k,
+				VIEW.h * k
+			];
+			lie(() => {
+				g.scale(dir, 1);
+				g.drawImage(dolls.canvas, n * dolls.w / 4, dolls.h, dolls.w / 4, dolls.h / 4, ...box);
 			});
+			g.save();
+			g.translate(x, y);
+			g.scale(dir, 1);
+			g.drawImage(dolls.canvas, n * dolls.w, 0, dolls.w, dolls.h, ...box);
+			g.restore();
+			if (f.deed === "attack" && !a.shot) {
+				const path = [
+					0,
+					1,
+					2,
+					3,
+					4,
+					5,
+					6,
+					7,
+					8,
+					9
+				].map((d) => {
+					const at = t - d * .009, s = d ? solve(b, moves(i, at), a.doll.classId) : solved[n], { on } = place(i, at);
+					return [on(s.tip), on([s.tip[0] * (.66 + d * .03) + s.hand[0] * (.34 - d * .03), s.tip[1] * (.66 + d * .03) + s.hand[1] * (.34 - d * .03)])];
+				});
+				g.globalCompositeOperation = "lighter";
+				path.slice(1).forEach(([tip, mid], d) => {
+					const [t0, m0] = path[d];
+					g.fillStyle = `rgba(255,246,228,${.34 * Math.min(1, Math.hypot(tip[0] - t0[0], tip[1] - t0[1]) / (u * .15)) ** 3 * (1 - d / 9) ** 1.6})`;
+					g.beginPath();
+					g.moveTo(...t0);
+					g.lineTo(...tip);
+					g.lineTo(...mid);
+					g.lineTo(...m0);
+					g.fill();
+				});
+				g.globalCompositeOperation = "source-over";
+			}
+			const glow = a.shot && MAGIC[a.shot] && moves(i, t).glow;
+			if (glow) {
+				const [tx, ty] = place(i, t).on(solved[n].tip), size = u * (.16 + glow * .3) * (1 + Math.sin(t * 40) * .06), q = g.createRadialGradient(tx, ty, 0, tx, ty, size);
+				q.addColorStop(0, "#fff");
+				q.addColorStop(.3, MAGIC[a.shot]);
+				q.addColorStop(1, "#0000");
+				g.globalCompositeOperation = "lighter";
+				g.globalAlpha = Math.min(1, glow);
+				g.fillStyle = q;
+				g.fillRect(tx - size, ty - size, size * 2, size * 2);
+				g.globalAlpha = 1;
+				g.globalCompositeOperation = "source-over";
+			}
+		} else if (a.img.naturalWidth) {
+			const look = (f) => f.deed === "fall" ? f.since < .3 ? 6 : 7 : f.deed === "hurt" ? 6 : f.deed === "attack" ? (f.combo && f.since / f.span < .42 ? [
+				[.2, 3],
+				[.36, 4],
+				[1, 5]
+			] : BITE).find(([to]) => f.since / f.span < to)?.[1] ?? 0 : f.deed === "run" || f.deed === "step" && Math.abs(f.push) > .3 ? 1 + Math.floor(t * 4.5 + a.seed) % 2 : f.deed === "roar" || f.deed === "dodge" ? 3 : 0;
+			const big = h * 1.08, wide = big * BEAST.w / BEAST.h, hit = f.deed === "attack" ? f.since / f.span : -1, lean = (hit < 0 ? f.deed === "hurt" ? .06 : 0 : hit < .3 ? .05 * ease(hit / .25) : -.08 * (1 - ease((hit - .45) / .4))) * (a.tall > 4 ? .6 : 1), breath = Math.sin(t * 2.6 + a.seed * 9) * .012 + Math.abs(f.push) * Math.sin(t * 14) * .006;
+			const body = (p, alpha) => {
+				g.save();
+				g.globalAlpha = alpha * gone;
+				g.translate(x, y);
+				g.rotate(lean);
+				g.scale(1 - breath * .6, 1 + breath);
+				g.drawImage(a.img, p % 4 * BEAST.w, Math.floor(p / 4) * BEAST.h, BEAST.w, BEAST.h, -wide / 2, -big, wide, big);
+				g.restore();
+			}, p = look(f), old = look(frame(i, Math.max(0, t - .06)));
+			lie(() => g.drawImage(a.dark, p % 4 * BEAST.w / 4, Math.floor(p / 4) * BEAST.h / 4, BEAST.w / 4, BEAST.h / 4, -wide / 2, -big, wide, big));
+			if (old !== p) body(old, .45);
+			body(p, old !== p ? .8 : 1);
 		}
 	}
-	for (const s of shots) s();
-	if (w && by && to && since < .34) {
-		const { x, y, u } = see(to, t), f = since / .34, size = u * Math.max(1, Math.min(3, by.tall * .45)) * (w.b.last ? 1.5 : how === "block" ? .7 : 1), dir = w.b.side ? 1 : -1, cx = x + dir * u * .3, cy = y - Math.min(to.tall, by.tall * 1.1) * u * .6, warm = how === "block" ? "190,215,255" : "255,150,50";
-		g.save();
-		g.globalCompositeOperation = "lighter";
-		if (how !== "dodge") {
-			const q = g.createRadialGradient(cx, cy, 0, cx, cy, size * .8);
-			q.addColorStop(0, `rgba(255,240,200,${1 - f})`);
-			q.addColorStop(.3, `rgba(${warm},${.6 * (1 - f)})`);
-			q.addColorStop(1, "rgba(0,0,0,0)");
-			g.fillStyle = q;
-			g.fillRect(cx - size, cy - size, size * 2, size * 2);
+	for (const b of war.blows) {
+		const by = actors[b.by], to = actors[b.to], s = t - b.at;
+		if (s < -.5 || s > .9) continue;
+		const q = spot(b.to, Math.max(t, b.at)), dir = by.side ? -1 : 1, hx = q.x - dir * (to.doll ? .12 : to.tall * .2) * q.u, hy = q.y - Math.min(to.tall * .62, by.tall * .85) * q.u, magic = by.shot ? MAGIC[by.shot] : void 0;
+		if (by.shot && s < 0) {
+			const f = frame(b.by, b.at - .02), go = b.at - .14 * f.span, k = (t - go) / (b.at - go);
+			if (k < 0 || !by.doll) continue;
+			const from = solve(by.doll.bones, moves(b.by, go), by.doll.classId), [sx, sy] = place(b.by, go).on(magic ? from.tip : from.hand), x = sx + (hx - sx) * k, y = sy + (hy - sy) * k - Math.sin(k * Math.PI) * q.u * .05;
+			g.save();
+			g.translate(x, y);
+			g.rotate(Math.atan2(hy - sy - Math.cos(k * Math.PI) * q.u * .1, hx - sx));
+			if (magic) {
+				g.globalCompositeOperation = "lighter";
+				for (let n = 0; n < 5; n++) {
+					const r = q.u * (.26 - n * .035), at = -n * q.u * .13, c = g.createRadialGradient(at, 0, 0, at, 0, r);
+					c.addColorStop(0, n ? magic : "#fff");
+					c.addColorStop(.35, magic);
+					c.addColorStop(1, "#0000");
+					g.globalAlpha = 1 - n * .19;
+					g.fillStyle = c;
+					g.fillRect(at - r, -r, r * 2, r * 2);
+				}
+			} else {
+				const c = g.createLinearGradient(-q.u * .9, 0, 0, 0);
+				c.addColorStop(0, "#fff0");
+				c.addColorStop(1, "#fff5");
+				g.fillStyle = c;
+				g.fillRect(-q.u * .9, -1, q.u * .9, 2);
+				g.strokeStyle = "#e9d9b0";
+				g.lineWidth = Math.max(1.3, q.u * .02);
+				g.beginPath();
+				g.moveTo(-q.u * (by.shot === "bolt" ? .22 : .38), 0);
+				g.lineTo(q.u * .08, 0);
+				g.stroke();
+				g.fillStyle = "#dfe6ee";
+				g.beginPath();
+				g.moveTo(q.u * .14, 0);
+				g.lineTo(q.u * .05, -q.u * .025);
+				g.lineTo(q.u * .05, q.u * .025);
+				g.fill();
+			}
+			g.restore();
 		}
-		if (!by.shot) {
-			const reach = .55 * Math.min(1, f * 2.5), a0 = dir > 0 ? .72 : -.28, [p, q] = (nth ? [a0 + .55 - reach, a0 + .55] : [a0, a0 + reach]).map((v) => v * Math.PI), ox = cx + dir * size * .8;
-			const s = g.createLinearGradient(0, cy - size, 0, cy + size);
-			s.addColorStop(nth ? 0 : 1, `rgba(255,250,230,${.75 * (1 - f)})`);
-			s.addColorStop(nth ? 1 : 0, "rgba(255,220,160,0)");
-			g.fillStyle = s;
-			g.beginPath();
-			g.ellipse(ox, cy, size * .92, size, 0, p, q);
-			g.ellipse(ox + dir * size * .16, cy, size * .84, size * .95, 0, q, p, true);
-			g.fill();
+		if (s < 0 || b.how === "dodge") continue;
+		const clash = b.how === "clash", x = clash ? (spot(b.by, b.at).x + spot(b.to, b.at).x) / 2 : hx, size = q.u * (.9 + b.hard * .7) * Math.max(1, Math.min(2.6, by.tall * .42)) * (b.last ? 1.5 : 1), steel = clash || b.how === "block", f = s / .3;
+		if (f < 1) {
+			const c = g.createRadialGradient(x, hy, 0, x, hy, size * .55);
+			c.addColorStop(0, `rgba(255,244,214,${.9 * (1 - f) ** 2})`);
+			c.addColorStop(.3, `rgba(${magic ? "150,150,255" : steel ? "200,220,255" : "255,160,70"},${.45 * (1 - f) ** 2})`);
+			c.addColorStop(1, "#0000");
+			g.globalCompositeOperation = "lighter";
+			g.fillStyle = c;
+			g.fillRect(x - size, hy - size, size * 2, size * 2);
+			g.globalCompositeOperation = "source-over";
 		}
-		if (how !== "dodge") for (let i = 0; i < 18; i++) {
-			const an = i * 2.4 + w.n, d = size * (.2 + f * (.5 + i * .618 % 1 * .8));
-			g.fillStyle = `rgba(${how === "block" ? "220,232,255" : `255,${170 + i * 4},90`},${1 - f})`;
-			g.fillRect(cx + Math.cos(an) * d, cy + Math.sin(an) * d + f * f * size * .4, 2.5, 2.5);
+		if (magic) {
+			g.globalAlpha = .75;
+			puff(by.shot, s / .7, x, hy, size * 1.8);
+			g.globalAlpha = 1;
+		} else {
+			if (!puff("spark", s / (steel ? .5 : .36), x, hy, size * (steel ? 1.7 : 1.2)) && f < 1) for (let i = 0; i < 18; i++) {
+				const an = i * 2.4 + b.at, d = size * (.2 + f * (.3 + i * .618 % 1 * .5));
+				g.fillStyle = `rgba(255,${190 + i * 3},120,${1 - f})`;
+				g.fillRect(x + Math.cos(an) * d, hy + Math.sin(an) * d + f * f * size * .4, 2, 2);
+			}
+			if (!steel) {
+				g.globalAlpha = .7;
+				puff("dust", s / .8, x + dir * size * .15, hy, size * 1.5, false);
+				g.globalAlpha = 1;
+			}
 		}
-		g.restore();
 	}
 	for (let i = 0; i < 16; i++) {
 		const px = ((i * .618 + t * .03 * (1 + i % 3)) % 1.2 - .1) * W - pan * 1.9, py = H * (.35 + i * .377 % .6) - Math.sin(t * .7 + i) * 12;
