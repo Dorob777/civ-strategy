@@ -5,6 +5,7 @@ import { CONTENT } from '../content/index.ts';
 import { layout, VILLAGE } from '../content/village.ts';
 import type { BuildingDef } from '../core/content.ts';
 import { buildBlock, cityAge, cityTasks, isNight, levelOf, meets, openPlots, upgradeBlock, type CityState, type Command, type GameState } from '../core/sim.ts';
+import { Folk } from './Folk.tsx';
 import { Tavern } from './Heroes.tsx';
 import { Shop, Smithy } from './Items.tsx';
 import { Market } from './Market.tsx';
@@ -62,13 +63,21 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
     if (def.id === 'shop' && city.buildings[id]!.level) game.command({ type: 'browse', cityId: city.id });
     setOpen({ at: id });
   };
+  const night = isNight(state, CONTENT), casts = JSON.stringify(spots.flatMap(({ def, b, x, y }) => b ? [[art(b.level ? b.defId : 'build', race, age), left(x, y), top(x, y) + H * def.size - 2, W * def.size * 0.95, W * def.size * 1.14]] : []));
+  // 공사하는 건물의 앞 양쪽과 일터의 앞 왼쪽에 일하는 사람이 선다. 밤에는 공사장만 일한다
+  const jobs = JSON.stringify(spots.flatMap(({ def, id, b, x, y }) => {
+    if (!b) return [];
+    const s = def.size, busy = tasks.some(t => t.at === id && t.finishAt !== null), by = (side: number) => [left(x, y) + side * W * s * 0.36, top(x, y) + H * s + 3, side > 0];
+    return busy ? [by(-1), by(1)] : !night && ['farm', 'lumber', 'mine', 'smithy'].includes(def.id) ? [by(-1)] : [];
+  }).slice(0, 20));
+  const homes = spots.filter(p => p.b && p.def.id === 'house').length, walkers = Math.ceil(Math.min(18, 6 + homes * 2) / (night ? 2 : 1));
   return (
     <>
       <div className="village">
         <Air race={race} />
         <div className="ground" ref={box}>
           <div className="around" style={{ width: width * zoom, height: height * zoom }}>
-          {view.w > 0 && <Scenery race={race} age={age} level={levelOf(city, 'town')} seed={city.id} plan={plan} glow={glow} casts={JSON.stringify(spots.flatMap(({ def, b, x, y }) => b ? [[art(b.level ? b.defId : 'build', race, age), left(x, y), top(x, y) + H * def.size - 2, W * def.size * 0.95, W * def.size * 1.14]] : []))} width={width} height={height} zoom={zoom} />}
+          {view.w > 0 && <Scenery race={race} age={age} level={levelOf(city, 'town')} seed={city.id} plan={plan} glow={glow} casts={casts} width={width} height={height} zoom={zoom} />}
           <svg viewBox={`${-width / 2} ${-height / 2} ${width} ${height}`}>
             <defs><radialGradient id="touch"><stop offset=".72" stopOpacity=".7" /><stop offset="1" stopOpacity="0" /></radialGradient></defs>
             {/* 매끈한 땅에는 건물이 옅게 비친다. 비스듬히 내려다보므로 비친 모습은 짧다 */}
@@ -96,7 +105,8 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
               );
             })}
           </svg>
-          {isNight(state, CONTENT) && <div className="dusk" />}
+          <Folk race={race} plan={plan} casts={casts} jobs={jobs} walkers={walkers} zoom={zoom} />
+          {night && <div className="dusk" />}
           <canvas ref={glow} className="glow" aria-hidden="true" />
           </div>
         </div>

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { CONTENT as REAL } from '../src/content/index.ts';
 import type { Content } from '../src/core/content.ts';
 import { checkState, decode } from '../src/core/save.ts';
-import { cityStats, execute, freeBeds, headcount, healStep, realm, runClosed, scoutStep, seen, type Command, type GameState } from '../src/core/sim.ts';
+import { cityStats, execute, freeBeds, headcount, healStep, position, realm, runClosed, scoutAt, scoutStep, seen, type Command, type GameState } from '../src/core/sim.ts';
 import { put, newGame } from './help.ts';
 
 const C: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, pleaChance: 0, eventChance: 0 } }, R = C.rules;
@@ -70,10 +70,13 @@ test('정찰병이 닿은 뒤 정해진 시간 동안만 다른 성의 병력이
   assert(go(s, { type: 'scout', realmId: 'middle' }).ok);
   assert.equal(s.cities.home!.resources.gold, gold - cost.gold!);
   assert(!go(s, { type: 'scout', realmId: 'middle' }).ok);
+  const [from, to] = [position(s, C, 'home'), position(s, C, 'middle')], near = (x: number, y: number, slack: number) => { const p = scoutAt(s, C, def); return Math.hypot(p.x - x, p.y - y) <= slack; }, step = Math.hypot(to.x - from.x, to.y - from.y) / time + 0.01;
+  assert(near(from.x, from.y, 0.01), '내 성에서 떠난다');
   runClosed(s, C, time - 1);
+  assert(near(to.x, to.y, step));
   assert(!seen(s, C, 'middle'));
   runClosed(s, C, 1);
-  assert(seen(s, C, 'middle'));
+  assert(seen(s, C, 'middle') && near(to.x, to.y, 0.01));
   valid(s);
   runClosed(s, C, R.scoutSeconds - 1);
   assert(seen(s, C, 'middle'));

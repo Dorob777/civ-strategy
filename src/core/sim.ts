@@ -506,9 +506,16 @@ export function seen(state: GameState, content: Content, id: string): boolean {
   const x = own(state.scouts, id);
   return !realm(state, content, id) || friendly(state, id) || (!!x && x.at <= state.tick && x.until > state.tick);
 }
+/** 정찰병이 떠나는 곳: 가장 가까운 내 성 */
+const scoutFrom = (state: GameState, content: Content, to: Spot): Spot => { const far = (p: Spot) => Math.hypot(p.x - to.x, p.y - to.y); return Object.values(state.cities).filter(c => c.ownerId === state.playerFactionId).map(c => position(state, content, c.id)).reduce((a, b) => far(b) < far(a) ? b : a); };
+/** 이 성으로 보낸 정찰병이 지금 있는 자리와 바라보는 쪽. 닿은 뒤에는 그 성에 머문다 */
+export function scoutAt(state: GameState, content: Content, def: RealmDef): Spot & { left: boolean } {
+  const to = position(state, content, def.id), from = scoutFrom(state, content, to), part = 1 - Math.max(0, Math.min(1, (state.scouts[def.id]!.at - state.tick) / scoutStep(state, content, def).time));
+  return { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, left: to.x < from.x };
+}
 /** 정찰의 값과, 가장 가까운 내 성에서 닿을 때까지의 시간(초) */
 export function scoutStep(state: GameState, content: Content, def: RealmDef): { cost: Amounts; time: number } {
-  const to = position(state, content, def.id), far = Math.min(...Object.values(state.cities).filter(c => c.ownerId === state.playerFactionId).map(c => { const p = position(state, content, c.id); return Math.hypot(p.x - to.x, p.y - to.y); }));
+  const to = position(state, content, def.id), from = scoutFrom(state, content, to), far = Math.hypot(from.x - to.x, from.y - to.y);
   return { cost: { gold: content.rules.scoutGold * realmLevel(state, def) }, time: Math.max(1, Math.ceil(far * 60 / content.rules.scoutSpeed)) };
 }
 /** 지금 정찰할 수 없는 이유. 할 수 있으면 null */

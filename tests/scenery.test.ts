@@ -6,6 +6,7 @@ import { CONTENT } from '../src/content/index.ts';
 import { armyPower } from '../src/core/battle.ts';
 import { LAYOUTS } from '../src/content/layouts.ts';
 import { layout, VILLAGE } from '../src/content/village.ts';
+import { stroll, strolls } from '../src/ui/folk.ts';
 import { groves, riverLine, WILDS } from '../src/ui/ground.ts';
 import { FLORA, grow, plant, rampart, STYLES } from '../src/ui/model.ts';
 import { distance, flowMap, palette, pour, ripple, RIVER } from '../src/ui/flow.ts';
@@ -170,4 +171,16 @@ test('월드맵의 강은 성을 비켜 세계를 가로지르고, 숲은 어떻
   assert.deepEqual(whole, [...go(3000, 3500), ...go(3500, 4000)].sort((a, b) => a.y - b.y));
   assert(whole.filter(o => o.n).length > 20 && whole.every(o => all.every(([x, y]) => Math.abs(x - o.x) >= 74 || o.y - y <= -58 || o.y - y >= 50)));
   for (const w of Object.values(WILDS)) for (const [n] of w.kinds) assert(existsSync(new URL(`../public/v-${w.race}-${n}.webp`, import.meta.url)));
+});
+
+test('주민은 어느 종족의 도시에서도 길 위만 오가고, 갑자기 건너뛰지 않는다', () => {
+  for (const r of CONTENT.races) for (const turn of [false, true]) {
+    const ways = strolls(layout(r.id, turn, id => CONTENT.buildings.find(b => b.id === id)!.size));
+    assert(ways.length > 8, r.id);
+    assert(existsSync(new URL(`../public/p-${r.id}.webp`, import.meta.url)), `${r.id}: 주민 그림이 없다`);
+    for (const way of ways) for (let t = 0; t < 120; t += 0.5) {
+      const a = stroll(way, t, 3), b = stroll(way, t + 0.5, 3);
+      assert(distance(a.x, a.y, way)[0] < 1 && Math.hypot(a.x - b.x, a.y - b.y) <= 11.01, `${r.id} ${t}`);
+    }
+  }
 });
