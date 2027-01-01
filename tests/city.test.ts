@@ -5,7 +5,7 @@ import type { Store } from '../src/app/storage.ts';
 import type { Content } from '../src/core/content.ts';
 import { decode, encode } from '../src/core/save.ts';
 import { CONTENT, put, raise } from './help.ts';
-import { cityStats, cityTasks, execute, levelOf, newGame, runClosed, tick, type GameState } from '../src/core/sim.ts';
+import { cityStats, cityTasks, execute, lanesOf, levelOf, newGame, runClosed, tick, type GameState } from '../src/core/sim.ts';
 
 // 실제 밸런스가 바뀌어도 깨지지 않게 시험용 자료를 쓴다
 const level = (n: number, effects: [string, number][], requires: any[] = []) =>
@@ -205,4 +205,15 @@ test('건물 효과는 레벨에 적힌 전체 값이다', () => {
   const s = fresh();
   put(C, s.cities.home!, { farm: 3 });
   assert.equal(cityStats(s, C, s.cities.home!)['produce:food'], 210);
+});
+
+test('도시의 시대가 오를 때마다 동시에 지을 수 있는 수가 2개씩 늘고, 금화로 늘린 칸은 그대로 더해진다', () => {
+  const s = newGame(CONTENT, 'first', 1), c = Object.values(s.cities).find(x => x.ownerId === 'player')!, many = () => lanesOf(s, CONTENT, c, 'build'), [, bronze, iron] = CONTENT.ages;
+  assert.equal(many(), 3);
+  s.factions.player!.ageId = c.ageId = bronze!.id;
+  assert.equal(many(), 5);
+  s.factions.player!.ageId = c.ageId = iron!.id;
+  assert.equal(many(), 7);
+  c.slots.build++;
+  assert.deepEqual([many(), lanesOf(s, CONTENT, c, 'research')], [8, c.slots.research]);
 });

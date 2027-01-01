@@ -22,7 +22,7 @@ export interface CityState {
   ownerId: string | null;
   raceId: string; // 이 성의 종족. 주인이 바뀌어도 그대로다. 건물, 병력, 선술집의 영웅이 모두 이 종족이다
   ageId: string; // 이 도시의 시대. 실제로 쓸 수 있는 시대는 cityAge가 정한다
-  slots: Record<Slot, number>; // 동시에 할 수 있는 건설과 연구
+  slots: Record<Slot, number>; // 처음의 칸과 금화로 늘린 칸. 동시에 할 수 있는 수는 lanesOf로 본다
   buildings: Record<string, Placed>; // 처음부터 있던 건물의 이름은 건물 ID, 새로 지은 것은 b1, b2…
   resources: Amounts;
   accrued: Amounts; // 1이 안 되는 생산량(1/3600 단위). 인구는 'population'
@@ -420,7 +420,7 @@ export function upgradeBlock(state: GameState, content: Content, city: CityState
 function levelBlock(state: GameState, content: Content, city: CityState, buildingId: string, level: number): string | null {
   const next = buildingDef(content, buildingId).levels[level];
   if (!next) return '최고 레벨입니다';
-  if (cityTasks(state, city.id, 'build').length >= city.slots.build) return '건설 칸이 모두 찼습니다';
+  if (cityTasks(state, city.id, 'build').length >= lanesOf(state, content, city, 'build')) return '건설 칸이 모두 찼습니다';
   return stepBlock(state, content, city, next);
 }
 const stepBlock = (state: GameState, content: Content, city: CityState, step: Step): string | null =>
@@ -461,6 +461,8 @@ export function advanceBlock(state: GameState, content: Content, city: CityState
 export const laneOf = (content: Content, t: Task): string => t.kind === 'train' ? `train:${content.units.find(u => u.id === t.unitId)?.buildingId}` : t.kind === 'build' || t.kind === 'research' ? `${t.kind}:${t.id}` : t.kind;
 const times = (cost: Amounts, n: number): Amounts => Object.fromEntries(Object.entries(cost).map(([id, v]) => [id, v * n]));
 
+/** 지금 동시에 할 수 있는 건설이나 연구의 수. 건설은 도시의 시대가 오를 때마다 늘고, 금화로 늘린 칸(slots)은 그대로 더해진다 */
+export const lanesOf = (state: GameState, content: Content, city: CityState, kind: Slot): number => city.slots[kind] + (kind === 'build' ? content.rules.buildPerAge * content.ages.filter(a => a.order < cityAge(state, content, city).order).length : 0);
 /** 지금 훈련할 수 없는 이유. 할 수 있으면 null */
 export function trainBlock(state: GameState, content: Content, city: CityState, unitId: string, count: number): string | null {
   const def = content.units.find(u => u.id === unitId);

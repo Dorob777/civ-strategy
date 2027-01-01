@@ -99,7 +99,7 @@ export function Village({ state, city, game, focus }: { state: GameState; city: 
   // 공사하는 건물의 앞 양쪽과 일터의 앞 왼쪽에 일하는 사람이 선다. 밤에는 공사장만 일한다
   const jobs = JSON.stringify(spots.flatMap(({ def, id, b, x, y }) => {
     if (!b) return [];
-    const s = def.size, busy = tasks.some(t => t.at === id && t.finishAt !== null), by = (side: number) => [left(x, y) + side * W * s * 0.36, top(x, y) + H * s + 3, side > 0];
+    const s = def.size, busy = tasks.some(t => t.at === id && t.finishAt !== null), by = (side: number) => [left(x, y) + side * W * s * 0.36, top(x, y) + H * s + 3, side > 0, !busy && (def.id === 'farm' || def.id === 'mine') ? 4 : 3];
     return busy ? [by(-1), by(1)] : !night && ['farm', 'lumber', 'mine', 'smithy'].includes(def.id) ? [by(-1)] : [];
   }).slice(0, 20));
   const homes = spots.filter(p => p.b && p.def.id === 'house').length, walkers = Math.ceil(Math.min(18, 6 + homes * 2) / (night ? 2 : 1));

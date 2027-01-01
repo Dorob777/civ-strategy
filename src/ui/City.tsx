@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { BuildingDef } from '../core/content.ts';
-import { buildBlock, cityAge, citySites, cityStats, cityTasks, levelOf, meets, openPlots, siteKind, stock, upgradeBlock, upkeep, type CityState, type GameState } from '../core/sim.ts';
+import { buildBlock, cityAge, citySites, cityStats, cityTasks, lanesOf, levelOf, meets, openPlots, siteKind, stock, upgradeBlock, upkeep, type CityState, type GameState } from '../core/sim.ts';
 import { Roster } from './Heroes.tsx';
 import { art, duration, Icon, Needs, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
@@ -72,7 +72,7 @@ function Town({ state, city, game }: Props) {
 /** 지은 건물 모두와 새로 지을 수 있는 건물. 회색: 레벨이나 시대 같은 조건이 부족함, 붉은색: 자원만 부족함, 제 색: 바로 할 수 있음 */
 function Build({ state, city, game, onBuilt }: Props & { onBuilt: () => void }) {
   const [open, setOpen] = useState<string | null>(null), [at, setAt] = useState<string | null>(null);
-  const race = city.raceId, tasks = cityTasks(state, city.id, 'build'), full = tasks.length >= city.slots.build, held = stock(state, city);
+  const race = city.raceId, tasks = cityTasks(state, city.id, 'build'), full = tasks.length >= lanesOf(state, CONTENT, city, 'build'), held = stock(state, city);
   const list = CONTENT.buildings.filter(d => d.plots.length > 1 || !Object.values(city.buildings).some(b => b.defId === d.id));
   const look = (d: BuildingDef, level: number, block: string | null) => !block ? 'can' : full || !d.levels[level] || d.levels[level].requires.some(r => !meets(state, CONTENT, city, r)) ? 'no' : 'poor';
   const card = (key: string, d: BuildingDef, level: number, look: string, note: string, onClick: () => void) => {

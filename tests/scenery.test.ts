@@ -6,7 +6,7 @@ import { CONTENT } from '../src/content/index.ts';
 import { armyPower } from '../src/core/battle.ts';
 import { LAYOUTS } from '../src/content/layouts.ts';
 import { layout, VILLAGE } from '../src/content/village.ts';
-import { stroll, strolls } from '../src/ui/folk.ts';
+import { PACE, RUN, stroll, strolls } from '../src/ui/folk.ts';
 import { groves, riverLine, survey, WILDS } from '../src/ui/ground.ts';
 import { rampart, STYLES } from '../src/ui/model.ts';
 import { emissive, lit } from '../src/ui/scatter.ts';
@@ -124,8 +124,10 @@ test('주민은 어느 종족의 도시에서도 길 위만 오가고, 갑자기
     assert(existsSync(new URL(`../public/p-${r.id}.webp`, import.meta.url)), `${r.id}: 주민 그림이 없다`);
     for (const n of ['r', 's']) assert(existsSync(new URL(`../public/${n}-${r.id}.webp`, import.meta.url)), `${n}-${r.id}: 월드맵을 달리는 그림이 없다`);
     for (const way of ways) for (let t = 0; t < 120; t += 0.5) {
-      const a = stroll(way, t, 3), b = stroll(way, t + 0.5, 3);
-      assert(distance(a.x, a.y, way)[0] < 1 && Math.hypot(a.x - b.x, a.y - b.y) <= 11.01, `${r.id} ${t}`);
+      for (const [pace, rest] of [[PACE, 6], [RUN, 0]] as const) {
+      const a = stroll(way, t, 3, pace, rest), b = stroll(way, t + 0.5, 3, pace, rest);
+      assert(distance(a.x, a.y, way)[0] < 1 && Math.hypot(a.x - b.x, a.y - b.y) <= pace / 2 + 0.01, `${r.id} ${t}`);
+      }
     }
   }
 });

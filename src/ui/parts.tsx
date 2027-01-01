@@ -5,7 +5,7 @@ import { CONTENT } from '../content/index.ts';
 import { josa } from '../content/lines.ts';
 import { unitName, type Amounts, type Effect, type Requirement, type Step } from '../core/content.ts';
 import { realmAge, realmLevel } from '../core/realm.ts';
-import { castleBonus, cityAge, cityStats, defence, meets, realm, seen, siege, slotPrice, stock, taskName, taskTime, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
+import { castleBonus, cityAge, cityStats, defence, lanesOf, meets, realm, seen, siege, slotPrice, stock, taskName, taskTime, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
 
 export const num = (n: number) => n.toLocaleString('ko');
 /** 1000이 넘으면 1.2K, 3.4M처럼 줄인다. 가진 것보다 많아 보이지 않게 버림한다 */
@@ -144,11 +144,11 @@ export function Tasks({ state, tasks, game, where }: { state: GameState; tasks: 
 
 /** 동시에 할 수 있는 건설이나 연구의 수와, 칸을 늘리는 단추 */
 export function Slots({ state, city, game, kind, used }: { state: GameState; city: CityState; game: Game; kind: Slot; used: number }) {
-  const price = slotPrice(CONTENT, city, kind), gold = stock(state, city).gold ?? 0, name = kind === 'build' ? '건설' : '연구';
+  const many = lanesOf(state, CONTENT, city, kind), after = kind === 'build' ? CONTENT.ages.find(a => a.order > cityAge(state, CONTENT, city).order) : undefined, more = after && ageName(after.id).replace(' 시대', ''), price = slotPrice(CONTENT, city, kind), gold = stock(state, city).gold ?? 0, name = kind === 'build' ? '건설' : '연구';
   return (
     <div className="slots-line">
-      <h2>{name} {used}/{city.slots[kind]}</h2>
-      {price && <Confirm key={city.slots[kind]} label={`${name} 칸 늘리기`} text={`${city.name}에서 ${kind === 'build' ? '건설을' : '연구를'} 동시에 ${city.slots[kind] + 1}개 할 수 있게 됩니다. 금화 ${num(price.gold!)} (보유 ${num(gold)}${gold < price.gold! ? ', 부족' : ''})`} yes="늘리기" no="그만두기" onYes={() => { game.command({ type: 'slot', cityId: city.id, kind }); }} />}
+      <h2>{name} {used}/{many}{more && <small> · {more} 시대에 {many + CONTENT.rules.buildPerAge}개</small>}</h2>
+      {price && <Confirm key={city.slots[kind]} label={`${name} 칸 늘리기`} text={`${city.name}에서 ${kind === 'build' ? '건설을' : '연구를'} 동시에 ${many + 1}개 할 수 있게 됩니다. 금화 ${num(price.gold!)} (보유 ${num(gold)}${gold < price.gold! ? ', 부족' : ''})`} yes="늘리기" no="그만두기" onYes={() => { game.command({ type: 'slot', cityId: city.id, kind }); }} />}
     </div>
   );
 }
