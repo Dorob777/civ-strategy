@@ -47,9 +47,9 @@ test('모든 무기에 저마다의 공격이 있고, 뼈의 길이는 그대로
   for (const c of CONTENT.classes) {
     assert(ARMS[c.id], c.name);
     for (const a of acts) for (const t of [0, 0.3, 7.7]) {
-      const s = solve(b, pose(c.id, a, t), c.id), wrist = apply(s.bones[4]!, ...b.near.arm[2]), elbow = apply(s.bones[4]!, ...b.near.arm[1]);
-      assert(Math.abs(len(wrist, elbow) - len(b.near.arm[1], b.near.arm[2])) < 1e-6 && Math.abs(len(elbow, apply(s.bones[3]!, ...b.near.arm[0])) - len(b.near.arm[0], b.near.arm[1])) < 1e-6);
-      for (const [i, l] of [[9, b.near.leg], [12, b.far.leg]] as const) assert(apply(s.bones[i]!, ...l[2])[1] < b.foot + 0.03, `${c.name} ${JSON.stringify(a)}: 발이 땅에 묻힌다`);
+      const s = solve(b, pose(c.id, a, t), c.id), wrist = apply(s.bones[7]!, ...b.near.arm[2]), elbow = apply(s.bones[7]!, ...b.near.arm[1]);
+      assert(Math.abs(len(wrist, elbow) - len(b.near.arm[1], b.near.arm[2])) < 1e-6 && Math.abs(len(elbow, apply(s.bones[6]!, ...b.near.arm[0])) - len(b.near.arm[0], b.near.arm[1])) < 1e-6);
+      for (const [i, l] of [[15, b.near.leg], [19, b.far.leg]] as const) assert(apply(s.bones[i]!, ...l[2])[1] < b.foot + 0.03, `${c.name} ${JSON.stringify(a)}: 발이 땅에 묻힌다`);
     }
     const hit = solve(b, pose(c.id, { kind: 'attack', f: 0.42, combo: false }, 0), c.id); seen.add(`${hit.tip}`);
     if (!ARMS[c.id]!.shot) assert(hit.tip[0] > b.near.arm[0][0] + 0.3, `${c.name}: 닿는 순간 무기가 앞에 있다`);

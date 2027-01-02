@@ -6,13 +6,13 @@ export interface Bones { top: Dot; neck: Dot; hip: Dot; foot: number; near: { ar
 
 /** 몸짓 하나. 각도는 도(0 앞, 90 아래, -90 위)이고, 길이는 골반에서 땅까지를 1로 본다.
     x, y: 골반이 옮겨 간 거리, lean: 앞으로 숙인 정도, head: 고개, arm, reach: 오른 주먹의 방향과 뻗은 정도(0~1), aim: 무기의 방향, off, far: 왼 주먹의 방향과 뻗은 정도,
-    grip: 왼손도 무기를 잡는지(0~1), slide: 왼손이 잡는 자리(오른손에서의 거리), n*, f*: 오른발과 왼발의 자리(골반 아래에서)와 들린 높이와 꺾인 각도, pull: 당긴 시위(0~1), glow: 모인 마력(0~1) */
-const KEYS = ['x', 'y', 'lean', 'head', 'arm', 'reach', 'aim', 'off', 'far', 'grip', 'slide', 'nx', 'ny', 'nr', 'fx', 'fy', 'fr', 'pull', 'glow'] as const;
+    grip: 왼손도 무기를 잡는지(0~1), slide: 왼손이 잡는 자리(오른손에서의 거리), n*, f*: 오른발과 왼발의 자리(골반 아래에서)와 들린 높이와 꺾인 각도, pull: 당긴 시위(0~1), glow: 모인 마력(0~1), swell: 숨을 들이쉬어 부푼 가슴 */
+const KEYS = ['x', 'y', 'lean', 'head', 'arm', 'reach', 'aim', 'off', 'far', 'grip', 'slide', 'nx', 'ny', 'nr', 'fx', 'fy', 'fr', 'pull', 'glow', 'swell'] as const;
 export type Pose = Record<(typeof KEYS)[number], number>;
 type Part = Partial<Pose>;
 type Key = [at: number, pose: Part];
 
-const STAND: Pose = { x: 0, y: 0.08, lean: 4, head: 0, arm: 62, reach: 0.62, aim: -48, off: 78, far: 0.62, grip: 0, slide: 0, nx: -0.34, ny: 0, nr: 0, fx: 0.34, fy: 0, fr: 0, pull: 0, glow: 0 };
+const STAND: Pose = { x: 0, y: 0.08, lean: 4, head: 0, arm: 62, reach: 0.62, aim: -48, off: 78, far: 0.62, grip: 0, slide: 0, nx: -0.34, ny: 0, nr: 0, fx: 0.34, fy: 0, fr: 0, pull: 0, glow: 0, swell: 0 };
 const LUNGE: Part = { x: 0.2, y: 0.17, lean: 18, nx: -0.55, nr: 14, fx: 0.62 }, BACK: Part = { x: -0.12, y: 0.07, lean: -9, nx: -0.4, fx: 0.3 };
 
 /** 무기마다의 자세와 공격. guard: 겨눈 자세, hit: 한 번 공격(0.42에 닿는다), combo: 잇따른 공격(0.3과 0.58에 닿는다). 쏘는 무기는 그보다 0.14 먼저 놓는다.
@@ -59,6 +59,14 @@ export const ARMS: Record<string, Arms> = {
 const armsOf = (classId: string) => ARMS[classId] ?? ARMS.sword!;
 const full = (classId: string, p: Part = {}): Pose => ({ ...STAND, ...armsOf(classId).guard, ...p });
 
+/** 몸은 한꺼번에 움직이지 않는다: 골반이 먼저 나가고 고개와 빈손이 뒤따른다(동작 길이의 비율) */
+const LAG: Partial<Pose> = { x: -0.02, y: -0.02, nx: -0.02, fx: -0.02, ny: -0.02, fy: -0.02, nr: -0.02, fr: -0.02, lean: -0.01, head: 0.025, off: 0.03, far: 0.03 };
+function flow(classId: string, keys: Key[], f: number): Pose {
+  f = Math.max(0, Math.min(1, f));
+  const out = track(classId, keys, f), late = new Map<number, Pose>();
+  if (!armsOf(classId).left) for (const k of KEYS) { const d = LAG[k]; if (!d) continue; let p = late.get(d); if (!p) late.set(d, p = track(classId, keys, f - d * Math.sin(f * Math.PI))); out[k] = p[k]; } // 활은 왼손이 겨누므로 늦추지 않는다
+  return out;
+}
 /** 동작 곡선: 열쇠 자세들을 멈추지 않고 부드럽게 지난다. 처음과 끝은 겨눈 자세다 */
 function track(classId: string, keys: Key[], f: number): Pose {
   const open = full(classId), last = keys.at(-1)!, list: [number, Pose][] = [[0, open], ...keys.map(([t, p]): [number, Pose] => [t, full(classId, p)]), ...(last[0] < 1 ? [[1, open] as [number, Pose]] : [])];
@@ -80,12 +88,12 @@ export function pose(classId: string, act: Act, t: number): Pose {
   const age = act.kind === 'attack' || act.kind === 'step' ? 0 : act.since ?? (act.kind === 'fall' ? 1 : 0.16);
   const variant = Math.sin((t - age) * 5), pulse = (at: number, width: number) => Math.exp(-(((age - at) / width) ** 2));
   switch (act.kind) {
-    case 'attack': return track(classId, act.combo ? armsOf(classId).combo : armsOf(classId).hit, act.f);
-    case 'idle': return { ...g, y: g.y + breath * 0.012, lean: g.lean + breath * 0.9, x: Math.sin(t * 1.3) * 0.03, arm: g.arm + breath * 2.5, aim: g.aim + Math.sin(t * 2.6 - 0.8) * 3, off: g.off - breath * 3 };
+    case 'attack': return flow(classId, act.combo ? armsOf(classId).combo : armsOf(classId).hit, act.f);
+    case 'idle': { const sway = Math.sin(t * 1.3); return { ...g, y: g.y * 0.5 + breath * 0.008 + sway * sway * 0.02, lean: g.lean + breath * 0.7 - sway * 1.6, x: sway * 0.055, head: g.head + Math.sin(t * 0.9 - 0.6) * 3.5 + sway * 1.2, arm: g.arm + Math.sin(t * 2.6 - 0.4) * 2.5, aim: g.aim + Math.sin(t * 2.6 - 0.9) * 3, off: g.off - Math.sin(t * 2.6 - 0.6) * 3 + sway * 4, swell: breath * 0.014 }; }
     case 'step': { const k = Math.min(1, Math.abs(act.fast) / 1.2), q = act.far * 5.5, up = (v: number) => Math.max(0, Math.sin(v)) * 0.13 * k, side = act.fast < 0 ? -1 : 1; return { ...g, y: g.y + 0.03 * k, lean: g.lean + act.fast * 2.5, aim: g.aim + Math.sin(t * 5) * 3, nx: g.nx + Math.cos(q) * 0.17 * k, ny: up(-q * side), fx: g.fx - Math.cos(q) * 0.17 * k, fy: up(q * side) }; }
     case 'run': {
       const p = t * 11, foot = (q: number) => { const s = Math.sin(q), up = Math.max(0, -s); return { x: Math.cos(q) * 0.5, y: up * 0.34, r: up * 62 - Math.max(0, Math.cos(q)) * 14 }; }, n = foot(p), f = foot(p + Math.PI), swing = Math.cos(p);
-      return { ...g, x: 0.06, y: 0.05 - Math.abs(Math.sin(p)) * 0.08, lean: 17, head: -8, arm: left ? 88 + swing * 46 : 92 - swing * 16, reach: left ? 0.6 : 0.72, aim: left ? 30 : classId === 'mage' || classId === 'spear' ? -24 + swing * 4 : classId === 'warlock' ? -90 : 14 - swing * 8, off: left ? 60 : 82 + swing * 46, far: left ? 0.7 : 0.62, ...two, nx: n.x, ny: n.y, nr: n.r, fx: f.x, fy: f.y, fr: f.r };
+      return { ...g, x: 0.06, y: 0.05 - Math.abs(Math.sin(p)) * 0.08, lean: 17 + Math.sin(p * 2) * 2, head: -8 - Math.sin(p * 2 - 0.5) * 3, arm: left ? 88 + swing * 46 : 92 - swing * 16, reach: left ? 0.6 : 0.72, aim: left ? 30 : classId === 'mage' || classId === 'spear' ? -24 + swing * 4 : classId === 'warlock' ? -90 : 14 - swing * 8, off: left ? 60 : 82 + swing * 46, far: left ? 0.7 : 0.62, ...two, nx: n.x, ny: n.y, nr: n.r, fx: f.x, fy: f.y, fr: f.r };
     }
     case 'roar': { const w = Math.sin(t * 9) * 4; return { ...g, y: 0.05, lean: -8, head: -14, arm: -74 + w, reach: 0.93, aim: left ? -40 : -82 + w * 1.5, off: left ? -50 : 148, far: left ? 0.92 : 0.8, grip: 0, glow: 0.8 }; }
     case 'block': {
@@ -113,24 +121,31 @@ export function blend(list: Pose[]): Pose { const out = {} as Pose; for (const k
 
 const rad = Math.PI / 180, gap = (a: Dot, b: Dot) => Math.hypot(b[0] - a[0], b[1] - a[1]), turn = (a: Dot, b: Dot) => Math.atan2(b[1] - a[1], b[0] - a[0]);
 /** 뼈 하나의 움직임: 그림의 from에 있던 관절을 to로 옮기고 그 둘레로 a만큼 돌린다 */
-export interface Move { from: Dot; to: Dot; a: number }
-export const apply = ({ from, to, a }: Move, x: number, y: number): Dot => { const c = Math.cos(a), s = Math.sin(a), dx = x - from[0], dy = y - from[1]; return [to[0] + dx * c - dy * s, to[1] + dx * s + dy * c]; };
+export interface Move { from: Dot; to: Dot; a: number; /** 크기 */ k?: number }
+export const apply = ({ from, to, a, k = 1 }: Move, x: number, y: number): Dot => { const c = Math.cos(a) * k, s = Math.sin(a) * k, dx = x - from[0], dy = y - from[1]; return [to[0] + dx * c - dy * s, to[1] + dx * s + dy * c]; };
 
-/** 뼈의 순서: 0 골반, 1 가슴, 2 머리, 3~4 오른팔, 5~6 왼팔, 7~9 오른다리, 10~12 왼다리. hand: 무기를 쥔 자리, other: 다른 손, aim: 무기의 각도(라디안) */
+/** 그림은 머리가 크고 다리가 짧다. 머리를 줄이고 다리를 늘려, 무릎을 굽혀도 어른의 비율로 보이게 한다 */
+const HEAD = 0.74, LEG = 1.13;
+/** 발볼의 자리: 발목에서 앞으로, 땅에서 위로 */
+export const ball = (l: [Dot, Dot, Dot], foot: number): Dot => [l[2][0] + 0.035, foot - 0.012];
+/** 뼈의 순서: 0 골반, 1 배, 2 가슴, 3 목, 4 머리, 오른팔 5 어깨 6 위팔 7 아래팔 8 손, 왼팔 9~12, 오른다리 13 넓적다리 14 정강이 15 발 16 발끝, 왼다리 17~20. hand: 무기를 쥔 자리, other: 다른 손, aim: 무기의 각도(라디안) */
 export interface Solved { bones: Move[]; hand: Dot; other: Dot; aim: number; tip: Dot; butt: Dot }
 /** 몸짓을 그림의 뼈대에 맞춰 푼다. 손과 발의 자리에서 팔꿈치와 무릎을 구한다 */
 export function solve(b: Bones, p: Pose, classId: string): Solved {
   const leg = b.foot - b.hip[1], tall = b.foot - b.top[1], lean = p.lean * rad, { long, hold, left } = armsOf(classId);
-  const pelvis: Move = { from: b.hip, to: [b.hip[0] + p.x * leg, b.hip[1] + p.y * leg], a: lean * 0.35 };
-  const waist: Dot = [b.hip[0] * 0.65 + b.neck[0] * 0.35, b.hip[1] * 0.65 + b.neck[1] * 0.35], chest: Move = { from: waist, to: apply(pelvis, ...waist), a: lean }, head: Move = { from: b.neck, to: apply(chest, ...b.neck), a: lean * 0.45 + p.head * rad };
+  const pelvis: Move = { from: b.hip, to: [b.hip[0] + p.x * leg, b.hip[1] + (p.y + 1 - LEG) * leg], a: lean * 0.35 };
+  const spine = (u: number): Dot => [b.hip[0] + (b.neck[0] - b.hip[0]) * u, b.hip[1] + (b.neck[1] - b.hip[1]) * u], joint = (on: Move, at: Dot, a: number, k?: number): Move => ({ from: at, to: apply(on, ...at), a, ...(k ? { k } : {}) });
+  const belly = joint(pelvis, spine(0.22), lean * 0.72), chest = joint(belly, spine(0.52), lean * 1.08, 1 + p.swell), neck = joint(chest, spine(0.92), lean * 0.75 + p.head * 0.45 * rad), head = joint(neck, b.neck, lean * 0.45 + p.head * rad, HEAD);
   /** 두 마디를 굽혀 끝이 to에 닿게 한다. side: 굽는 쪽 */
-  const reach = ([r, m, e]: [Dot, Dot, Dot], root: Dot, to: Dot, side: 1 | -1): [Move, Move] => {
-    const u = gap(r, m), l = gap(m, e), d = Math.max(Math.abs(u - l) + 1e-4, Math.min(u + l - 1e-4, gap(root, to))), way = turn(root, to), a = way + side * Math.acos(Math.max(-1, Math.min(1, (u * u + d * d - l * l) / (2 * u * d))));
+  const reach = ([r, m, e]: [Dot, Dot, Dot], root: Dot, to: Dot, side: 1 | -1, k = 1): [Move, Move] => {
+    const u = gap(r, m) * k, l = gap(m, e) * k, d = Math.max(Math.abs(u - l) + 1e-4, Math.min(u + l - 1e-4, gap(root, to))), way = turn(root, to), a = way + side * Math.acos(Math.max(-1, Math.min(1, (u * u + d * d - l * l) / (2 * u * d))));
     const mid: Dot = [root[0] + Math.cos(a) * u, root[1] + Math.sin(a) * u], end: Dot = [root[0] + Math.cos(way) * d, root[1] + Math.sin(way) * d];
-    return [{ from: r, to: root, a: a - turn(r, m) }, { from: m, to: mid, a: turn(mid, end) - turn(m, e) }];
+    return [{ from: r, to: root, a: a - turn(r, m), k }, { from: m, to: mid, a: turn(mid, end) - turn(m, e), k }];
   };
   const size = (l: [Dot, Dot, Dot]) => gap(l[0], l[1]) + gap(l[1], l[2]), polar = (at: Dot, deg: number, r: number): Dot => [at[0] + Math.cos(deg * rad) * r, at[1] + Math.sin(deg * rad) * r];
-  const ns = apply(chest, ...b.near.arm[0]), fs = apply(chest, ...b.far.arm[0]);
+  /** 팔을 뻗으면 어깨도 그쪽으로 따라 나간다 */
+  const shrug = (at: Dot, way: number, r: number, l: [Dot, Dot, Dot]): Dot => polar(at, way, size(l) * 0.1 * ease((r - 0.45) / 0.55));
+  const fs = apply(chest, ...b.far.arm[0]), ns = shrug(apply(chest, ...b.near.arm[0]), p.arm, p.reach, b.near.arm);
   // 보조 손의 팔 길이를 넘으면 주먹과 자루를 함께 당긴다
   const target = polar(ns, p.arm, size(b.near.arm) * p.reach), center = polar(fs, p.aim, -p.slide * tall);
   // 아래로 휘두를 때 손을 먼저 들어 수직을 지나는 순간 날이 튀지 않게 한다
@@ -141,8 +156,11 @@ export function solve(b: Bones, p: Pose, classId: string): Solved {
   if (!left) handle[1] = Math.min(handle[1], floor);
   const near = reach(b.near.arm, ns, handle, 1), fist = apply(near[1], ...b.near.arm[2]);
   const aim = p.aim * rad;
-  const free = polar(fs, p.off, size(b.far.arm) * p.far), held: Dot = [fist[0] + Math.cos(aim) * p.slide * tall, fist[1] + Math.sin(aim) * p.slide * tall], far = reach(b.far.arm, fs, [free[0] + (held[0] - free[0]) * p.grip, free[1] + (held[1] - free[1]) * p.grip], 1), palm = apply(far[1], ...b.far.arm[2]);
-  const walk = (l: [Dot, Dot, Dot], x: number, y: number, r: number): [Move, Move, Move] => { const sole = b.foot - l[2][1], ankle: Dot = [b.hip[0] + x * leg, b.foot - Math.max(0, y) * leg - sole * (Math.cos(r * rad) + Math.abs(Math.sin(r * rad)) * 1.25)], [t, s] = reach(l, apply(pelvis, ...l[0]), ankle, -1); return [t, s, { from: l[2], to: apply(s, ...l[2]), a: r * rad }]; };
+  const free = polar(fs, p.off, size(b.far.arm) * p.far), held: Dot = [fist[0] + Math.cos(aim) * p.slide * tall, fist[1] + Math.sin(aim) * p.slide * tall], goal: Dot = [free[0] + (held[0] - free[0]) * p.grip, free[1] + (held[1] - free[1]) * p.grip], fr = shrug(fs, turn(fs, goal) / rad, gap(fs, goal) / size(b.far.arm), b.far.arm), far = reach(b.far.arm, fr, goal, 1), palm = apply(far[1], ...b.far.arm[2]);
+  const walk = (l: [Dot, Dot, Dot], x: number, y: number, r: number): [Move, Move, Move, Move] => { const sole = b.foot - l[2][1], ankle: Dot = [b.hip[0] + x * leg, b.foot - Math.max(0, y) * leg - sole * (Math.cos(r * rad) + Math.abs(Math.sin(r * rad)) * 1.25)], [t, s] = reach(l, apply(pelvis, ...l[0]), ankle, -1, LEG); const flat: Move = { from: l[2], to: apply(s, ...l[2]), a: r * rad }; return [t, s, flat, joint(flat, ball(l, b.foot), r * rad * (r > 0 ? 1 - 0.7 * ease(1 - y / 0.12) : 1))]; }; // 뒤꿈치를 들면 발끝은 땅에 남는다
+  /** 손목은 쥔 무기 쪽으로, 빈손은 아래로 조금 꺾인다 */
+  const wrist = (l: [Dot, Dot, Dot], fore: Move, want: number, much: number): Move => { const now = fore.a + turn(l[1], l[2]), d = Math.atan2(Math.sin(want - now), Math.cos(want - now)) * much; return { from: l[2], to: apply(fore, ...l[2]), a: fore.a + Math.max(-0.4, Math.min(0.4, d)) }; };
+  const nh = wrist(b.near.arm, near[1], left ? turn(ns, fist) : aim + 1, 0.35), fh = wrist(b.far.arm, far[1], left ? aim : Math.PI / 2, left ? 0.35 : 0.2 * (1 - p.grip)), clav = (l: [Dot, Dot, Dot], to: Dot): Move => ({ from: l[0], to, a: chest.a });
   const hand = left ? palm : fist, along = (k: number): Dot => { const a = left ? aim - Math.PI / 2 : aim; return [hand[0] + Math.cos(a) * long * tall * k, hand[1] + Math.sin(a) * long * tall * k]; };
-  return { bones: [pelvis, chest, head, ...near, ...far, ...walk(b.near.leg, p.nx, p.ny, p.nr), ...walk(b.far.leg, p.fx, p.fy, p.fr)], hand, other: left ? fist : palm, aim, tip: along(1 - hold), butt: along(-hold) };
+  return { bones: [pelvis, belly, chest, neck, head, clav(b.near.arm, ns), ...near, nh, clav(b.far.arm, fr), ...far, fh, ...walk(b.near.leg, p.nx, p.ny, p.nr), ...walk(b.far.leg, p.fx, p.fy, p.fr)], hand, other: left ? fist : palm, aim, tip: along(1 - hold), butt: along(-hold) };
 }
