@@ -11346,6 +11346,10 @@ function checkContent(c) {
 		["foeSeconds", 1],
 		["foeRaid", 0],
 		["foeSite", 0],
+		["hunterMax", 0],
+		["hunterSend", 0],
+		["wildCells", 1],
+		["wildLevels", 0],
 		["foeTown", 0],
 		["raidLoss", 0],
 		["wallBase", 1],
@@ -11470,21 +11474,24 @@ function checkContent(c) {
 			spots.set(at, p.id);
 		}
 		for (const r of s.realms) if (!r.name || !races.has(r.raceId) || !integer(r.level, 1) || !(r.pace > 0) || !integer(r.x, 0) || !integer(r.y, 0) || [...s.cities, ...s.sites].some((y) => y.id === r.id)) errors.push(`${s.id} ${r.id}: 잘못된 성`);
-		for (const m of s.monsters) if ([
-			["level", 1],
-			["boss", 0],
-			["count", 1],
-			["attack", 1],
-			["hp", 1],
-			["xp", 1],
-			["gold", 1],
-			["spoils", 1],
-			["drops", 1],
-			["respawn", 1],
-			["minHeroes", 1],
-			["x", 0],
-			["y", 0]
-		].some(([k, min]) => !integer(m[k], min)) || m.boss > c.bossTitles.length || m.minHeroes > rules.rallyMax || m.minHeroes > 1 && !m.boss || m.odds.length !== c.itemGrades.length || !m.odds.some((n) => n > 0)) errors.push(`${s.id} ${m.id}: 잘못된 몬스터`);
+		for (const m of s.monsters) {
+			if (m.water && (m.boss || !s.world?.waters.some((p) => p.kind === m.water && p.x === m.x && p.y === m.y))) errors.push(`${s.id} ${m.id}: 물이 아닌 곳에 있다`);
+			if ([
+				["level", 1],
+				["boss", 0],
+				["count", 1],
+				["attack", 1],
+				["hp", 1],
+				["xp", 1],
+				["gold", 1],
+				["spoils", 1],
+				["drops", 1],
+				["respawn", 1],
+				["minHeroes", 1],
+				["x", 0],
+				["y", 0]
+			].some(([k, min]) => !integer(m[k], min)) || m.boss > c.bossTitles.length || m.minHeroes > rules.rallyMax || m.minHeroes > 1 && !m.boss || m.odds.length !== c.itemGrades.length || !m.odds.some((n) => n > 0)) errors.push(`${s.id} ${m.id}: 잘못된 몬스터`);
+		}
 		for (const f of s.factions) if (!races.has(f.raceId)) errors.push(`${s.id} ${f.id}: 없는 종족 "${f.raceId}"`);
 	}
 	return errors.length ? errors : unreachable(c);
@@ -11919,7 +11926,7 @@ function newGame(content, scenarioId, seed, raceId) {
 	const [right, rng] = nextRandom(seed), [down, next] = nextRandom(rng), room = (n, v) => Math.floor(v * (n - s.world.size + 1));
 	const home = s.cities.find((c) => c.ownerId === s.playerFactionId), twin = s.realms[Math.floor(nextRandom(next)[0] * (s.realms.length + 1))];
 	return {
-		schemaVersion: 16,
+		schemaVersion: 17,
 		contentVersion: content.version,
 		tick: 0,
 		epoch: 0,
@@ -11972,6 +11979,7 @@ function newGame(content, scenarioId, seed, raceId) {
 		armies: {},
 		items: {},
 		slain: {},
+		wilds: {},
 		pleas: {},
 		event: null,
 		fallen: [],
@@ -12025,12 +12033,22 @@ var citySites = (state, cityId) => Object.values(state.sites).filter((x) => x.ci
 var placeName = (state, content, id) => own(state.cities, id)?.name ?? realmName(state, content, id) ?? monster(state, content, id)?.name ?? own(state.foes, id)?.name ?? siteDef(state, content, id).name;
 var realm = (state, content, id) => own(state.cities, id) ? void 0 : scenario(state, content).realms.find((r) => r.id === id);
 var realmName = (state, content, id) => realmState(state, id).name ?? realm(state, content, id)?.name;
-var monster = (state, content, id) => scenario(state, content).monsters.find((m) => m.id === id);
+/** 자료에 적힌 본래의 몬스터. 전투 기록과 소식에는 그때의 모습이 이 ID로 남는다 */
+var breed = (state, content, id) => scenario(state, content).monsters.find((m) => m.id === id);
+/** 지금 월드맵에 있는 몬스터. 쓰러졌다 다시 나타난 것은 다른 종류와 레벨일 수 있다. 자리는 position으로 읽는다 */
+var monster = (state, content, id) => {
+	const now = own(state.wilds, id), m = breed(state, content, now?.like ?? id);
+	return m && now ? {
+		...m,
+		id
+	} : m;
+};
+var monsters = (state, content) => scenario(state, content).monsters.map((m) => own(state.wilds, m.id) ? monster(state, content, m.id) : m);
 /** 이곳에서 싸울 몬스터. 숲과 광산은 레벨이 가장 가까운 몬스터가 지킨다 */
 function preyAt(state, content, id) {
 	const site = own(state.sites, id);
 	if (!site) return monster(state, content, id);
-	const all = scenario(state, content).monsters.filter((m) => !m.boss), off = Math.min(...all.map((m) => Math.abs(m.level - site.level))), like = all.filter((m) => Math.abs(m.level - site.level) === off);
+	const all = scenario(state, content).monsters.filter((m) => !m.boss && !m.water), off = Math.min(...all.map((m) => Math.abs(m.level - site.level))), like = all.filter((m) => Math.abs(m.level - site.level) === off);
 	return like[Math.floor(luckAt(id, site.level) * like.length)];
 }
 /** 이 부대가 떠나온 성. 그 사이에 점령됐어도 찾는다 */
@@ -12066,8 +12084,11 @@ var tribute = (state, content, ids = vassals(state)) => cut$1(state, content, id
 /** 이 성의 금화 생산에서 빠지는 유지비(%). 성이 많고 첫 성에서 멀수록 크다. 이미 가진 자원은 줄이지 않는다 */
 function upkeep(state, content, city) {
 	if (city.ownerId === null) return 0;
-	const { upkeepCity, upkeepFar, upkeepMax } = content.rules, mine = Object.values(state.cities).filter((c) => c.ownerId === city.ownerId), a = position(state, content, mine[0].id), b = position(state, content, city.id);
-	return Math.min(upkeepMax, upkeepCity * (mine.length - 1) + Math.floor(Math.hypot(a.x - b.x, a.y - b.y) / upkeepFar));
+	const { upkeepCity, upkeepFar, upkeepMax } = content.rules, b = position(state, content, city.id);
+	let first = "", count = 0;
+	for (const id in state.cities) if (state.cities[id].ownerId === city.ownerId && count++ === 0) first = id;
+	const a = position(state, content, first);
+	return Math.min(upkeepMax, upkeepCity * (count - 1) + Math.floor(Math.hypot(a.x - b.x, a.y - b.y) / upkeepFar));
 }
 /** 종족의 특색과 나라가 배운 연구의 효과를 더한 값. raceId: 그 성이나 병력, 영웅의 종족 */
 function nationStats(state, content, factionId, raceId) {
@@ -12386,14 +12407,14 @@ function proposeBlock(state, content, realmId) {
 /** 연합을 창설할 수 없는 이유. 할 수 있으면 null */
 var leagueBlock = (state, content) => !state.league && allied(state).length < content.rules.leagueMin ? `동맹이 ${content.rules.leagueMin}곳 이상이어야 합니다(지금 ${allied(state).length}곳)` : null;
 /** o에서 시작하는 땅과 그 둘레의 안인지 */
-var inside = (w, p, o) => p.x > o.x - w.margin && p.x < o.x + w.size + w.margin && p.y > o.y - w.margin && p.y < o.y + w.size + w.margin;
+var inside = (w, p, o, margin = w.margin) => p.x > o.x - margin && p.x < o.x + w.size + margin && p.y > o.y - margin && p.y < o.y + w.size + margin;
 /** 시작하는 땅의 자리마다 한 번만 계산해 둔다 */
 var layouts = /* @__PURE__ */ new WeakMap();
 /** 월드맵에서의 자리. 시작하는 땅은 통째로 옮기고, 나머지는 시작하는 곳에서 가까운 순서를 지키며 다시 놓는다. 그래서 어디서 시작해도 가까운 곳이 약하다 */
 function position(state, content, id) {
-	const s = scenario(state, content), key = `${state.origin.x},${state.origin.y}`;
+	const s = scenario(state, content), { origin } = state;
 	let known = layouts.get(s);
-	if (known?.key !== key) {
+	if (known?.at.x !== origin.x || known.at.y !== origin.y) {
 		const all = [
 			...s.cities,
 			...s.sites,
@@ -12403,12 +12424,21 @@ function position(state, content, id) {
 		const spots = /* @__PURE__ */ new Map();
 		if (!w) for (const p of all) spots.set(p.id, p);
 		else {
-			const ranked = (o) => {
+			const ranked = (o, cells, margin) => {
 				const far = (p) => Math.hypot(p.x - o.x - w.size / 2, p.y - o.y - w.size / 2);
-				return w.cells.filter((p) => !inside(w, p, o)).sort((a, b) => far(a) - far(b));
+				return cells.filter((p) => !inside(w, p, o, margin)).sort((a, b) => far(a) - far(b));
 			};
-			const before = new Map(ranked(w).map((p, i) => [`${p.x},${p.y}`, i])), after = ranked(state.origin);
+			const before = new Map(ranked(w, w.cells, w.margin).map((p, i) => [`${p.x},${p.y}`, i])), after = ranked(state.origin, w.cells, w.margin);
+			for (const kind of [
+				"sea",
+				"lake",
+				"river"
+			]) {
+				const mine = s.monsters.filter((m) => m.water === kind), free = ranked(state.origin, w.waters.filter((p) => p.kind === kind), w.shore);
+				mine.forEach((m, i) => spots.set(m.id, free[Math.floor(i * free.length / mine.length)]));
+			}
 			for (const p of all) {
+				if (spots.has(p.id)) continue;
 				const rank = before.get(`${p.x},${p.y}`);
 				spots.set(p.id, inside(w, p, w) ? {
 					x: p.x - w.x + state.origin.x,
@@ -12417,13 +12447,13 @@ function position(state, content, id) {
 			}
 		}
 		layouts.set(s, known = {
-			key,
+			at: { ...origin },
 			spots
 		});
 	}
 	const foe = own(state.foes, id);
-	if (!foe) return own(state.sites, id)?.at ?? known.spots.get(id);
-	const from = known.spots.get(foe.realmId), to = known.spots.get(foe.toId), part = Math.min(1, ((foe.goneAt ?? state.tick) - foe.departAt) / (foe.arriveAt - foe.departAt));
+	if (!foe) return own(state.sites, id)?.at ?? own(state.wilds, id) ?? known.spots.get(id);
+	const from = known.spots.get(foe.realmId), to = position(state, content, foe.toId), part = Math.min(1, ((foe.goneAt ?? state.tick) - foe.departAt) / (foe.arriveAt - foe.departAt));
 	return {
 		x: from.x + (to.x - from.x) * part,
 		y: from.y + (to.y - from.y) * part
@@ -12974,14 +13004,13 @@ function sally(state, content) {
 		state.rng = rng;
 		return v;
 	}, pick = (list) => list[Math.floor(random() * list.length)];
-	if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds) || Object.values(state.foes).filter((f) => f.goneAt === null).length >= rules.foeMax || random() * 100 >= rules.foeChance) return;
-	const near = pick(Object.values(state.cities).filter((c) => c.ownerId === state.playerFactionId)), at = (id) => position(state, content, id), home = at(near.id), far = (id) => Math.hypot(at(id).x - home.x, at(id).y - home.y);
-	const around = scenario(state, content).realms.filter((r) => !own(state.cities, r.id)).sort((a, b) => far(a.id) - far(b.id)).slice(0, 12);
+	if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds) || Object.values(state.foes).filter((f) => f.goneAt === null && !breed(state, content, f.toId)).length >= rules.foeMax || random() * 100 >= rules.foeChance) return;
+	const town = pick(Object.values(state.cities).filter((c) => c.ownerId === state.playerFactionId));
+	const around = near(state, content, town.id, neutral(state, content)).slice(0, 12);
 	const def = pick(around.filter((r) => !friendly(state, r.id) && !Object.values(state.foes).some((f) => f.realmId === r.id))), others = around.filter((r) => r !== def);
 	if (!def || !others.length) return;
-	const { name, sex, classId, level } = lord(state, content, def), bold = levelOf(near, "town") >= rules.foeTown, raid = bold && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
+	const { name, sex, classId, level } = lord(state, content, def), bold = levelOf(town, "town") >= rules.foeTown, raid = bold && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
 	const troops = Object.fromEntries(Object.entries(realmTroops(state, content, def)).map(([u, n]) => [u, Math.ceil(n * rules.foeShare)]).filter(([, n]) => n));
-	const prey = scenario(state, content).monsters.filter((m) => !m.boss && !respawnIn(state, m.id)).sort((a, b) => far(a.id) - far(b.id)).slice(0, 12);
 	const held = bold && !raid ? Object.values(state.sites).filter((x) => ownerOf(state, x.id) === state.playerFactionId && x.until > state.tick + rules.foeSeconds) : [], claim = held.length && random() * 100 < rules.foeSite ? pick(held).id : null;
 	if (headcount(troops)) state.foes[id] = {
 		id,
@@ -12991,11 +13020,97 @@ function sally(state, content) {
 		classId,
 		level,
 		troops,
-		toId: raid ? near.id : claim ?? (prey.length && random() < .5 ? pick(prey).id : pick(others).id),
+		toId: raid ? town.id : claim ?? pick(others).id,
 		departAt: state.tick,
 		arriveAt: state.tick + rules.foeSeconds,
 		goneAt: null
 	};
+}
+/** 사냥 부대가 닿는 때와 그들이 잡은 몬스터가 나타나는 때를 이만큼의 시각(초)에 맞춘다. 앱을 꺼 둔 시간을 적은 걸음으로 계산하려는 것이다 */
+var HUNT_STEP = 1800;
+/** 한 시간마다: 내 성 둘레의 다른 성들이 자기 성에서 가까운, 이길 만한 몬스터를 사냥하러 나온다 */
+function forage(state, content) {
+	const { rules } = content, random = () => {
+		const [v, rng] = nextRandom(state.rng);
+		state.rng = rng;
+		return v;
+	}, pick = (list) => list[Math.floor(random() * list.length)];
+	if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds)) return;
+	const mine = Object.values(state.cities).filter((c) => c.ownerId === state.playerFactionId), { world: w } = scenario(state, content);
+	const all = monsters(state, content).filter((m) => !m.boss && !respawnIn(state, m.id) && !(w && inside(w, position(state, content, m.id), state.origin)));
+	for (let i = 0; i < rules.hunterSend && Object.values(state.foes).filter((f) => f.goneAt === null && breed(state, content, f.toId)).length < rules.hunterMax; i++) {
+		const def = pick(near(state, content, pick(mine).id, neutral(state, content)).slice(0, 24).filter((r) => !friendly(state, r.id) && !Object.values(state.foes).some((f) => f.realmId === r.id)));
+		if (!def) return;
+		const { name, sex, classId, level } = lord(state, content, def), id = `f${state.nextId}`, troops = Object.fromEntries(Object.entries(realmTroops(state, content, def)).filter(([, n]) => n));
+		const party = (toId) => ({
+			id,
+			realmId: def.id,
+			name,
+			sex,
+			classId,
+			level,
+			troops,
+			toId,
+			departAt: state.tick,
+			arriveAt: state.tick + Math.ceil(rules.foeSeconds * (.5 + random() / 2) / HUNT_STEP) * HUNT_STEP,
+			goneAt: null
+		});
+		const wins = (toId) => {
+			const [units, a, d] = sides(state, content, [], toId, party(toId));
+			return force(units, a) > force(units, [d]) * 1.2;
+		};
+		const prey = pick(near(state, content, def.id, all.filter((m) => m.level <= level && ![...Object.values(state.foes), ...Object.values(state.armies)].some((x) => x.toId === m.id))).slice(0, 12).filter((m) => wins(m.id)));
+		if (prey) {
+			state.nextId++;
+			state.foes[id] = party(prey.id);
+		}
+	}
+}
+/** 쓰러진 몬스터가 다시 나타난다. 가까운 빈자리 가운데 한 곳에, 1부터 그곳의 본래 레벨보다 조금 높은 레벨까지 무작위로, 약한 것이 더 자주 나온다. 그래서 내 성 둘레에 약한 몬스터가 늘 있다 */
+function rise(state, content) {
+	for (const [id, at] of Object.entries(state.slain)) {
+		if (at > state.tick) continue;
+		const late = Math.max(...Object.values(state.armies).filter((a) => a.toId === id || own(state.foes, a.toId)?.toId === id).map((a) => a.fightAt), ...Object.values(state.foes).filter((f) => f.toId === id && f.goneAt === null).map((f) => f.arriveAt));
+		if (late >= state.tick) {
+			state.slain[id] = late + 1;
+			continue;
+		}
+		delete state.slain[id];
+		const { world: w, cities, realms, sites, monsters: all } = scenario(state, content), { rules } = content;
+		if (!w) continue;
+		const random = () => {
+			const [v, rng] = nextRandom(state.rng);
+			state.rng = rng;
+			return v;
+		}, pick = (list) => list[Math.floor(random() * list.length)], key = (p) => `${p.x},${p.y}`, far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+		const spots = [
+			...cities,
+			...realms,
+			...sites,
+			...all
+		].filter((d) => d.id !== id).map((d) => position(state, content, d.id)), used = new Set(spots.map(key)), old = position(state, content, id);
+		const def = breed(state, content, id);
+		const free = (def.water ? w.waters.filter((p) => p.kind === def.water && !inside(w, p, state.origin, w.shore)) : w.cells).filter((p) => !used.has(key(p)) && key(p) !== key(old) && !(inside(w, p, state.origin) && spots.some((q) => far(p, q) < w.margin * 1.5))).sort((a, b) => far(a, old) - far(b, old)).slice(0, rules.wildCells), to = free.length ? pick(free) : old;
+		const still = {
+			...state,
+			wilds: {}
+		}, common = all.filter((m) => !m.boss && m.water === def.water);
+		if (def.boss) {
+			state.wilds[id] = {
+				x: to.x,
+				y: to.y,
+				like: id
+			};
+			continue;
+		}
+		const here = common.map((m) => [far(to, position(still, content, m.id)), m.level]).reduce((a, b) => b[0] < a[0] ? b : a)[1], top = Math.max(...common.map((m) => m.level)), level = 1 + Math.floor(random() ** 2 * Math.min(top, here + rules.wildLevels));
+		const off = Math.min(...common.map((m) => Math.abs(m.level - level)));
+		state.wilds[id] = {
+			x: to.x,
+			y: to.y,
+			like: pick(common.filter((m) => Math.abs(m.level - level) === off)).id
+		};
+	}
 }
 /** 다른 성이 부대를 내보내 잃은 만큼 수비군이 줄어든다 */
 function bleed(state, content, def, sent, left) {
@@ -13085,8 +13200,8 @@ function raid(state, content, foe) {
 	bleed(state, content, from, foe.troops, b.attacker);
 	if (prey) {
 		if (b.won) {
-			state.slain[prey.id] = state.tick + prey.respawn;
-			tell(state, "hunt", foe.realmId, prey.id);
+			state.slain[prey.id] = Math.ceil((state.tick + prey.respawn) / HUNT_STEP) * HUNT_STEP;
+			tell(state, "hunt", foe.realmId, own(state.wilds, prey.id)?.like ?? prey.id);
 		}
 		return;
 	}
@@ -13231,7 +13346,7 @@ function hunt(state, content, group, prey, foe) {
 	if (b.won) {
 		if (foe) {
 			foe.goneAt = state.tick;
-			bleed(state, content, foeHome(state, content, foe), enemy, {});
+			bleed(state, content, foeHome(state, content, foe), breed(state, content, foe.toId) ? Object.fromEntries(Object.entries(enemy).map(([u, n]) => [u, Math.ceil(n * content.rules.foeShare)])) : enemy, {});
 		} else if (site) {
 			release(state, content, site);
 			Object.assign(site, {
@@ -13285,7 +13400,7 @@ function hunt(state, content, group, prey, foe) {
 		if (b.won && a.camped) camp(state, content, a, after);
 		else goBack(state, content, a, after);
 	}
-	const sent = {}, first = parties[0].hero;
+	const sent = {}, first = parties[0].hero, now = own(state.wilds, place)?.like, known = (t) => now ? { [now]: t[place] ?? 0 } : t;
 	for (const a of group) add(sent, a.troops);
 	report(state, {
 		raceId: parties[0].raceId,
@@ -13304,8 +13419,8 @@ function hunt(state, content, group, prey, foe) {
 		}) : null,
 		sent,
 		left,
-		enemy,
-		enemyLeft: { ...b.defender },
+		enemy: known(enemy),
+		enemyLeft: known({ ...b.defender }),
 		rounds: b.rounds,
 		xp: b.won ? prey.xp : 0,
 		levels,
@@ -13349,10 +13464,10 @@ function exhaust(state, content) {
 		if (Object.values(state.armies).some((a) => a.toId === x.id)) continue;
 		const { levels } = siteKind(state, content, x.id);
 		if (w) {
-			const { cities, realms, monsters } = scenario(state, content), key = (p) => `${p.x},${p.y}`, used = new Set([
+			const { cities, realms, monsters: all } = scenario(state, content), key = (p) => `${p.x},${p.y}`, used = new Set([
 				...cities,
 				...realms,
-				...monsters,
+				...all,
 				...Object.values(state.sites)
 			].map((d) => key(position(state, content, d.id))));
 			const free = w.cells.filter((p) => !inside(w, p, state.origin) && !used.has(key(p))), city = pick(Object.values(state.cities).filter((c) => c.ownerId === state.playerFactionId)), home = position(state, content, city.id);
@@ -13578,7 +13693,7 @@ function plead(state, content) {
 		give,
 		take
 	}))));
-	const prey = pick(near(state, content, def.id, scenario(state, content).monsters.filter((m) => !m.boss && m.level <= best && !respawnIn(state, m.id) && !open.some((p) => p.targetId === m.id))).slice(0, 3));
+	const prey = pick(near(state, content, def.id, monsters(state, content).filter((m) => !m.boss && m.level <= best && !respawnIn(state, m.id) && !open.some((p) => p.targetId === m.id))).slice(0, 3));
 	const rival = near(state, content, def.id, neutral(state, content).filter((r) => r !== def && realmLevel(state, r) <= best && realmState(state, r.id).favor < rules.proposeFavor && !open.some((p) => p.realmId === r.id || p.targetId === r.id) && hostile(state, content, def, r)))[0];
 	const wish = pick([
 		swap && {
@@ -13688,6 +13803,7 @@ function note(state, kind, a) {
 }
 var NEWS_MAX = 12;
 function tell(state, kind, a, b) {
+	if (kind === "hunt") state.world.news = state.world.news.filter((n, i, all) => n.kind !== "hunt" || all.slice(0, i).filter((x) => x.kind === "hunt").length < 2);
 	state.world.news.unshift({
 		tick: state.tick,
 		kind,
@@ -13754,9 +13870,11 @@ function advance(state, content, seconds) {
 		diplomacy(state, content);
 		rivalry(state, content);
 		sally(state, content);
+		forage(state, content);
 		plead(state, content);
 		happen(state, content);
 	}
+	rise(state, content);
 	for (const a of Object.values(state.armies)) if (!a.camped && a.fightAt <= state.tick && state.armies[a.id] === a) arrive(state, content, a);
 	for (const f of Object.values(state.foes)) {
 		if (f.goneAt === null && f.arriveAt <= state.tick) raid(state, content, f);
@@ -13776,6 +13894,7 @@ function runClosed(state, content, seconds) {
 			...Object.values(state.armies).filter((a) => !a.camped).map((a) => a.fightAt),
 			...Object.values(state.cities).filter((c) => c.ownerId !== null && levelOf(c, "tavern")).map((c) => c.tavern?.until ?? 0),
 			...Object.values(state.foes).map((f) => f.arriveAt),
+			...Object.values(state.slain),
 			...Object.values(state.sites).map((x) => x.until ?? 1e400),
 			...Object.values(state.pleas).filter((p) => p.state === "asked" || p.state === "taken").map((p) => p.until),
 			state.event && !state.event.done ? state.event.until : 1e400,
@@ -14549,6 +14668,23 @@ var MIGRATIONS = {
 				...c
 			}]))
 		};
+	},
+	16: (s, content) => {
+		const next = {
+			...s,
+			wilds: {}
+		}, taken = new Set(Object.values(s.sites).filter((x) => x.at).map((x) => `${x.at.x},${x.at.y}`));
+		const pushed = content.scenarios.find((x) => x.id === s.scenarioId).monsters.filter((m) => {
+			const p = position(next, content, m.id);
+			return taken.has(`${p.x},${p.y}`);
+		});
+		return {
+			...next,
+			slain: {
+				...Object.fromEntries(Object.entries(s.slain).filter(([, at]) => at > s.tick)),
+				...Object.fromEntries(pushed.map((m) => [m.id, s.tick]))
+			}
+		};
 	}
 };
 var faced = (content, h) => ({
@@ -14597,7 +14733,7 @@ function lonely(s, content) {
 	};
 }
 var encode = (file) => JSON.stringify(file);
-function decode(raw, content, migrations = MIGRATIONS, target = 16) {
+function decode(raw, content, migrations = MIGRATIONS, target = 17) {
 	let file;
 	try {
 		file = JSON.parse(raw);
@@ -14620,6 +14756,10 @@ function decode(raw, content, migrations = MIGRATIONS, target = 16) {
 	let state = file.state;
 	try {
 		if (from < 6) state = lonely(state, content);
+		if (from < 17) state = {
+			...state,
+			wilds: {}
+		};
 		for (let v = from; v < target; v++) {
 			const step = migrations[v];
 			if (!step) return {
@@ -14803,6 +14943,8 @@ function checkState(s, content) {
 	}
 	for (const c of Object.values(cities)) if (!Array.isArray(c.shop) || !c.shop.every((x) => isItem(x, x?.id) && !("heroId" in x) && !Object.hasOwn(s.items, x.id) && !stocked.has(x.id) && !!stocked.add(x.id))) errors.push(`도시 "${c.id}"의 상점이 잘못됐습니다`);
 	if (!Object.entries(s.slain).every(([id, at]) => isMonster(id) && isInt(at))) errors.push("몬스터의 상태가 잘못됐습니다");
+	const kin = (id) => scenario.monsters.find((m) => m.id === id);
+	if (!isObj(s.wilds) || !Object.entries(s.wilds).every(([id, x]) => isObj(x) && isMonster(id) && (kin(id).boss ? x.like === id : kin(x.like)?.boss === 0 && kin(x.like).water === kin(id).water) && isInt(x.x) && isInt(x.y) && !!scenario.world && x.x <= scenario.world.width && x.y <= scenario.world.height)) errors.push("몬스터의 자리가 잘못됐습니다");
 	for (const [id, a] of Object.entries(s.armies)) {
 		const hero = isObj(a) && typeof a.heroId === "string" && Object.hasOwn(s.heroes, a.heroId) ? s.heroes[a.heroId] : null;
 		if (!hero || a.id !== id || !numbered("a", id) || hero.ownerId !== a.ownerId || hero.cityId !== null || !amounts(a.troops, isUnit) || !isPlace(a.toId) || typeof a.homeId !== "string" || !Object.hasOwn(cities, a.homeId) || cities[a.homeId].ownerId !== a.ownerId || !isObj(a.from) || !Number.isFinite(a.from.x) || !Number.isFinite(a.from.y) || typeof a.camped !== "boolean" || a.camped && a.toId !== a.homeId || !Number.isSafeInteger(a.departAt) || !isInt(a.arriveAt) || a.arriveAt < a.departAt || !isInt(a.fightAt) || a.fightAt < a.arriveAt || !amounts(a.loot, isResource) || !(a.rallyId === null || typeof a.rallyId === "string" && numbered("g", a.rallyId))) errors.push(`부대 "${id}"의 내용이 잘못됐습니다`);
@@ -15117,6 +15259,344 @@ var HEROES = {
 	demon: ["하데스 티폰 프로메테우스 히페리온 크로노스 아틀라스 이아페토스 탄탈로스 익시온 살모네우스 프로크루스테스 에레보스 타르타로스 아펩 로키 수르트 발로르 라바나 네르갈 우마왕", "메데이아 키르케 헤카테 메두사 네메시스 라미아 칼립소 판도라 알렉토 메가이라 티시포네 파시파에 클리템네스트라 암무트 모리안 에레슈키갈 릴리트 바바야가"],
 	undead: ["아킬레우스 헥토르 아가멤논 파트로클로스 오르페우스 프리아모스 아이네이아스 시시포스 미노스 라다만티스 사르페돈 타나토스 카론 오시리스 강림 반고 엔릴 다그다", "페르세포네 카산드라 안티고네 에우리디케 엘렉트라 헤쿠바 이피게네이아 니오베 알케스티스 멜리노에 폴릭세네 이스메네 파이드라 스틱스 이자나미 우르드 스쿨드"]
 };
+// src/content/waters.ts
+var at$1 = (kind, list) => list.map(([x, y]) => ({
+	x,
+	y,
+	kind
+}));
+var WATERS = [
+	...at$1("sea", [
+		[232, 4],
+		[418, 3],
+		[476, 4],
+		[873, 198],
+		[876, 459],
+		[5, 318],
+		[17, 353],
+		[876, 420],
+		[9, 666],
+		[44, 684],
+		[102, 685],
+		[218, 687],
+		[4, 192],
+		[385, 3],
+		[72, 15],
+		[130, 16],
+		[3, 66],
+		[629, 3],
+		[5, 162],
+		[879, 525],
+		[108, 3],
+		[4, 36],
+		[10, 558],
+		[352, 3],
+		[526, 6],
+		[700, 9],
+		[840, 3],
+		[879, 369],
+		[893, 578],
+		[319, 3],
+		[420, 679],
+		[890, 161],
+		[870, 439],
+		[896, 683],
+		[42, 3],
+		[73, 682],
+		[884, 492],
+		[3, 490],
+		[895, 245],
+		[181, 685],
+		[278, 4],
+		[453, 16],
+		[896, 215],
+		[4, 265],
+		[733, 4],
+		[890, 546],
+		[154, 3],
+		[889, 108],
+		[894, 36],
+		[779, 4],
+		[894, 616],
+		[3, 597],
+		[700, 696],
+		[556, 3],
+		[500, 20],
+		[896, 127],
+		[7, 438],
+		[668, 3],
+		[852, 213],
+		[100, 23],
+		[3, 470],
+		[4, 245],
+		[884, 350],
+		[3, 387],
+		[3, 538],
+		[872, 388],
+		[186, 3],
+		[896, 267],
+		[896, 647],
+		[526, 696],
+		[602, 696],
+		[3, 141],
+		[847, 420],
+		[896, 317],
+		[46, 336],
+		[896, 70],
+		[28, 52],
+		[3, 213],
+		[896, 473],
+		[874, 228],
+		[16, 300],
+		[896, 402],
+		[877, 3],
+		[15, 687],
+		[3, 88],
+		[879, 179],
+		[3, 647],
+		[31, 544],
+		[452, 696],
+		[896, 297],
+		[749, 686],
+		[884, 665],
+		[841, 439],
+		[273, 696],
+		[649, 18],
+		[393, 686],
+		[808, 3],
+		[876, 331],
+		[497, 696],
+		[879, 143],
+		[128, 675],
+		[555, 696],
+		[874, 696],
+		[126, 696],
+		[327, 696]
+	]),
+	...at$1("lake", [
+		[303, 127],
+		[95, 193],
+		[50, 314],
+		[74, 384],
+		[28, 418],
+		[202, 421],
+		[297, 614],
+		[327, 158],
+		[444, 247],
+		[375, 298],
+		[74, 345],
+		[678, 425],
+		[551, 475],
+		[412, 490],
+		[593, 54],
+		[629, 159],
+		[548, 175],
+		[746, 248],
+		[679, 473],
+		[807, 510],
+		[622, 559],
+		[652, 103],
+		[572, 128],
+		[648, 686],
+		[575, 350],
+		[529, 384],
+		[623, 490],
+		[76, 285],
+		[424, 291],
+		[201, 22],
+		[399, 95],
+		[678, 152],
+		[344, 355],
+		[160, 491],
+		[276, 493],
+		[330, 107],
+		[749, 158],
+		[152, 687],
+		[148, 300],
+		[473, 323],
+		[33, 385],
+		[152, 648],
+		[250, 54],
+		[403, 209],
+		[580, 473],
+		[698, 649],
+		[25, 581],
+		[94, 491],
+		[247, 685],
+		[474, 215],
+		[219, 228],
+		[478, 563],
+		[568, 282],
+		[641, 579],
+		[751, 20],
+		[754, 281],
+		[26, 512],
+		[523, 286],
+		[455, 385],
+		[747, 564],
+		[800, 91],
+		[870, 88],
+		[99, 614],
+		[471, 651],
+		[454, 142],
+		[526, 352],
+		[657, 650],
+		[179, 316],
+		[678, 303],
+		[701, 247],
+		[822, 684],
+		[850, 54],
+		[137, 581],
+		[423, 160],
+		[799, 545],
+		[137, 386],
+		[370, 438],
+		[650, 543],
+		[198, 492],
+		[248, 650],
+		[358, 91],
+		[178, 458],
+		[203, 615],
+		[29, 456],
+		[761, 456],
+		[823, 649],
+		[601, 389],
+		[425, 134],
+		[199, 574],
+		[674, 374],
+		[74, 564],
+		[46, 68],
+		[298, 686],
+		[528, 438],
+		[143, 162],
+		[597, 231],
+		[348, 649],
+		[587, 19],
+		[148, 90],
+		[350, 194],
+		[525, 89],
+		[76, 177],
+		[302, 195],
+		[251, 564],
+		[415, 247],
+		[403, 56],
+		[649, 615],
+		[199, 387],
+		[400, 355],
+		[751, 388],
+		[353, 687],
+		[79, 90],
+		[643, 53],
+		[179, 352],
+		[300, 438],
+		[247, 282],
+		[423, 649],
+		[143, 212],
+		[478, 510],
+		[696, 353],
+		[197, 127],
+		[355, 493],
+		[798, 27],
+		[477, 678],
+		[748, 529],
+		[320, 319],
+		[749, 636],
+		[524, 250],
+		[752, 348],
+		[652, 455],
+		[20, 16],
+		[501, 318],
+		[801, 565],
+		[441, 491],
+		[357, 384],
+		[301, 104],
+		[743, 139],
+		[350, 244],
+		[601, 126],
+		[470, 529],
+		[514, 648],
+		[803, 614],
+		[244, 526],
+		[479, 439],
+		[577, 510],
+		[529, 312],
+		[472, 235],
+		[573, 562],
+		[527, 142],
+		[750, 504],
+		[774, 696],
+		[857, 279],
+		[247, 387],
+		[633, 436],
+		[148, 526],
+		[182, 228],
+		[867, 124],
+		[651, 310],
+		[366, 55],
+		[104, 280],
+		[100, 65],
+		[320, 504],
+		[304, 652],
+		[858, 546],
+		[826, 456],
+		[783, 282],
+		[402, 305],
+		[422, 427],
+		[483, 144],
+		[108, 384],
+		[252, 301],
+		[271, 87],
+		[328, 538],
+		[753, 91],
+		[123, 198],
+		[176, 198],
+		[681, 107],
+		[377, 541],
+		[73, 239],
+		[430, 230],
+		[807, 352],
+		[251, 429],
+		[302, 232]
+	]),
+	...at$1("river", [
+		[301, 404],
+		[303, 456],
+		[576, 458],
+		[577, 442],
+		[575, 423],
+		[297, 386],
+		[273, 336],
+		[552, 629],
+		[74, 535],
+		[301, 544],
+		[550, 582],
+		[274, 297],
+		[269, 225],
+		[275, 284],
+		[551, 595],
+		[310, 561],
+		[552, 619],
+		[277, 268],
+		[124, 502],
+		[277, 351],
+		[273, 314],
+		[302, 473],
+		[551, 648],
+		[261, 210],
+		[553, 509],
+		[101, 518],
+		[799, 204],
+		[549, 527],
+		[300, 490],
+		[650, 254],
+		[273, 243],
+		[634, 265],
+		[303, 423],
+		[549, 566],
+		[548, 667],
+		[50, 545]
+	])
+];
 // src/content/world.ts
 /** 월드맵의 크기와, 시작하는 땅(100 x 100)의 왼쪽 위 */
 var WORLD = {
@@ -15125,7 +15605,8 @@ var WORLD = {
 	x: 400,
 	y: 300,
 	size: 100,
-	margin: 10
+	margin: 10,
+	shore: 40
 };
 var SPECIES = [
 	["slime", "슬라임"],
@@ -15137,7 +15618,31 @@ var SPECIES = [
 	["troll", "서리 트롤"],
 	["golem", "바위 골렘"],
 	["salamander", "불도마뱀"],
-	["minotaur", "미노타우로스"]
+	["minotaur", "미노타우로스"],
+	["shark", "흉터 백상어"],
+	["kraken", "어린 크라켄"],
+	["serpent", "호수 물뱀"],
+	["turtle", "바위등 거북"],
+	["croc", "갑옷 악어"],
+	["pike", "송곳니 물고기"]
+];
+/** 물에 사는 몬스터: [사는 곳, 수, 종류들] */
+var AQUA = [
+	[
+		"sea",
+		50,
+		[10, 11]
+	],
+	[
+		"lake",
+		80,
+		[12, 13]
+	],
+	[
+		"river",
+		22,
+		[14, 15]
+	]
 ];
 /** 단계마다 [이름, 월드맵에 있는 수, 유물이 나올 확률(%), 다시 나타나는 시간(시간)]. 마지막 하나는 최종 보스 */
 var BOSSES = [
@@ -15245,7 +15750,7 @@ var oddsAt = (f) => [
 	0
 ].map((n) => Math.round(n * 100) / 100);
 function wild(id, species, level, x, y) {
-	const [art, name] = SPECIES[species], count = species < 6 ? 6 : 3, { attack, hp } = pack$1(level);
+	const [art, name] = SPECIES[species], count = species < 6 || species === 15 ? 6 : 3, { attack, hp } = pack$1(level);
 	return {
 		id,
 		name,
@@ -15295,7 +15800,7 @@ var CELL$2 = {
 	y: 17.5
 };
 /** 대륙 하나. from에서 멀어질수록 센 것이 나온다. ID는 대륙의 이름으로 시작해 다른 대륙과 겹치지 않는다 */
-function land({ id, seed, width, height, realms, wilds, bosses, sites, races, names, from, skip }) {
+function land({ id, seed, width, height, realms, wilds, bosses, sites, more, races, names, from, skip }) {
 	let rng = seed;
 	const random = () => {
 		const [v, next] = nextRandom(rng);
@@ -15329,7 +15834,11 @@ function land({ id, seed, width, height, realms, wilds, bosses, sites, races, na
 	const lairs = near(cells.splice(0, bosses.reduce((a, b) => a + b, 0))), tiers = bosses.flatMap((n, i) => Array.from({ length: n }, () => i + 1));
 	const level = (c, top) => Math.max(1, Math.min(top, Math.round(c.far / most * top + random() * 3 - 1.5)));
 	const people = shuffle(Array.from({ length: realms }, (_, i) => races[i % races.length])), called = shuffle([...names]);
-	return {
+	const beasts = (n, kind) => near(cells.splice(0, n)).map((c, i) => {
+		const n = level(c, 30);
+		return wild(`${id}-${kind}${i + 1}`, Math.max(0, Math.min(9, Math.floor((n - 1) / 3.2 + random() * 2 - 1))), n, c.x, c.y);
+	});
+	const made = {
 		cells: all,
 		realms: near(cells.splice(0, realms)).map((c, i) => ({
 			id: `${id}-r${i + 1}`,
@@ -15340,10 +15849,7 @@ function land({ id, seed, width, height, realms, wilds, bosses, sites, races, na
 			x: c.x,
 			y: c.y
 		})),
-		monsters: [...near(cells.splice(0, wilds)).map((c, i) => {
-			const n = level(c, 30);
-			return wild(`${id}-m${i + 1}`, Math.max(0, Math.min(9, Math.floor((n - 1) / 3.2 + random() * 2 - 1))), n, c.x, c.y);
-		}), ...lairs.map((c, i) => boss(`${id}-b${i + 1}`, tiers[i], c.x, c.y))],
+		monsters: [...beasts(wilds, "m"), ...lairs.map((c, i) => boss(`${id}-b${i + 1}`, tiers[i], c.x, c.y))],
 		sites: near(cells.splice(0, sites)).map((c, i) => {
 			const n = level(c, 18), forest = i % 2 === 0;
 			return {
@@ -15356,6 +15862,25 @@ function land({ id, seed, width, height, realms, wilds, bosses, sites, races, na
 			};
 		})
 	};
+	made.monsters.push(...beasts(more, "w"));
+	return made;
+}
+/** 물에 사는 몬스터. 시작하는 땅에서 멀수록 세다. 남는 자리에는 쓰러진 것이 다시 나타난다 */
+function swimmers() {
+	const c = {
+		x: WORLD.x + WORLD.size / 2,
+		y: WORLD.y + WORLD.size / 2
+	}, far = (p) => Math.hypot(p.x - c.x, p.y - c.y), out = (p) => p.x < WORLD.x - WORLD.shore || p.x > WORLD.x + WORLD.size + WORLD.shore || p.y < WORLD.y - WORLD.shore || p.y > WORLD.y + WORLD.size + WORLD.shore;
+	return AQUA.flatMap(([kind, n, pair]) => {
+		const all = WATERS.filter((p) => p.kind === kind && out(p)).sort((a, b) => far(a) - far(b)), gap = all.length / n;
+		return Array.from({ length: n }, (_, i) => {
+			const p = all[Math.floor(i * gap)];
+			return {
+				...wild(`${kind}-${i + 1}`, pair[i % 2], 1 + Math.round(i / (n - 1) * 29), p.x, p.y),
+				water: kind
+			};
+		});
+	});
 }
 var at = (x, y) => ({
 	x: WORLD.x + x,
@@ -15374,6 +15899,7 @@ function firstLand(races) {
 		wilds: 200,
 		bosses: BOSSES.map((b) => b[1]),
 		sites: 60,
+		more: 400,
 		races,
 		names: NAMES.slice(3),
 		from: at(size / 2, size / 2),
@@ -15412,7 +15938,8 @@ function firstLand(races) {
 			beast("start-m5", 4, 5, 18, 20),
 			beast("start-m6", 1, 6, 60, 32),
 			((p) => boss("start-b1", 1, p.x, p.y))(at(66, 52)),
-			...rest.monsters
+			...rest.monsters,
+			...swimmers()
 		]
 	};
 }
@@ -16745,7 +17272,7 @@ var reserves = (base) => Array.from({ length: 20 }, (_, i) => {
 	};
 });
 var CONTENT = {
-	version: "15",
+	version: "16",
 	rules: {
 		buildQueue: 3,
 		buildPerAge: 2,
@@ -16828,6 +17355,10 @@ var CONTENT = {
 		foeSeconds: 7200,
 		foeRaid: 30,
 		foeSite: 30,
+		hunterMax: 8,
+		hunterSend: 4,
+		wildCells: 20,
+		wildLevels: 6,
 		foeTown: 4,
 		foeShare: .5,
 		raidLoss: 15,
@@ -17321,7 +17852,8 @@ var CONTENT = {
 		realms: world.realms,
 		world: {
 			...WORLD,
-			cells: world.cells
+			cells: world.cells,
+			waters: WATERS
 		}
 	}]
 };
@@ -19921,7 +20453,10 @@ var LANDS = {
 };
 /** 이 자리의 땅. 시작하는 땅은 늘 초원이다 */
 var landOf = (state, p) => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? "meadow" : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? "m"];
-var landAt = (state, id) => landOf(state, position(state, CONTENT, id));
+var landAt = (state, id) => {
+	const water = breed(state, CONTENT, id)?.water;
+	return water ? water === "sea" ? "sea" : "lake" : landOf(state, position(state, CONTENT, id));
+};
 /** 성 이름의 글자색. 동맹은 파랑, 속국은 보라, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
 var tone = (ally, favor, vassal = false) => vassal ? "#d3a6ff" : ally ? "#7fb4ff" : favor >= 100 ? "#8fe3ff" : `color-mix(in srgb, #fff ${favor}%, #ff6a5c)`;
 /** 영웅이 지금 있는 자리 */
@@ -19967,8 +20502,8 @@ var Boat = ({ race, left }) => /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
 		/* @__PURE__ */ import_jsx_runtime.jsx("em", {})
 	]
 });
-/** 영웅이 가는 길을 땅에 누운 두꺼운 화살표로 잇는다. 화살표는 목적지에서부터 재므로 영웅이 움직여도 흔들리지 않고, 보이는 것만 그린다. a: 지금 자리, b: 목적지(px) */
-function Route({ a, b, back, seen }) {
+/** 영웅과 다른 성의 부대가 가는 길을 땅에 누운 두꺼운 화살표로 잇는다. 화살표는 목적지에서부터 재므로 영웅이 움직여도 흔들리지 않고, 보이는 것만 그린다. a: 지금 자리, b: 목적지(px) */
+function Route({ a, b, kind, seen }) {
 	const STEP = 30, FLAT = .62, far = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / (far || 1), uy = (b.y - a.y) / (far || 1), turn = Math.atan2(uy / FLAT, ux), out = [];
 	for (let d = 46; d < far - 26; d += STEP) {
 		const p = {
@@ -19999,7 +20534,7 @@ function Route({ a, b, back, seen }) {
 		})
 	] }, key);
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("g", {
-		className: back ? "route back" : "route",
+		className: `route ${kind}`,
 		children: [/* @__PURE__ */ import_jsx_runtime.jsx("g", {
 			className: "flow",
 			style: {
@@ -20039,7 +20574,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 		height: 0
 	});
 	const [flash, setFlash] = import_react.useState({});
-	const me = state.playerFactionId, { realms, monsters, sites, world } = scenario(state, CONTENT), size = world;
+	const me = state.playerFactionId, { realms, sites, world } = scenario(state, CONTENT), monsters$2 = monsters(state, CONTENT), size = world;
 	const ax = X * zoom, ay = Y * zoom, left = (x) => EDGE + x * ax, top = (y) => EDGE + y * ay;
 	const night = isNight(state, CONTENT);
 	const heroes = Object.values(state.heroes).filter((h) => h.ownerId === me);
@@ -20138,7 +20673,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 		setTimeout(() => setFlash((f) => Object.fromEntries(Object.entries(f).filter(([id, n]) => !up.some((h) => h.id === id && h.level === n)))), 5e3);
 	});
 	const seen = (p, more = 90) => left(p.x) > view.left - more && left(p.x) < view.left + view.width + more && top(p.y) > view.top - more && top(p.y) < view.top + view.height + more;
-	const at = (id) => position(state, CONTENT, id);
+	const at = (id) => position(state, CONTENT, id), near = (x, y) => x > view.left - 60 && x < view.left + view.width + 60 && y > view.top - 60 && y < view.top + view.height + 60;
 	const landXY = (x, y) => landOf(state, {
 		x,
 		y
@@ -20148,11 +20683,17 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 	}, still = [
 		...scenario(state, CONTENT).cities,
 		...realms,
-		...monsters
+		...monsters$2.filter((m) => !m.water)
 	].map(px), spots = [...still, ...sites.filter((d) => !siteGone(state.sites[d.id])).map(px)];
-	const places = () => [
+	const unmoved = {
+		...state,
+		wilds: {}
+	}, places = () => [
 		...still,
-		...sites.map(px),
+		...[...monsters$2.filter((m) => !m.water), ...sites].map((d) => {
+			const p = position(unmoved, CONTENT, d.id);
+			return [p.x * X, p.y * Y];
+		}),
 		...size.cells.map((p) => [p.x * X, p.y * Y])
 	];
 	const land = `${state.origin.x},${state.origin.y}`, make = () => survey(places(), size.width * X, size.height * Y), afloat = (p) => fieldOf(land, make).water(p.x * X, p.y * Y) < -8;
@@ -20236,10 +20777,10 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 							top: EDGE,
 							night
 						}),
-						/* @__PURE__ */ import_jsx_runtime.jsx("svg", {
+						/* @__PURE__ */ import_jsx_runtime.jsxs("svg", {
 							className: "routes",
 							"aria-hidden": "true",
-							children: heroes.map((h) => {
+							children: [heroes.map((h) => {
 								const a = h.cityId === null ? Object.values(state.armies).find((a) => a.heroId === h.id) : void 0, p = a && armyAt(state, CONTENT, a), q = a && at(a.toId);
 								return a && p && q && !a.camped && a.arriveAt > state.tick && /* @__PURE__ */ import_jsx_runtime.jsx(Route, {
 									a: {
@@ -20250,10 +20791,24 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 										x: left(q.x),
 										y: top(q.y)
 									},
-									back: a.toId === a.homeId,
-									seen: (x, y) => x > view.left - 60 && x < view.left + view.width + 60 && y > view.top - 60 && y < view.top + view.height + 60
+									kind: a.toId === a.homeId ? "back" : "",
+									seen: near
 								}, h.id);
-							})
+							}), Object.values(state.foes).filter((f) => f.goneAt === null && f.arriveAt > state.tick).map((f) => {
+								const p = at(f.id), q = at(f.toId);
+								return /* @__PURE__ */ import_jsx_runtime.jsx(Route, {
+									a: {
+										x: left(p.x),
+										y: top(p.y)
+									},
+									b: {
+										x: left(q.x),
+										y: top(q.y)
+									},
+									kind: friendly(state, f.realmId) ? "ally" : "foe",
+									seen: near
+								}, f.id);
+							})]
 						}),
 						realms.filter((r) => !state.cities[r.id] && seen(at(r.id))).map((r) => {
 							const { ally, favor, vassal } = realmState(state, r.id);
@@ -20265,9 +20820,8 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 							return !siteGone(x) && button(d.id, mine ? "mine" : "site", art(siteKind(state, CONTENT, d.id).id, "", ""), placeName(state, CONTENT, d.id), `Lv.${x.level}${mine ? `${garrison(state, CONTENT, d.id).length ? " 🛡️" : ""} · 남은 ${short(siteLeft(state, CONTENT, x))}` : ""}`);
 						}),
 						/* @__PURE__ */ import_jsx_runtime.jsx(Herd, {}),
-						monsters.map((m, n) => {
-							const left = respawnIn(state, m.id);
-							return button(m.id, `beast${m.boss ? " boss" : ""}${left ? " slain" : ""}`, `${m.art}.webp`, m.name, left ? `${duration(left)} 뒤` : m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : 50, void 0, void 0, !left && zoom >= .5 && seen(at(m.id)) && /* @__PURE__ */ import_jsx_runtime.jsx(Beast, {
+						monsters$2.map((m, n) => {
+							return !respawnIn(state, m.id) && button(m.id, `beast${m.boss ? " boss" : m.water ? " water" : ""}`, `${m.art}.webp`, m.name, m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : m.water ? 78 : 50, void 0, void 0, zoom >= .5 && seen(at(m.id)) && /* @__PURE__ */ import_jsx_runtime.jsx(Beast, {
 								art: m.art,
 								n
 							}));
@@ -30004,6 +30558,12 @@ var RAGE = {
 	golem: ["slam", "#e0cfa0"],
 	salamander: ["breath", "#ff8a2e"],
 	minotaur: ["swing", "#ffe0b8"],
+	shark: ["claw", "#e6f4ff"],
+	kraken: ["slam", "#bfe6ff"],
+	serpent: ["breath", "#7fd8ff"],
+	turtle: ["slam", "#cfe9d8"],
+	croc: ["claw", "#eaf3d8"],
+	pike: ["claw", "#d8f0ff"],
 	boss1: ["swing", "#ffd9c2"],
 	boss2: ["claw", "#d8b8ff"],
 	boss3: ["breath", "#a5e04a"],
@@ -30125,6 +30685,12 @@ var TALL = {
 };
 /** 몬스터가 서 있을 때의 높이(m) */
 var BIG = {
+	shark: 2,
+	kraken: 2.5,
+	serpent: 2.7,
+	turtle: 1.7,
+	croc: 1.7,
+	pike: 1.5,
 	slime: 1.3,
 	wolf: 1.4,
 	boar: 1.5,
@@ -30178,7 +30744,7 @@ var ease = (p) => {
 };
 /** 이 전투에 나오는 영웅과 몬스터. 병사는 그리지 않는다 */
 async function cast(state, r) {
-	const prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? ""), list = [];
+	const prey = breed(state, CONTENT, Object.keys(r.enemy)[0] ?? ""), list = [];
 	const hero = async (h, side, i, falls) => {
 		const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === "m" ? 0 : 1] ?? 1.8, cell = h.face ?? 0, held = h.arms ?? h.classId, arms = ARMS[held] ?? ARMS.sword, [img, sheet] = await Promise.all([load(`a-${key}.webp`), load(`arms-${DARK.includes(h.raceId) ? "dark" : "light"}.webp`)]);
 		return {
@@ -30214,6 +30780,7 @@ async function cast(state, r) {
 			img,
 			flow,
 			art: prey.art.slice(2),
+			wet: !!prey.water,
 			doll: null,
 			side: 1,
 			tall,
@@ -30244,7 +30811,7 @@ function Scene({ state, r, onClose }) {
 	});
 	const [over, setOver] = import_react.useState(false);
 	const [now] = import_react.useState(() => state);
-	const prey = monster(now, CONTENT, Object.keys(r.enemy)[0] ?? "");
+	const prey = breed(now, CONTENT, Object.keys(r.enemy)[0] ?? "");
 	import_react.useEffect(() => {
 		let alive = true, frame = 0, dolls = null, beasts = null;
 		const c = canvas.current, g = c.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -30509,10 +31076,12 @@ function paint(g, W, H, t, ground, haze, actors, war, dolls, beasts, fx, r, nigh
 			g.ellipse(p.x - Math.sign(p.f.push) * age * u * .15, p.y - age * u * .12, u * (.1 + age * .26) * Math.sqrt(a.tall / 1.8), u * (.05 + age * .13) * Math.sqrt(a.tall / 1.8), 0, 0, 7);
 			g.fill();
 		}
-		g.fillStyle = "#0006";
-		g.beginPath();
-		g.ellipse(x, y - h * .005, h * (a.doll ? .24 : .38), h * .032, 0, 0, 7);
-		g.fill();
+		if (!a.wet) {
+			g.fillStyle = "#0006";
+			g.beginPath();
+			g.ellipse(x, y - h * .005, h * (a.doll ? .24 : .38), h * .032, 0, 0, 7);
+			g.fill();
+		}
 		/** 왼쪽 위의 해가 땅에 눕힌 그림자 */
 		const lie = (paint) => {
 			g.save();
@@ -30997,7 +31566,7 @@ function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, onScene }
 							" ",
 							placeName(state, CONTENT, n.a),
 							n.kind === "pact" ? " · " : " → ",
-							placeName(state, CONTENT, n.b),
+							n.kind === "hunt" ? breed(state, CONTENT, n.b).name : placeName(state, CONTENT, n.b),
 							n.kind === "take" ? " 점령" : n.kind === "raid" ? " 약탈" : n.kind === "pact" ? " 동맹" : " 사냥",
 							/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [duration(state.tick - n.tick), " 전"] })
 						] }) }, i)) }),
@@ -31210,7 +31779,9 @@ function Monster({ state, m, onGo }) {
 			m.boss > 0 && " (함께 간 영웅마다)",
 			" · 쓰러뜨리면 ",
 			duration(m.respawn),
-			" 뒤에 다시 나타납니다."
+			" 뒤에 ",
+			m.boss ? "다른 곳에" : "다른 곳에 다른 레벨로",
+			" 나타납니다."
 		] }),
 		m.boss > 0 && /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
 			"여러 성의 영웅들이 함께 사냥할 수 있습니다",
@@ -31295,7 +31866,7 @@ function Find({ state, onGo }) {
 		const p = position(state, CONTENT, id);
 		return Math.hypot(p.x - home.x, p.y - home.y);
 	};
-	const foes = Object.values(state.foes).filter((f) => f.goneAt === null), { monsters, realms } = scenario(state, CONTENT), near = (list, n) => list.map((x) => [far(x.id), x]).sort((a, b) => a[0] - b[0]).slice(0, n).map((x) => x[1]);
+	const foes = Object.values(state.foes).filter((f) => f.goneAt === null), { realms } = scenario(state, CONTENT), monsters$1 = monsters(state, CONTENT), near = (list, n) => list.map((x) => [far(x.id), x]).sort((a, b) => a[0] - b[0]).slice(0, n).map((x) => x[1]);
 	const row = (id, src, name, about) => /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
 		onClick: () => onGo(id),
 		children: [/* @__PURE__ */ import_jsx_runtime.jsx(Pic, { src }), /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: name }), /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: about })] })]
@@ -31332,7 +31903,7 @@ function Find({ state, onGo }) {
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "보스(단계마다 가장 가까운 곳)" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
 			className: "choices",
-			children: CONTENT.bossTitles.map((_, i) => near(monsters.filter((m) => m.boss === i + 1), 1)[0]).map((m) => m && beast(m))
+			children: CONTENT.bossTitles.map((_, i) => near(monsters$1.filter((m) => m.boss === i + 1), 1)[0]).map((m) => m && beast(m))
 		}),
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "가까운 숲과 광산" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
@@ -31342,7 +31913,7 @@ function Find({ state, onGo }) {
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "가까운 몬스터" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
 			className: "choices",
-			children: near(monsters.filter((m) => !m.boss), 8).map(beast)
+			children: near(monsters$1.filter((m) => !m.boss && !respawnIn(state, m.id)), 8).map(beast)
 		}),
 		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "가까운 성" }),
 		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
@@ -31746,7 +32317,7 @@ function Send({ state, game, toId, first, onDone }) {
 }
 function Battle({ state, r }) {
 	const post = !!r.rival && !!state.sites[r.placeId];
-	const field = !r.defend && !!r.rival && r.title === r.rival.name, fell = r.wall?.left === 0, prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? "");
+	const field = !r.defend && !!r.rival && r.title === r.rival.name, fell = r.wall?.left === 0, prey = breed(state, CONTENT, Object.keys(r.enemy)[0] ?? "");
 	const enemy = (t) => prey ? t[prey.id] ? `${prey.name}${prey.count > 1 ? ` ${t[prey.id]}마리` : ""}` : "없음" : troopText(t, r.rival?.raceId ?? realm(state, CONTENT, r.placeId)?.raceId ?? "human");
 	const rounds = [[headcount(r.sent), headcount(r.enemy)], ...r.rounds];
 	const most = Math.max(1, ...rounds[0]);
