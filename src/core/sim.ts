@@ -1,12 +1,19 @@
 /* 게임 상태와 규칙. 화면, 실제 시계, Math.random을 쓰지 않는다. 상태는 execute, tick, runClosed로만 바뀐다 */
 import { armyPower, nextRandom, resolveBattle, type BattleResult, type BattleUnit, type Power, type Side } from './battle.ts';
 import { unitName } from './content.ts';
-import type { AgeDef, Amounts, Content, Effect, MonsterDef, RealmDef, Requirement, ScenarioDef, SiteKindDef, Step, UnitDef, WorldDef } from './content.ts';
+import type { AgeDef, Amounts, Content, Effect, MonsterDef, RealmDef, Requirement, ScenarioDef, SiteKindDef, Step, UnitDef, WeatherDef, WorldDef } from './content.ts';
 import { baseCap, classOf, gradeOf, heroPower, heroStats, recruit, roleStat, type HeroState, type Recruit } from './hero.ts';
 import { armsKind, enhanceStep, fits, gearSum, itemGrade, itemOdds, kindOf, rollItem, sellPrice, type Item, type OwnedItem } from './item.ts';
 import { bloc, freshWorld, mood, realmAge, realmHero, realmIncome, realmLevel, realmState, realmTroops, type News, type RealmState, type Why, type WorldState } from './realm.ts';
 
-export const SCHEMA = 17;
+export const SCHEMA = 18;
+
+const TILE = 100;
+/** 땅의 모양. 한 글자가 땅 한 칸(TILE)이다. 월드맵을 넓히면 줄과 칸을 더한다 */
+const LAND = ['iiissffff', 'iissmmfww', 'ssmmmffww', 'smmmmmcdd', 'fffmmccdd', 'fwwmmcdll', 'wwwfmclll'];
+const GROUND: Record<string, string> = { s: 'snow', i: 'ice', f: 'forest', m: 'meadow', c: 'canyon', d: 'desert', w: 'swamp', l: 'lava' };
+/** 이 자리의 땅. 시작하는 땅은 늘 초원이다 */
+export const landOf = (state: GameState, p: Spot): string => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? 'meadow' : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? 'm']!;
 
 /** techs: 배운 연구의 ID */
 export interface FactionState { id: string; raceId: string; ageId: string; techs: string[] }
@@ -17,6 +24,9 @@ export interface Placed { defId: string; level: number; plot: number }
 export interface SiteState { id: string; cityId: string | null; level: number; left: number; until: number | null; at: Spot | null }
 export type Slot = 'build' | 'research';
 export interface CityState {
+  jobs: Amounts;
+  feastUntil: number;
+  governor: { heroId: string; work: string[] } | null;
   id: string;
   name: string;
   ownerId: string | null;
@@ -36,7 +46,7 @@ export interface CityState {
 /** finishAt이 null이면 순서를 기다리는 중이다 */
 interface TaskBase { id: string; cityId: string; startedAt: number | null; finishAt: number | null; paid: Amounts }
 /** at: 도시 안의 건물 이름 */
-export interface BuildTask extends TaskBase { kind: 'build'; buildingId: string; at: string; level: number }
+export interface BuildTask extends TaskBase { kind: 'build'; rushed?: true; buildingId: string; at: string; level: number }
 /** population: 훈련하려고 뺀 인구. from: 새로 뽑는 것이 아니라 바꾸는 중인 옛 병종 */
 export interface TrainTask extends TaskBase { kind: 'train'; unitId: string; count: number; population: number; from?: string }
 export interface ResearchTask extends TaskBase { kind: 'research'; techId: string }
@@ -46,7 +56,8 @@ export interface NationTask extends TaskBase { kind: 'nation'; ageId: string }
 export interface AgeTask extends TaskBase { kind: 'age'; ageId: string }
 /** 부상병을 치료한다. 끝나면 주둔군이 된다. 도시마다 하나 */
 export interface HealTask extends TaskBase { kind: 'heal'; troops: Amounts }
-export type Task = BuildTask | TrainTask | HealTask | ResearchTask | NationTask | AgeTask;
+export interface CraftTask extends TaskBase { kind: 'craft'; recipeId: string; count: number }
+export type Task = CraftTask | BuildTask | TrainTask | HealTask | ResearchTask | NationTask | AgeTask;
 export type Spot = { x: number; y: number };
 /** 성 밖에 나간 부대. homeId: 돌아갈 내 성. from: 이번 길을 떠난 자리. toId: 가는 곳. 내 성이면 들어가고, 남의 곳이면 공격한다.
     rallyId: 함께 싸우는 연합의 이름. 저마다 arriveAt에 닿아 기다리다가, 모두 모이는 fightAt에 싸운다. 혼자면 두 때가 같다. loot: 빼앗아 나르는 자원. 성에 들어갈 때 그 성의 것이 된다.
@@ -56,7 +67,7 @@ export interface ArmyState { id: string; ownerId: string; heroId: string; homeId
 export interface Siege { lost: number; at: number; shield: number }
 /** 들판에 나온 다른 성의 영웅과 부대. 자기 성에서 toId까지 곧게 가고, 그 사이에 막아서 싸울 수 있다. toId가 내 성이면 도착해서 공격한다.
     goneAt: 쓰러지거나 도착해 사라진 시각. 이곳으로 오가는 부대가 남아 있는 동안만 지우지 않는다 */
-export interface FoeState { id: string; realmId: string; name: string; sex: 'm' | 'f'; classId: string; level: number; troops: Amounts; toId: string; departAt: number; arriveAt: number; goneAt: number | null }
+export interface FoeState { bandId: string | null; id: string; realmId: string; name: string; sex: 'm' | 'f'; classId: string; level: number; troops: Amounts; toId: string; departAt: number; arriveAt: number; goneAt: number | null }
 /** 다른 성이 먼저 보낸 요청. trade: targetId 자원을 주고 take 자원을 받는다. hunt: 몬스터 targetId를 잡는다. avenge: 성 targetId를 한 번 이긴다. ransom: 포로 targetId를 돌려보낸다.
     state: asked(답을 기다림) → taken(맡음) → done(해냄)이나 failed(못 해냄). 끝난 것은 확인하면 지운다. until: 답하거나 해내야 하는 때 */
 export interface Plea { id: string; kind: 'trade' | 'hunt' | 'avenge' | 'ransom'; realmId: string; targetId: string; take: string; state: 'asked' | 'taken' | 'done' | 'failed'; until: number }
@@ -107,6 +118,11 @@ export interface GameState {
 }
 
 export type Command =
+  | { type: 'jobs'; cityId: string; jobs: Amounts }
+  | { type: 'feast'; cityId: string }
+  | { type: 'governor'; cityId: string; heroId: string | null; work: string[] }
+  | { type: 'craft'; cityId: string; recipeId: string; count: number }
+  | { type: 'rush'; taskId: string }
   | { type: 'build'; cityId: string; buildingId: string; plot: number }
   | { type: 'upgrade'; cityId: string; at: string } // 있는 건물을 올린다
   | { type: 'slot'; cityId: string; kind: Slot } // 건설이나 연구를 동시에 하나 더 할 수 있게 한다
@@ -173,7 +189,7 @@ export function newGame(content: Content, scenarioId: string, seed: number, race
     factions: Object.fromEntries(s.factions.map(f => [f.id, { id: f.id, raceId: f.id === s.playerFactionId ? race : f.raceId === race ? usual : f.raceId, ageId: f.ageId, techs: [] }])),
     cities: Object.fromEntries(s.cities.map(c => [c.id, {
       id: c.id, name: c === home && twin ? twin.name : c.name, ownerId: c.ownerId, raceId: c.ownerId === s.playerFactionId ? race : (r => r === race ? usual : r ?? 'human')(s.factions.find(f => f.id === c.ownerId)?.raceId), ageId: c.ageId,
-        slots: startSlots(content),
+      slots: startSlots(content), jobs: {}, feastUntil: 0, governor: null,
       buildings: settle(content, Object.fromEntries(content.buildings.map(b => [b.id, b.startLevel]))),
       resources: Object.fromEntries(content.resources.map(r => [r.id, r.start])),
       accrued: {},
@@ -307,22 +323,69 @@ export function nationStats(state: GameState, content: Content, factionId: strin
   return sum;
 }
 
+export function untilWeather(state: GameState, content: Content): number {
+  const n = content.rules.weatherSeconds;
+  return n ? n - (state.epoch + state.tick) % n : Infinity;
+}
+
+/** 이 자리의 날씨 */
+export function skyOver(state: GameState, content: Content, p: Spot, at = state.tick): WeatherDef {
+  if (!content.rules.weatherSeconds) return content.weathers[0]!;
+  const land = landOf(state, p), mark = Math.floor((state.epoch + at) / content.rules.weatherSeconds);
+  const list = content.weathers.filter(w => !w.lands || w.lands.includes(land));
+  let n = luckAt('weather-' + land, mark) * list.reduce((sum, w) => sum + w.weight, 0);
+  for (const w of list) if ((n -= w.weight) < 0) return w;
+  return content.weathers[0]!;
+}
+
+export function weatherAt(state: GameState, content: Content, cityId: string, at = state.tick): WeatherDef {
+  return content.rules.weatherSeconds ? skyOver(state, content, position(state, content, cityId, at), at) : content.weathers[0]!;
+}
+
+const working = (state: GameState, city: CityState) => city.governor && state.heroes[city.governor.heroId]?.cityId === city.id;
+type Reason = { name: string; value: number };
+function moodValue(state: GameState, city: CityState, happy: number, why?: Reason[]) {
+  let n = 50 + happy;
+  if (city.feastUntil > state.tick) { n += 20; why?.push({ name: '잔치', value: 20 }); }
+  if (working(state, city)) { n += 8; why?.push({ name: '태수', value: 8 }); }
+  if (city.ownerId && state.factions[city.ownerId]!.raceId !== city.raceId) { n -= 10; why?.push({ name: '다른 종족', value: -10 }); }
+  if ((state.sieges[city.id]?.shield ?? 0) > state.tick) { n -= 15; why?.push({ name: '패전', value: -15 }); }
+  return Math.min(100, Math.max(0, n));
+}
+
+export function happiness(state: GameState, content: Content, city: CityState) {
+  const why: Reason[] = [{ name: '기본', value: 50 }];
+  const include = (x: { name: string; effects: Effect[] }, count: number) => {
+    for (const e of x.effects) if (e.stat === 'happy' && count) why.push({ name: x.name, value: e.value * count });
+  };
+  for (const j of content.jobs) include(j, city.jobs[j.id] ?? 0);
+  include(weatherAt(state, content, city.id), 1);
+  return { value: moodValue(state, city, why.reduce((n, r) => n + r.value, -50), why), why };
+}
+
 /** 도시의 건물과 자원지, 나라의 연구 효과를 모두 더하고, 생산에는 연구와 머무는 영웅의 %를 곱한 값 */
-export function cityStats(state: GameState, content: Content, city: CityState, seat = seatOf(state, city.ownerId)): Amounts {
+export function cityStats(state: GameState, content: Content, city: CityState, seat = seatOf(state, city.ownerId), sites = citySites(state, city.id)): Amounts {
   const sum = nationStats(state, content, city.ownerId, city.raceId);
   const include = (buildingId: string, level: number) => { if (level) for (const e of buildingDef(content, buildingId).levels[level - 1]!.effects) sum[e.stat] = (sum[e.stat] ?? 0) + e.value; };
   for (const b of Object.values(city.buildings)) include(b.defId, b.level);
-  for (const x of citySites(state, city.id)) {
+  for (const x of sites) {
     const kind = siteKind(state, content, x.id), stat = `produce:${kind.resourceId}`;
     sum[stat] = (sum[stat] ?? 0) + kind.levels[x.level - 1]!.perMinute * 60;
     if (kind.find) sum[`find:${kind.find.resourceId}`] = (sum[`find:${kind.find.resourceId}`] ?? 0) + kind.find.base + kind.find.perLevel * (x.level - 1);
   }
+  for (const id in city.jobs) for (const e of content.jobs.find(j => j.id === id)!.effects) sum[e.stat] = (sum[e.stat] ?? 0) + city.jobs[id]! * e.value;
+  if (content.rules.weatherSeconds) for (const e of weatherAt(state, content, city.id).effects) sum[e.stat] = (sum[e.stat] ?? 0) + e.value;
+  const happy = (moodValue(state, city, sum.happy ?? 0) - 50) / 5;
+  if (happy && sum.popGrow) sum.popGrow = Math.floor(sum.popGrow * (100 + happy) / 100);
   let percent = 100;
   for (const h of cityHeroes(state, city.id)) {
     percent += roleStat(content, h, 'produce');
     sum.researchSpeed = (sum.researchSpeed ?? 0) + roleStat(content, h, 'research');
   }
-  for (const r of content.resources) if (sum[`produce:${r.id}`]) sum[`produce:${r.id}`] = Math.floor(sum[`produce:${r.id}`]! * (percent + (sum[`boost:${r.id}`] ?? 0)) / 100);
+  for (const key in sum) if (key.startsWith('produce:')) {
+    const rate = Math.floor(sum[key]! * (percent + (sum['boost:' + key.slice(8)] ?? 0)) / 100);
+    sum[key] = happy ? Math.floor(rate * (100 + happy) / 100) : rate;
+  }
   if (sum['produce:gold']) sum['produce:gold'] = Math.floor(sum['produce:gold'] * (100 - upkeep(state, content, city, seat)) / 100);
   return sum;
 }
@@ -379,6 +442,7 @@ export const armyRace = (state: GameState, a: Pick<ArmyState, 'homeId'>): string
 export function taskName(state: GameState, content: Content, t: Task): string {
   const age = (id: string) => `${content.ages.find(a => a.id === id)!.name} 시대`;
   switch (t.kind) {
+    case 'craft': return `${content.resources.find(r => r.id === t.recipeId)!.name} ${t.count}개`;
     case 'build': return `${content.buildings.find(b => b.id === t.buildingId)!.name} Lv.${t.level}`;
     case 'train': { const name = (id: string) => unitName(content, state.cities[t.cityId]!.raceId, id); return `${t.from ? `${name(t.from)} → ` : ''}${name(t.unitId)} ${t.count}명`; }
     case 'heal': return `부상병 ${headcount(t.troops)}명 치료`;
@@ -409,7 +473,7 @@ export function meets(state: GameState, content: Content, city: CityState, r: Re
 
 /** 도시의 속도 효과를 반영한 시간(초). seconds: 자료에 적힌 시간. buildingId: 훈련소나 병원. 그 레벨만큼 빨라진다 */
 export function taskTime(state: GameState, content: Content, city: CityState, kind: Task['kind'], seconds: number, buildingId = ''): number {
-  const stat = { build: 'buildSpeed', train: 'trainSpeed', heal: '', research: 'researchSpeed', nation: '', age: '' }[kind];
+  const stat = { craft: 'craftSpeed', build: 'buildSpeed', train: 'trainSpeed', heal: '', research: 'researchSpeed', nation: '', age: '' }[kind];
   const stats = cityStats(state, content, city);
   return Math.ceil(seconds * 100 / (100 + (stats[stat] ?? 0) + (stats[`drill:${buildingId}`] ?? 0)));
 }
@@ -546,7 +610,7 @@ export function scoutAt(state: GameState, content: Content, def: RealmDef): Spot
 export function scoutStep(state: GameState, content: Content, def: RealmDef): { cost: Amounts; from: string; time: number } {
   const to = position(state, content, def.id), mine = Object.values(state.cities).filter(c => c.ownerId === state.playerFactionId).map(c => { const p = position(state, content, c.id); return { id: c.id, far: Math.hypot(p.x - to.x, p.y - to.y) }; }).sort((a, b) => a.far - b.far);
   const from = mine.find(c => scoutsLeft(state, content, c.id) > 0) ?? mine[0]!;
-  return { cost: { gold: content.rules.scoutGold * realmLevel(state, def) }, from: from.id, time: Math.max(1, Math.ceil(from.far * 60 / content.rules.scoutSpeed)) };
+  return { cost: { gold: content.rules.scoutGold * realmLevel(state, def) }, from: from.id, time: Math.max(1, Math.ceil(from.far * 60 / content.rules.scoutSpeed * 100 / (100 + (cityStats(state, content, state.cities[from.id]!).scoutSpeed ?? 0)))) };
 }
 /** 지금 정찰할 수 없는 이유. 할 수 있으면 null */
 export function scoutBlock(state: GameState, content: Content, def: RealmDef): string | null {
@@ -616,7 +680,7 @@ const inside = (w: WorldDef, p: Spot, o: Spot, margin = w.margin): boolean => p.
 /** 시작하는 땅의 자리마다 한 번만 계산해 둔다 */
 const layouts = new WeakMap<ScenarioDef, { at: Spot; spots: Map<string, Spot>; rings: Map<string, RealmDef[]> }>();
 /** 월드맵에서의 자리. 시작하는 땅은 통째로 옮기고, 나머지는 시작하는 곳에서 가까운 순서를 지키며 다시 놓는다. 그래서 어디서 시작해도 가까운 곳이 약하다 */
-export function position(state: GameState, content: Content, id: string): Spot {
+export function position(state: GameState, content: Content, id: string, at = state.tick): Spot {
   const s = scenario(state, content), { origin } = state;
   let known = layouts.get(s);
   if (known?.at.x !== origin.x || known.at.y !== origin.y) {
@@ -638,7 +702,7 @@ export function position(state: GameState, content: Content, id: string): Spot {
   }
   const foe = own(state.foes, id);
   if (!foe) return own(state.sites, id)?.at ?? own(state.wilds, id) ?? known.spots.get(id)!;
-  const from = known.spots.get(foe.realmId)!, to = position(state, content, foe.toId), part = Math.min(1, ((foe.goneAt ?? state.tick) - foe.departAt) / (foe.arriveAt - foe.departAt));
+  const from = known.spots.get(foe.realmId)!, to = position(state, content, foe.toId), part = Math.min(1, ((foe.goneAt ?? at) - foe.departAt) / (foe.arriveAt - foe.departAt));
   return { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
 }
 
@@ -681,7 +745,8 @@ export function enhanceBlock(state: GameState, content: Content, city: CityState
 
 /** 이 자리에서 저 자리까지 가는 시간(초). 가장 느린 병종에 맞추고 종족과 영웅의 행군 속도를 더한다 */
 function walk(state: GameState, content: Content, a: Spot, b: Spot, troops: Amounts, ownerId: string | null, raceId: string, hero?: HeroState): number {
-  const speed = Math.min(...content.units.filter(u => troops[u.id]).map(u => u.speed)) * (100 + (nationStats(state, content, ownerId, raceId).marchSpeed ?? 0) + (hero ? roleStat(content, hero, 'march') + (gear(state, content, hero.id).marchSpeed ?? 0) : 0)) / 100;
+  const weather = skyOver(state, content, a).effects.find(e => e.stat === 'marchSpeed')?.value ?? 0;
+  const speed = Math.min(...content.units.filter(u => troops[u.id]).map(u => u.speed)) * (100 + weather + (nationStats(state, content, ownerId, raceId).marchSpeed ?? 0) + (hero ? roleStat(content, hero, 'march') + (gear(state, content, hero.id).marchSpeed ?? 0) : 0)) / 100;
   return Math.max(1, Math.ceil(Math.hypot(a.x - b.x, a.y - b.y) * 60 / speed - 1e-9));
 }
 /** 출정해서 닿을 때까지의 시간(초). 들판에 머무는 영웅은 있는 자리에서 떠난다 */
@@ -757,8 +822,10 @@ export function rowShare(content: Content, list: Amounts[]): { rows?: { front: n
   return { rows: { front, back: 2 - front } };
 }
 /** 이 부대들이나 다른 성의 부대(raider)가 이곳을 칠 때의 양쪽 전력. at은 싸우는 때다. 성은 그 안의 모든 영웅과 병력이 성 보너스를 받아 함께 지킨다 */
-function sides(state: GameState, content: Content, parties: Party[], placeId: string, raider?: FoeState, at = state.tick): [BattleUnit[], Side[], Side] {
-  const city = own(state.cities, placeId);
+function sides(state: GameState, content: Content, parties: Party[], placeId: string, raider?: FoeState[], at = state.tick): [BattleUnit[], Side[], Side] {
+  const city = own(state.cities, placeId), weather = content.rules.weatherSeconds && weatherAt(state, content, placeId, at).battle;
+  // 뒷줄이면서 나는 병종도 더 큰 불이익 하나만 받는다.
+  const units = weather ? content.units.map(u => ({ ...u, attack: u.attack * (100 + ((u.fly && weather.fly) || weather[u.row] || 0)) / 100 })) : content.units;
   /** 영웅이 여럿이면 전투력을 모두 더하고, 병력을 돕는 비율은 고르게 나눠 맡은 것으로 본다. castle: 성 보너스 */
   const side = (troops: Amounts, x: Amounts, hs: HeroState[], castle: number | null, lead: { attack: number; defense: number }[] = []): Side => {
     // 영웅도 제 종족의 힘을 받는다. 낮밤의 힘은 병력에만 더한다
@@ -779,18 +846,18 @@ function sides(state: GameState, content: Content, parties: Party[], placeId: st
   };
   const race = (raceId: string) => sun(raceStats(content, raceId), raceId), nation = (id: string | null, raceId: string) => sun(nationStats(state, content, id, raceId), id === null ? undefined : raceId);
   const foeSide = (foe: FoeState) => side(foe.troops, race(foeHome(state, content, foe).raceId), [], null, [realmHero(foe.level)]);
-  const attackers = raider ? [foeSide(raider)] : parties.map(p => side(p.troops, nation(p.hero.ownerId, p.raceId), [p.hero], null)), prey = preyAt(state, content, placeId);
+  const attackers = raider ? raider.map(foeSide) : parties.map(p => side(p.troops, nation(p.hero.ownerId, p.raceId), [p.hero], null)), prey = preyAt(state, content, placeId);
   const foe = own(state.foes, placeId), ours = !foe && parties[0]?.hero.ownerId === state.playerFactionId;
   /** 이 성들 가운데 센 성들이 병력을 보탠다 */
   const lend = (ids: string[], ratio: number, max: number) => { for (const def of ids.map(id => realm(state, content, id)!).sort((a, b) => realmLevel(state, b) - realmLevel(state, a)).slice(0, max)) attackers.push(side(Object.fromEntries(Object.entries(realmTroops(state, content, def)).map(([u, n]) => [u, Math.floor(n * ratio)])), race(def.raceId), [], null)); };
   // 연합은 보스 사냥을, 속국은 연합공격을 돕는다. 영웅의 수가 정해진 보스는 영웅들만의 힘으로 싸워야 한다
   if (ours && prey?.boss && prey.minHeroes < 2 && state.league) lend(allied(state), content.rules.leagueAid, content.rules.leagueAidMax);
   if (ours && parties.length > 1 && (prey?.minHeroes ?? 0) < 2) lend(vassals(state), content.rules.vassalAid, content.rules.vassalAidMax);
-  if (foe) return [content.units, attackers, foeSide(foe)];
-  if (prey) return [[...content.units, { id: prey.id, row: 'front', attack: prey.attack, defense: 0, hp: prey.hp }], attackers, { troops: { [prey.id]: prey.count }, attack: 0, defense: 0 }];
+  if (foe) return [units, attackers, foeSide(foe)];
+  if (prey) return [[...units, { id: prey.id, row: 'front', attack: prey.attack, defense: 0, hp: prey.hp }], attackers, { troops: { [prey.id]: prey.count }, attack: 0, defense: 0 }];
   const other = realm(state, content, placeId);
-  if (other) { const level = realmLevel(state, other); return [content.units, attackers, side(realmTroops(state, content, other), race(other.raceId), [], castleBonus(state, content, other.id), Array.from({ length: realmHeroes(level) }, () => realmHero(level)))]; }
-  return [content.units, attackers, side(city!.troops, nation(city!.ownerId, city!.raceId), keepers(state, content, placeId), castleBonus(state, content, placeId))];
+  if (other) { const level = realmLevel(state, other); return [units, attackers, side(realmTroops(state, content, other), race(other.raceId), [], castleBonus(state, content, other.id), Array.from({ length: realmHeroes(level) }, () => realmHero(level)))]; }
+  return [units, attackers, side(city!.troops, nation(city!.ownerId, city!.raceId), keepers(state, content, placeId), castleBonus(state, content, placeId))];
 }
 /** 이 성을 지키는 모든 영웅과 병력의 전투력. 성 보너스가 들어 있다 */
 export const defence = (state: GameState, content: Content, id: string): Power => { const [units, , d] = sides(state, content, [], id); return armyPower(units, [d]); };
@@ -841,8 +908,8 @@ const FIND = 600;
 /** 상태의 난수를 쓰지 않는다. 한꺼번에 보내든 1초씩 보내든 같은 것을 찾아야 한다 */
 export const luckAt = (id: string, mark: number): number => nextRandom([...id].reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, mark))[0];
 /** 지금부터 seconds초 동안의 생산. 그동안 건물과 영웅이 바뀌지 않아야 한다 */
-function produce(state: GameState, content: Content, city: CityState, seconds: number, seat: ReturnType<typeof seatOf>) {
-  const stats = cityStats(state, content, city, seat);
+function produce(state: GameState, content: Content, city: CityState, seconds: number, seat: ReturnType<typeof seatOf>, sites: SiteState[]) {
+  const stats = cityStats(state, content, city, seat, sites);
   // 한도를 넘게 가진 것은 줄이지 않고 더 쌓이지만 않게 한다
   const grow = (key: string, have: number, rate: number, cap: number): number => {
     if (have >= cap) { delete city.accrued[key]; return have; }
@@ -870,6 +937,7 @@ function startNext(state: GameState, content: Content, cityId: string, lane: str
 }
 export function baseTime(content: Content, t: Task): number {
   switch (t.kind) {
+    case 'craft': return content.recipes.find(r => r.id === t.recipeId)!.time * t.count;
     case 'build': return content.buildings.find(b => b.id === t.buildingId)!.levels[t.level - 1]!.time;
     case 'train': return (t.from ? convertStep(content, t.from, t.unitId) : content.units.find(u => u.id === t.unitId)!).time * t.count;
     case 'heal': return healStep(content, t.troops).time;
@@ -881,12 +949,54 @@ export function baseTime(content: Content, t: Task): number {
 
 function add(to: Amounts, more: Amounts) { for (const [id, n] of Object.entries(more)) if (n) to[id] = (to[id] ?? 0) + n; }
 
+/** 비용을 이 성에서 먼저 내므로, 여기서 남길 몫을 확인한 뒤 평소의 명령을 쓴다. */
+function govern(state: GameState, content: Content, city: CityState) {
+  if (!working(state, city)) return;
+  const cityId = city.id, { work } = city.governor!, store = cityStats(state, content, city).store ?? 0;
+  const spare = (cost: Amounts) => Object.entries(cost).every(([id, n]) => {
+    const have = city.resources[id] ?? 0;
+    return have - n >= (id === 'gold' ? have : store) * content.rules.governorKeep / 100;
+  });
+  const tryOrder = (cmd: Command, cost: Amounts) => spare(cost) && execute(state, content, city.ownerId!, cmd).ok;
+  let empty = work.includes('build') ? lanesOf(state, content, city, 'build') - cityTasks(state, cityId, 'build').length : 0;
+  if (empty > 0) {
+    const choices: { cmd: Command; step: Step }[] = [];
+    for (const [at, b] of Object.entries(city.buildings)) {
+      const step = buildingDef(content, b.defId).levels[b.level];
+      if (step) choices.push({ cmd: { type: 'upgrade', cityId, at }, step });
+    }
+    for (const b of content.buildings) {
+      for (const plot of openPlots(content, city, b.id)) choices.push({ cmd: { type: 'build', cityId, buildingId: b.id, plot }, step: b.levels[0]! });
+    }
+    for (const { cmd, step } of choices.sort((a, b) => a.step.time - b.step.time)) {
+      if (!empty) break;
+      if (tryOrder(cmd, step.cost)) empty--;
+    }
+  }
+  if (work.includes('research')) for (const t of [...content.techs].sort((a, b) => a.time - b.time)) {
+    if (tryOrder({ type: 'research', cityId, techId: t.id }, t.cost)) break;
+  }
+  if (work.includes('heal') && headcount(city.wounded)) tryOrder({ type: 'heal', cityId, troops: city.wounded }, healStep(content, city.wounded).cost);
+  if (!work.includes('train')) return;
+  const queue = cityTasks(state, cityId, 'train'), busy = new Set(queue.map(t => laneOf(content, t)));
+  let room = cityHeroes(state, cityId).reduce((n, h) => n + troopCap(state, content, h), 100) - headcount(city.troops) - queue.reduce((n, t) => n + t.count, 0);
+  for (const u of [...content.units].reverse()) {
+    const lane = 'train:' + u.buildingId;
+    if (busy.has(lane) || !levelOf(city, u.buildingId) || Object.keys(u.cost).some(id => !city.resources[id]) || !meets(state, content, city, { type: 'age', id: u.ageId })) continue;
+    busy.add(lane);
+    for (let count = Math.min(room, 20, Math.floor(city.population / u.population)); count > 0; count--) {
+      if (tryOrder({ type: 'train', cityId, unitId: u.id, count }, times(u.cost, count))) { room -= count; break; }
+    }
+  }
+}
+
 function finishTasks(state: GameState, content: Content) {
   for (const t of Object.values(state.tasks)) {
     if (t.finishAt === null || t.finishAt > state.tick) continue;
     delete state.tasks[t.id];
     const city = state.cities[t.cityId]!;
     switch (t.kind) {
+      case 'craft': add(city.resources, { [t.recipeId]: t.count }); break;
       case 'build': city.buildings[t.at]!.level = t.level; break;
       case 'train': add(city.troops, { [t.unitId]: t.count }); break;
       case 'heal': add(city.troops, t.troops); break;
@@ -898,6 +1008,7 @@ function finishTasks(state: GameState, content: Content) {
       case 'age': city.ageId = t.ageId; break;
     }
     startNext(state, content, t.cityId, laneOf(content, t));
+    if (city.governor) govern(state, content, city);
   }
 }
 
@@ -949,6 +1060,8 @@ function arrive(state: GameState, content: Content, army: ArmyState) {
     delete state.armies[army.id];
     add(city.troops, army.troops);
     bring(state, content, city, army.loot);
+    const home = state.cities[army.homeId]!;
+    if (city !== home && home.governor?.heroId === hero.id) home.governor = null;
     hero.cityId = city.id;
     return;
   }
@@ -1016,16 +1129,32 @@ export function bounty(state: GameState, content: Content, foe: FoeState): Monst
 /** 한 시간마다: 가까운 성의 영웅이 부대를 이끌고 들판에 나온다 */
 function sally(state: GameState, content: Content) {
   const { rules } = content, random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]!;
-  if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds) || Object.values(state.foes).filter(f => f.goneAt === null && !breed(state, content, f.toId)).length >= rules.foeMax || random() * 100 >= rules.foeChance) return;
+  if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds)) return;
+  const out = Object.values(state.foes), room = rules.foeMax - out.filter(f => f.goneAt === null && !breed(state, content, f.toId)).length;
+  if (room <= 0 || random() * 100 >= rules.foeChance) return;
   const mine = Object.values(state.cities).filter(c => c.ownerId === state.playerFactionId), town = pick(mine);
   const close = around(state, content, town.id).slice(0, 12);
-  const def = pick(close.filter(r => !friendly(state, r.id) && !Object.values(state.foes).some(f => f.realmId === r.id))), others = close.filter(r => r !== def);
+  const free = (r: RealmDef) => !friendly(state, r.id) && !out.some(f => f.realmId === r.id);
+  const def = pick(close.filter(free)), others = close.filter(r => r !== def);
   if (!def || !others.length) return;
-  const { name, sex, classId, level } = lord(state, content, def), bold = levelOf(town, 'town') >= rules.foeTown, raid = bold && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
-  const troops = Object.fromEntries(Object.entries(realmTroops(state, content, def)).map(([u, n]) => [u, Math.ceil(n * rules.foeShare)]).filter(([, n]) => n));
+  const bold = levelOf(town, 'town') >= rules.foeTown, raid = bold && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
+  const group = [def];
+  if (raid && rules.bandChance && rules.bandShare && rules.bandMax > 1 && levelOf(town, 'town') >= rules.bandTown && random() * 100 < rules.bandChance) {
+    const allies = bloc(state, def.id).flatMap(id => realm(state, content, id) ?? []);
+    for (const r of [...allies, ...others]) {
+      if (group.length >= Math.min(rules.bandMax, room)) break;
+      if (free(r) && !group.includes(r) && headcount(realmTroops(state, content, r))) group.push(r);
+    }
+  }
+  const bandId = group.length > 1 ? id : null, ratio = rules.foeShare * (bandId ? rules.bandShare : 1);
   // 닿기 전에 다 캘 곳은 노리지 않는다
   const held = bold && !raid ? Object.values(state.sites).filter(x => ownerOf(state, x.id) === state.playerFactionId && x.until! > state.tick + rules.foeSeconds) : [], claim = held.length && random() * 100 < rules.foeSite ? pick(held).id : null;
-  if (headcount(troops)) state.foes[id] = { id, realmId: def.id, name, sex, classId, level, troops, toId: raid ? town.id : claim ?? pick(others).id, departAt: state.tick, arriveAt: state.tick + rules.foeSeconds, goneAt: null };
+  for (const r of group) {
+    const troops = Object.fromEntries(Object.entries(realmTroops(state, content, r)).map(([u, n]) => [u, Math.ceil(n * ratio)]).filter(([, n]) => n));
+    if (!headcount(troops)) return;
+    const key = r === def ? id : `f${state.nextId++}`, { name, sex, classId, level } = lord(state, content, r);
+    state.foes[key] = { name, sex, classId, level, id: key, bandId, realmId: r.id, troops, toId: raid ? town.id : claim ?? pick(others).id, departAt: state.tick, arriveAt: state.tick + rules.foeSeconds, goneAt: null };
+  }
 }
 /** 사냥 부대가 닿는 때와 그들이 잡은 몬스터가 나타나는 때를 이만큼의 시각(초)에 맞춘다. 앱을 꺼 둔 시간을 적은 걸음으로 계산하려는 것이다 */
 const HUNT_STEP = 1800;
@@ -1040,8 +1169,8 @@ function forage(state: GameState, content: Content) {
     const def = pick(around(state, content, pick(mine)!.id).slice(0, 24).filter(r => !friendly(state, r.id) && !Object.values(state.foes).some(f => f.realmId === r.id)));
     if (!def) return;
     const { name, sex, classId, level } = lord(state, content, def), id = `f${state.nextId}`, troops = Object.fromEntries(Object.entries(realmTroops(state, content, def)).filter(([, n]) => n));
-    const party = (toId: string): FoeState => ({ id, realmId: def.id, name, sex, classId, level, troops, toId, departAt: state.tick, arriveAt: state.tick + Math.ceil(rules.foeSeconds * (0.5 + random() / 2) / HUNT_STEP) * HUNT_STEP, goneAt: null });
-    const wins = (toId: string) => { const [units, a, d] = sides(state, content, [], toId, party(toId)); return force(units, a) > force(units, [d]) * 1.2; };
+    const party = (toId: string): FoeState => ({ id, realmId: def.id, name, sex, classId, level, troops, toId, departAt: state.tick, arriveAt: state.tick + Math.ceil(rules.foeSeconds * (0.5 + random() / 2) / HUNT_STEP) * HUNT_STEP, goneAt: null, bandId: null });
+    const wins = (toId: string) => { const [units, a, d] = sides(state, content, [], toId, [party(toId)]); return force(units, a) > force(units, [d]) * 1.2; };
     // 누가 이미 가고 있는 몬스터는 가로채지 않는다
     const sought = new Set([...Object.values(state.foes), ...Object.values(state.armies)].map(x => x.toId));
     const prey = pick(near(state, content, def.id, all.filter(m => m.level <= level && !sought.has(m.id))).slice(0, 12).filter(m => wins(m.id)));
@@ -1117,20 +1246,28 @@ function seize(state: GameState, content: Content, foe: FoeState, site: SiteStat
 }
 /** 들판을 지난 부대가 목적지에 닿았다. 몬스터면 사냥하고 성이면 공격한다. 이긴 성에서는 자원의 일부를 빼앗고 내구도를 깎는다 */
 function raid(state: GameState, content: Content, foe: FoeState) {
-  foe.goneAt = state.tick;
+  const arrived = foe.bandId ? Object.values(state.foes).filter(f => f.bandId === foe.bandId && f.goneAt === null) : [foe];
+  for (const f of arrived) f.goneAt = state.tick;
+  const group = foe.bandId ? arrived.filter(f => !own(state.cities, f.realmId) && !friendly(state, f.realmId)) : arrived;
+  if (!group.length) return;
+  foe = group[0]!;
   const city = own(state.cities, foe.toId), prey = monster(state, content, foe.toId), other = realm(state, content, foe.toId), from = foeHome(state, content, foe);
   if (resting(state, content) || own(state.cities, foe.realmId)) return; // 떠나온 성이 그사이 내 것이 됐으면 흩어진다
   const site = own(state.sites, foe.toId);
   if (site) { if (ownerOf(state, site.id) === state.playerFactionId && !friendly(state, foe.realmId)) seize(state, content, foe, site); return; }
   if (prey ? respawnIn(state, prey.id) : other ? !hostile(state, content, from, other) : city?.ownerId !== state.playerFactionId || friendly(state, foe.realmId) || siege(state, content, foe.toId).shield) return;
-  const guards = city ? keepers(state, content, city.id) : [], guard = guards[0], sent = { ...city?.troops }, b = fight(state, content, sides(state, content, [], foe.toId, foe));
+  const guards = city ? keepers(state, content, city.id) : [], guard = guards[0], sent = { ...city?.troops }, b = fight(state, content, sides(state, content, [], foe.toId, group));
   if (other) return clash(state, content, from, other, foe.troops, b.attacker, b.defender, b.won);
-  bleed(state, content, from, foe.troops, b.attacker);
+  const enemy: Amounts = {};
+  group.forEach((f, i) => {
+    add(enemy, f.troops);
+    bleed(state, content, foeHome(state, content, f), f.troops, b.parties[i]!);
+  });
   if (prey) {
     if (b.won) { state.slain[prey.id] = Math.ceil((state.tick + prey.respawn) / HUNT_STEP) * HUNT_STEP; tell(state, 'hunt', foe.realmId, own(state.wilds, prey.id)?.like ?? prey.id); }
     return;
   }
-  const mine = city!, xp = headcount(foe.troops) - headcount(b.attacker), levels = guards.reduce((n, h) => n + gainXp(state, content, h, xp), 0), title = mine.name;
+  const mine = city!, xp = headcount(enemy) - headcount(b.attacker), levels = guards.reduce((n, h) => n + gainXp(state, content, h, xp), 0), title = group.length > 1 ? `${placeName(state, content, from.id)} 외 ${group.length - 1}곳 연합군` : mine.name;
   if (!b.won) revive(state, content, mine.ownerId, mine.raceId, sent, b.defender, guard);
   mine.troops = { ...b.defender };
   const loot = b.won ? share(content, mine.resources) : {}, wall = b.won ? strike(state, content, mine.id) : null;
@@ -1143,9 +1280,9 @@ function raid(state: GameState, content: Content, foe: FoeState) {
   }
   report(state, {
     raceId: mine.raceId, ownerId: mine.ownerId!, heroId: guard?.id ?? '', heroName: crew(guards), placeId: mine.id, won: !b.won, defend: true, title, heroes: guards.map(h => armed(state, content, h)), rival: look({ ...foe, raceId: from.raceId, face: lordFace(content, foe.realmId) }),
-    sent, left: { ...b.defender }, enemy: foe.troops, enemyLeft: { ...b.attacker }, rounds: b.rounds.map(([a, d]): [number, number] => [d, a]), xp, levels, loot, health: Math.ceil(headcount(b.attacker) / headcount(foe.troops) * 100), items: [], wounded: fallen ? 0 : admit(state, content, mine, sent, b.defender), wall,
+    sent, left: { ...b.defender }, enemy, enemyLeft: { ...b.attacker }, rounds: b.rounds.map(([a, d]): [number, number] => [d, a]), xp, levels, loot, health: Math.ceil(headcount(b.attacker) / headcount(enemy) * 100), items: [], wounded: fallen ? 0 : admit(state, content, mine, sent, b.defender), wall,
   });
-  if (fallen) lose(state, content, mine, foe, b.attacker);
+  if (fallen) lose(state, content, mine, foe, b.parties[0]!);
 }
 /** 내 성이 함락됐다. 머물던 영웅과 밖에 나간 영웅은 자리가 있는 내 다른 성으로 옮기고, 자리가 없으면 떠난다. 장비는 보관함에 남는다 */
 function lose(state: GameState, content: Content, city: CityState, foe: FoeState, troops: Amounts) {
@@ -1158,6 +1295,7 @@ function lose(state: GameState, content: Content, city: CityState, foe: FoeState
   for (const site of citySites(state, city.id)) release(state, content, site);
   // 이 성을 도우러 오던 부대는 제 성으로 돌아간다
   for (const a of Object.values(state.armies)) if (a.toId === city.id && a.homeId !== city.id) goBack(state, content, a);
+  city.governor = null;
   const homeless = [...cityHeroes(state, city.id), ...Object.values(state.armies).filter(a => a.homeId === city.id).map(a => state.heroes[a.heroId]!)];
   for (const h of homeless) {
     // 가고 있던 성에는 이미 제 자리를 맡아 두었다
@@ -1245,7 +1383,7 @@ function hunt(state: GameState, content: Content, group: ArmyState[], prey: Mons
       else gold += sellPrice(content, item);
     }
     // 자재는 영웅들이 떠나온 성의 창고에 나눠 담고, 넘치는 것은 버린다
-    const nation = state.factions[group[0]!.ownerId]!, known = content.resources.filter(r => !r.unlimited && ageOf(content, r.ageId).order <= ageOf(content, nation.ageId).order);
+    const nation = state.factions[group[0]!.ownerId]!, known = content.resources.filter(r => r.realm && !r.unlimited && ageOf(content, r.ageId).order <= ageOf(content, nation.ageId).order);
     for (let i = 0; i < (prey.boss ? 2 : 1) && known.length; i++) {
       const r = known.splice(Math.floor(random() * known.length), 1)[0]!, share = Math.max(1, Math.round(prey.spoils * (0.7 + random() * 0.6) / group.length));
       for (const c of homes) {
@@ -1327,6 +1465,7 @@ function capture(state: GameState, content: Content, army: ArmyState) {
   }
   for (const site of citySites(state, city.id)) release(state, content, site);
   for (const [id, n] of Object.entries(city.resources)) city.resources[id] = Math.floor(n * content.rules.captureKeep);
+  city.governor = null;
   city.ownerId = army.ownerId;
   city.shop = [];
   city.tavern = null;
@@ -1339,8 +1478,8 @@ function found(state: GameState, content: Content, army: ArmyState, def: RealmDe
   const captives = capturedHeroes(state, content, def), level = realmLevel(state, def), n = 1 + Math.floor(level / 3), many = (id: string) => Math.min(buildingDef(content, id).levels.length, Math.ceil(1 + (n - 1) / 0.6));
   const has = { town: n, house: many('house'), farm: many('farm'), lumber: many('lumber'), warehouse: n, ...(n > 1 && { market: n - 1, lab: n - 1 }), barracks: n, ...(n > 3 && { archery: n - 2, stable: n - 3 }) };
   state.cities[def.id] = {
-    id: def.id, name: placeName(state, content, def.id), ownerId: army.ownerId, raceId: def.raceId, ageId: realmAge(content, level), slots: startSlots(content),
-    buildings: settle(content, has), resources: Object.fromEntries(content.resources.map(r => [r.id, r.unlimited || r.ageId !== content.ages[0]!.id ? 0 : Math.floor(400 * level * content.rules.captureKeep)])),
+    id: def.id, name: placeName(state, content, def.id), ownerId: army.ownerId, raceId: def.raceId, ageId: realmAge(content, level), slots: startSlots(content), jobs: {}, feastUntil: 0, governor: null,
+    buildings: settle(content, has), resources: Object.fromEntries(content.resources.map(r => [r.id, !r.realm || r.unlimited || r.ageId !== content.ages[0]!.id ? 0 : Math.floor(400 * level * content.rules.captureKeep)])),
     accrued: {}, population: content.rules.startPopulation, troops: {}, wounded: {}, tavern: null, captives, shop: [],
   };
   add(state.cities[def.id]!.resources, { gold: 100 * level });
@@ -1547,13 +1686,16 @@ function rivalry(state: GameState, content: Content) {
 
 /** 게임 시간을 보낸다. 그 사이(마지막 1초를 빼고)에는 아무 일도 끝나지 않아야 한다 */
 function advance(state: GameState, content: Content, seconds: number) {
+  const sites: Record<string, SiteState[]> = {};
+  for (const x of Object.values(state.sites)) if (x.cityId) (sites[x.cityId] ??= []).push(x);
   const seats = new Map<string | null, ReturnType<typeof seatOf>>(); // 성마다 다시 세지 않는다
   for (const city of Object.values(state.cities)) {
     if (!seats.has(city.ownerId)) seats.set(city.ownerId, seatOf(state, city.ownerId));
-    produce(state, content, city, seconds, seats.get(city.ownerId)!);
+    produce(state, content, city, seconds, seats.get(city.ownerId)!, sites[city.id] ?? []);
   }
   state.tick += seconds;
   finishTasks(state, content);
+  if (state.tick % HOUR === 0) for (const c of Object.values(state.cities)) if (c.governor) govern(state, content, c);
   exhaust(state, content);
   visit(state, content);
   if (state.tick % HOUR === 0) { diplomacy(state, content); rivalry(state, content); sally(state, content); forage(state, content); plead(state, content); happen(state, content); }
@@ -1576,6 +1718,9 @@ export const tick = (state: GameState, content: Content): void => advance(state,
 export function runClosed(state: GameState, content: Content, seconds: number): void {
   for (let left = seconds; left > 0;) {
     const events = [
+      state.tick + untilWeather(state, content),
+      ...Object.values(state.cities).map(c => c.feastUntil > state.tick ? c.feastUntil : Infinity),
+      ...Object.values(state.sieges).map(x => x.shield > state.tick ? x.shield : Infinity),
       ...Object.values(state.tasks).map(t => t.finishAt ?? Infinity), ...Object.values(state.armies).filter(a => !a.camped).map(a => a.fightAt),
       ...Object.values(state.cities).filter(c => c.ownerId !== null && levelOf(c, 'tavern')).map(c => c.tavern?.until ?? 0),
       ...Object.values(state.foes).map(f => f.arriveAt), ...Object.values(state.slain), ...Object.values(state.sites).map(x => x.until ?? Infinity), ...Object.values(state.pleas).filter(p => p.state === 'asked' || p.state === 'taken').map(p => p.until), state.event && !state.event.done ? state.event.until : Infinity, (Math.floor(state.tick / HOUR) + 1) * HOUR,
@@ -1584,6 +1729,36 @@ export function runClosed(state: GameState, content: Content, seconds: number): 
     advance(state, content, step);
     left -= step;
   }
+}
+
+export const validJobs = (content: Content, jobs: Amounts) => !!jobs && typeof jobs === 'object' && !Array.isArray(jobs)
+  && Object.entries(jobs).every(([id, n]) => content.jobs.some(j => j.id === id) && Number.isSafeInteger(n) && n > 0 && n <= 10) && headcount(jobs) <= 10;
+export const validWork = (work: unknown) => Array.isArray(work) && new Set(work).size === work.length && work.every(x => ['build', 'research', 'train', 'heal'].includes(x));
+
+export const feastCost = (content: Content, city: CityState): Amounts => times(content.rules.feast.cost, levelOf(city, 'town'));
+export const feastBlock = (state: GameState, content: Content, city: CityState): string | null =>
+  !content.rules.feast.seconds || city.feastUntil > state.tick ? '이미 잔치 중입니다' : shortage(state, content, city, feastCost(content, city));
+
+export function craftBlock(state: GameState, content: Content, city: CityState, recipeId: string, count: number): string | null {
+  const r = content.recipes.find(x => x.id === recipeId), missing = r?.requires.find(q => !meets(state, content, city, q));
+  if (!r) return '만들 수 없습니다';
+  if (levelOf(city, 'mill') < r.level) return `가공소 레벨 ${r.level}이 필요합니다`;
+  if (missing) return `${missing.type === 'age' ? ageOf(content, missing.id).name : ''} 시대가 필요합니다`;
+  const stats = cityStats(state, content, city), queue = cityTasks(state, city.id, 'craft');
+  if (!Number.isSafeInteger(count) || count < 1) return '만들 수를 골라 주세요';
+  if (count > (stats.craftMax ?? 0)) return '한 번에 만들 수 있는 수를 넘었습니다';
+  if (queue.length >= content.rules.trainQueue) return '가공 대기열이 가득 찼습니다';
+  const pending = queue.reduce((n, t) => n + (t.recipeId === recipeId ? t.count : 0), 0);
+  if ((city.resources[recipeId] ?? 0) + pending + count > (stats.store ?? 0)) return '창고가 부족합니다';
+  return shortage(state, content, city, times(r.cost, count));
+}
+
+export const rushBlock = (state: GameState, content: Content, task: Task): string | null =>
+  task.kind !== 'build' || task.rushed || task.finishAt === null ? '자재를 투입할 수 없습니다' : shortage(state, content, state.cities[task.cityId]!, rushCost(content, task));
+export function rushCost(content: Content, task: BuildTask): Amounts {
+  const { wood = 0, stone = 0 } = buildingDef(content, task.buildingId).levels[task.level - 1]!.cost;
+  const n = Math.max(5, Math.ceil((wood + stone) / 50));
+  return { plank: n, brick: n };
 }
 
 // ---- 명령 ----
@@ -1619,16 +1794,16 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
     delete state.pleas[p.id];
     return { ok: true };
   }
-  const task = cmd.type === 'cancelTask' ? own(state.tasks, cmd.taskId) : undefined;
-  if (cmd.type === 'cancelTask' && !task) return fail('이미 끝났거나 없는 작업입니다');
-  const city = own(state.cities, cmd.type === 'cancelTask' ? task!.cityId : cmd.type === 'march' ? cmd.fromCityId : cmd.type === 'rally' ? cmd.marches[0]?.fromCityId ?? '' : 'realmId' in cmd && !('cityId' in cmd) ? Object.values(state.cities).find(c => c.ownerId === actorId)?.id ?? '' : cmd.cityId);
+  const task = (cmd.type === 'cancelTask' || cmd.type === 'rush') ? own(state.tasks, cmd.taskId) : undefined;
+  if ((cmd.type === 'cancelTask' || cmd.type === 'rush') && !task) return fail('이미 끝났거나 없는 작업입니다');
+  const city = own(state.cities, (cmd.type === 'cancelTask' || cmd.type === 'rush') ? task!.cityId : cmd.type === 'march' ? cmd.fromCityId : cmd.type === 'rally' ? cmd.marches[0]?.fromCityId ?? '' : 'realmId' in cmd && !('cityId' in cmd) ? Object.values(state.cities).find(c => c.ownerId === actorId)?.id ?? '' : cmd.cityId);
   if (!city) return fail('없는 도시입니다');
   if (city.ownerId !== actorId) return fail('내 도시가 아닙니다');
   const other = 'realmId' in cmd ? realm(state, content, cmd.realmId) : undefined;
   if ('realmId' in cmd && (!other || actorId !== state.playerFactionId)) return fail('없는 성입니다');
 
   /** 비용을 내고 대기열에 넣는다 */
-  const order = (task: { kind: 'build'; buildingId: string; at: string; level: number } | { kind: 'train'; unitId: string; count: number; population: number; from?: string }
+  const order = (task: Pick<CraftTask, 'kind' | 'recipeId' | 'count'> | { kind: 'build'; buildingId: string; at: string; level: number } | { kind: 'train'; unitId: string; count: number; population: number; from?: string }
     | { kind: 'heal'; troops: Amounts } | { kind: 'research'; techId: string } | { kind: 'nation' | 'age'; ageId: string }, cost: Amounts): Result => {
     pay(state, city, cost);
     const id = `t${state.nextId++}`;
@@ -1664,6 +1839,33 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
   const away = (x: OwnedItem) => x.heroId !== null && state.heroes[x.heroId]!.cityId === null;
 
   switch (cmd.type) {
+    case 'jobs':
+      if (!validJobs(content, cmd.jobs)) return fail('주민은 열 몫까지 나눌 수 있습니다');
+      city.jobs = { ...cmd.jobs };
+      return { ok: true };
+    case 'governor':
+      if (!validWork(cmd.work) || (cmd.heroId !== null && own(state.heroes, cmd.heroId)?.cityId !== city.id)) return fail('태수와 할 일을 확인해 주세요');
+      city.governor = cmd.heroId === null ? null : { heroId: cmd.heroId, work: [...cmd.work] };
+      return { ok: true };
+    case 'feast': {
+      const block = feastBlock(state, content, city);
+      if (block) return fail(block);
+      pay(state, city, feastCost(content, city));
+      city.feastUntil = state.tick + content.rules.feast.seconds;
+      return { ok: true };
+    }
+    case 'rush': {
+      const block = rushBlock(state, content, task!);
+      if (block || task?.kind !== 'build') return fail(block ?? '자재를 투입할 수 없습니다');
+      pay(state, city, rushCost(content, task));
+      task.rushed = true;
+      task.finishAt! -= Math.floor((task.finishAt! - state.tick) / 4);
+      return { ok: true };
+    }
+    case 'craft': {
+      const { recipeId, count } = cmd, block = craftBlock(state, content, city, recipeId, count);
+      return block ? fail(block) : order({ kind: 'craft', recipeId, count }, times(content.recipes.find(r => r.id === recipeId)!.cost, count));
+    }
     case 'league': {
       const name = cmd.name.trim();
       if (!name) return fail('이름을 입력해 주세요');
@@ -1888,6 +2090,7 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
       if (!hero || hero.cityId !== city.id) return fail('이 성에 있는 영웅이 아닙니다');
       if (Object.values(state.heroes).filter(h => h.ownerId === actorId).length < 2) return fail('마지막 영웅은 내보낼 수 없습니다');
       for (const x of heroItems(state, hero.id)) x.heroId = null;
+      if (city.governor?.heroId === hero.id) city.governor = null;
       delete state.heroes[hero.id];
       return { ok: true };
     }

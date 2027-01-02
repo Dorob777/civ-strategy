@@ -30,7 +30,7 @@ test('쓰러진 몬스터는 때가 되면 다른 빈자리에 무작위 레벨�
 test('누가 가고 있는 몬스터는 그 부대가 닿을 때까지 나타나지 않는다', () => {
   const s = newGame(C, 'first', 7, 'human'), id = 'start-m1';
   s.slain[id] = s.tick + 1;
-  s.foes.f999 = { id: 'f999', realmId: 'middle', name: '적장', sex: 'm', classId: 'sword', level: 2, troops: { clubman: 5 }, toId: id, departAt: s.tick, arriveAt: s.tick + 50, goneAt: null };
+  s.foes.f999 = { id: 'f999', realmId: 'middle', name: '적장', sex: 'm', classId: 'sword', level: 2, troops: { clubman: 5 }, toId: id, departAt: s.tick, arriveAt: s.tick + 50, goneAt: null, bandId: null };
   const was = key(s, id);
   runClosed(s, C, 50);
   assert.deepEqual([key(s, id), respawnIn(s, id)], [was, 1]);

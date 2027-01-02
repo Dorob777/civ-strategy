@@ -9,14 +9,14 @@ import { realmTroops } from '../src/core/realm.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
 import { armyAt, castleBonus, cityHeroes, defence, execute, garrison, headcount, lossRate, position, realm, runClosed, siege, siteKind, siteSeconds, threats, tick, type Command, type FoeState, type GameState, type March } from '../src/core/sim.ts';
 
-const C: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, captiveChance: 100 } }, R = C.rules;
+const C: Content = { ...REAL, rules: { ...REAL.rules, weatherSeconds: 0, bandChance: 0, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, captiveChance: 100 } }, R = C.rules;
 const A = 'human-attack', F = 'human-finance', S = C.scenarios[0]!, wild = S.monsters.find(m => m.id === 'start-m1')!;
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);
 const run = (s: GameState, n: number) => { while (n--) tick(s, C); };
 const valid = (s: GameState) => { assert.deepEqual(checkState(s, C), []); const d = decode(encode({ seq: 1, savedAt: 1, state: s }), C); assert(d.ok); assert.deepEqual(d.file.state, s); };
 const m = (heroId: string, toId: string, n = 60, fromCityId = 'home'): March => ({ type: 'march', heroId, fromCityId, toId, troops: { clubman: n, slinger: n } });
 const strong = () => { const s = newGame(C, 'first', 1, 'human'); for (const h of Object.values(s.heroes)) h.level = 30; s.cities.home!.troops = { clubman: 2000, slinger: 2000 }; return s; };
-const foe = (s: GameState, toId = 'home'): FoeState => { const id = `f${s.nextId++}`; return s.foes[id] = { id, realmId: 'middle', name: '적장', sex: 'm', classId: 'sword', level: 2, troops: { clubman: 40, slinger: 40 }, toId, departAt: s.tick, arriveAt: s.tick + 1, goneAt: null }; };
+const foe = (s: GameState, toId = 'home'): FoeState => { const id = `f${s.nextId++}`; return s.foes[id] = { id, realmId: 'middle', name: '적장', sex: 'm', classId: 'sword', level: 2, troops: { clubman: 40, slinger: 40 }, toId, departAt: s.tick, arriveAt: s.tick + 1, goneAt: null, bandId: null }; };
 /** 들판 광산을 내 것으로 한다 */
 const hold = (s: GameState) => Object.assign(s.sites['home-quarry']!, { cityId: 'home', until: s.tick + siteSeconds(siteKind(s, C, 'home-quarry'), s.sites['home-quarry']!.level) });
 

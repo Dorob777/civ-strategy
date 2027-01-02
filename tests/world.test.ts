@@ -12,7 +12,7 @@ import { allied, armsOf, armyAt, bag, cityStats, execute, gear, headcount, leagu
 import { CONTENT as OLD, put, newGame } from './help.ts';
 
 /** 다른 시험에 끼어들지 않게, 들판에 나오는 부대는 WILD로 하는 시험에서만 본다 */
-const C: Content = { ...REAL, buildings: REAL.buildings.map(b => b.id === 'barracks' ? { ...b, startLevel: 1 } : b.id === 'tavern' ? { ...b, startLevel: 0 } : b), rules: { ...REAL.rules, captiveChance: 0, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0 } }, WILD: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 100, foeRaid: 60, foeTown: 1 } };
+const C: Content = { ...REAL, buildings: REAL.buildings.map(b => b.id === 'barracks' ? { ...b, startLevel: 1 } : b.id === 'tavern' ? { ...b, startLevel: 0 } : b), rules: { ...REAL.rules, captiveChance: 0, weatherSeconds: 0, bandChance: 0, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0 } }, WILD: Content = { ...REAL, rules: { ...REAL.rules, foeChance: 100, foeRaid: 60, foeTown: 1 } };
 const S = C.scenarios[0]!, A = 'human-attack', F = 'human-finance';
 const fresh = (seed = 1) => newGame(C, 'first', seed, 'human');
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);
@@ -590,7 +590,7 @@ test('아무 명령이나 섞어 보내도 상태가 망가지지 않고, 실패
   }
 });
 
-const foe = (s: GameState, more: Partial<FoeState> = {}): FoeState => { const id = `f${s.nextId++}`; return s.foes[id] = { id, realmId: 'middle', name: '적장', sex: 'm', classId: 'sword', level: 2, troops: { clubman: 12, slinger: 8 }, toId: 'home', departAt: s.tick, arriveAt: s.tick + 7200, goneAt: null, ...more }; };
+const foe = (s: GameState, more: Partial<FoeState> = {}): FoeState => { const id = `f${s.nextId++}`; return s.foes[id] = { id, realmId: 'middle', name: '적장', sex: 'm', classId: 'sword', level: 2, troops: { clubman: 12, slinger: 8 }, toId: 'home', departAt: s.tick, arriveAt: s.tick + 7200, goneAt: null, bandId: null, ...more }; };
 
 test('다른 성의 영웅이 들판에 나오고, 앱을 꺼 두어도 켜 둔 것과 똑같이 움직이고 싸운다', () => {
   const s = newGame(WILD, 'first', 5, 'human');

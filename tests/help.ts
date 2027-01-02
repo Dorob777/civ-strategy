@@ -9,7 +9,7 @@ export const CONTENT: Content = structuredClone(REAL);
 {
   const s = CONTENT.scenarios[0]!;
   delete s.world;
-  CONTENT.rules.foeChance = CONTENT.rules.hunterSend = CONTENT.rules.sunBonus = CONTENT.rules.realmWars = CONTENT.rules.realmPactChance = CONTENT.rules.pleaChance = CONTENT.rules.eventChance = CONTENT.rules.upkeepCity = CONTENT.rules.upkeepMax = 0; // 나와서 돌아다니는 부대는 world.test.ts에서 따로 본다
+  CONTENT.rules.weatherSeconds = CONTENT.rules.bandChance = CONTENT.rules.foeChance = CONTENT.rules.hunterSend = CONTENT.rules.sunBonus = CONTENT.rules.realmWars = CONTENT.rules.realmPactChance = CONTENT.rules.pleaChance = CONTENT.rules.eventChance = CONTENT.rules.upkeepCity = CONTENT.rules.upkeepMax = 0; // 나와서 돌아다니는 부대는 world.test.ts에서 따로 본다
   Object.assign(CONTENT.rules, { wallHit: 1000, shieldSeconds: 0, captiveChance: 0 }); // 한 번 지면 함락된다. 내구도와 보호막과 포로는 siege.test.ts에서 따로 본다
   s.sites = s.sites.filter(x => !x.id.startsWith('l1-'));
   for (const x of [...s.cities, ...s.sites]) { x.x -= 400; x.y -= 300; }

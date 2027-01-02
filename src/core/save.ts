@@ -2,7 +2,7 @@
 import { STATS, type Content } from './content.ts';
 import { startHeroes } from './hero.ts';
 import { fits, kindOf, optionMax } from './item.ts';
-import { ANNALS, baseTime, laneOf, luckAt, newGame, olderUnits, ownerOf, position, realm, SCHEMA, scoutStep, settle, siteSeconds, startSlots, type GameState, type Annal } from './sim.ts';
+import { ANNALS, validJobs, validWork, levelOf, meets, baseTime, laneOf, luckAt, newGame, olderUnits, ownerOf, position, realm, SCHEMA, scoutStep, settle, siteSeconds, startSlots, type GameState, type Annal } from './sim.ts';
 import { freshWorld, WHYS, type Why } from './realm.ts';
 
 export interface SaveFile { seq: number; savedAt: number; state: GameState }
@@ -175,6 +175,11 @@ export const MIGRATIONS: Migrations = {
     const pushed = content.scenarios.find(x => x.id === s.scenarioId)!.monsters.filter(m => { const p = position(next, content, m.id); return taken.has(`${p.x},${p.y}`); });
     return { ...next, slain: { ...Object.fromEntries(Object.entries<any>(s.slain).filter(([, at]) => at > s.tick)), ...Object.fromEntries(pushed.map(m => [m.id, s.tick])) } };
   },
+  17: s => ({
+    ...s,
+    cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => [id, { ...c, jobs: {}, feastUntil: 0, governor: null, resources: { bread: 0, plank: 0, brick: 0, steel: 0, ...c.resources } }])),
+    foes: Object.fromEntries(Object.entries<any>(s.foes).map(([id, f]) => [id, { ...f, bandId: null }])),
+  }),
 };
 
 const faced = (content: Content, h: any): any => ({ face: Math.floor(luckAt(h.id + h.name, 5) * content.rules.faces), ...h });
@@ -278,6 +283,10 @@ export function checkState(s: any, content: Content): string[] {
     return b.level !== 0 || (isObj(s.tasks) && Object.values<any>(s.tasks).some(t => t?.kind === 'build' && t.cityId === c.id && t.at === id));
   };
   for (const c of Object.values<any>(cities)) {
+    if (!validJobs(content, c.jobs) || !isInt(c.feastUntil)) errors.push('주민 배치나 잔치 시각이 잘못됐습니다');
+    const g = c.governor, h = g && s.heroes?.[g.heroId];
+    if (g !== null && (!isObj(g) || Object.keys(g).length !== 2 || typeof g.heroId !== 'string' || !validWork(g.work)
+      || !h || h.ownerId !== c.ownerId || !(h.cityId === c.id || h.cityId === null && Object.values<any>(s.armies ?? {}).some(a => a?.heroId === g.heroId && a.homeId === c.id)))) errors.push('태수가 잘못됐습니다');
     if (!amounts(c.resources, isResource)) errors.push(`도시 "${c.id}"의 자원이 잘못됐습니다`);
     if (!amounts(c.accrued, id => id === 'population' || isResource(id))) errors.push(`도시 "${c.id}"의 생산량이 잘못됐습니다`);
     if (!content.races.some(r => r.id === c.raceId)) errors.push(`도시 "${c.id}"의 종족이 잘못됐습니다`);
@@ -307,14 +316,23 @@ export function checkState(s: any, content: Content): string[] {
     const b = Object.hasOwn((cities[t.cityId] as any).buildings, t.at) ? (cities[t.cityId] as any).buildings[t.at] : null;
     return b?.defId === t.buildingId ? b.level : undefined;
   };
+  const crafting = new Map<string, number>();
   for (const [id, t] of Object.entries<any>(s.tasks)) {
     const city: any = isObj(t) && typeof t.cityId === 'string' && Object.hasOwn(cities, t.cityId) ? cities[t.cityId] : null;
     const line = `${t?.cityId}:${isObj(t) && laneOf(content, t as any)}`, active = !seen.has(line);
     const faction: any = city?.ownerId ? factions[city.ownerId] : null;
     // 겹치면 안 되는 것의 이름
     const only = t?.kind === 'build' ? `${t.cityId}/${t.at}` : t?.kind === 'research' ? `${faction?.id}/${t.techId}` : t?.kind === 'nation' ? `${faction?.id}/나라` : t?.kind === 'age' ? `${t.cityId}/시대` : id;
-    const right = faction && !seen.has(only) && (
+    const recipe = t?.kind === 'craft' ? content.recipes.find(r => r.id === t.recipeId) : undefined;
+    if (recipe && city) crafting.set(city.id, (crafting.get(city.id) ?? 0) + 1);
+    const right = faction && (t.rushed === undefined || t.kind === 'build' && t.rushed === true) && !seen.has(only) && (
       t.kind === 'build' ? t.level <= maxLevel(t.buildingId) && t.level === (levelAt(t) ?? NaN) + 1
+      : t.kind === 'craft' ? recipe && isInt(t.count) && t.count > 0 && isObj(t.paid)
+        && crafting.get(city.id)! <= content.rules.trainQueue && levelOf(city, 'mill') >= recipe.level
+        && recipe.requires.every(r => meets(s, content, city, r))
+        && t.count <= (content.buildings.find(b => b.id === 'mill')?.levels[levelOf(city, 'mill') - 1]?.effects.find(e => e.stat === 'craftMax')?.value ?? 0)
+        && Object.keys(t.paid).length === Object.keys(recipe.cost).length && Object.entries(recipe.cost).every(([k, n]) => t.paid[k] === n * t.count)
+        && Object.keys(t).every(k => ['kind', 'recipeId', 'count', 'id', 'cityId', 'paid', 'startedAt', 'finishAt'].includes(k))
       : t.kind === 'train' ? isUnit(t.unitId) && isInt(t.count) && t.count > 0 && isInt(t.population) && (t.from === undefined || olderUnits(content, t.unitId).some(u => u.id === t.from))
       : t.kind === 'heal' ? amounts(t.troops, isUnit) && Object.values<any>(t.troops).some(n => n > 0)
       : t.kind === 'research' ? isTech(t.techId) && !faction.techs.includes(t.techId)
@@ -338,7 +356,14 @@ export function checkState(s: any, content: Content): string[] {
   const isMonster = (id: unknown) => scenario.monsters.some(m => m.id === id);
   const isLook = (x: any) => isObj(x) && typeof x.name === 'string' && !!x.name && (x.sex === 'm' || x.sex === 'f') && content.classes.some(c => c.id === x.classId) && isInt(x.level) && (x.level as number) > 0 && (x.face === undefined || (isInt(x.face) && x.face < content.rules.faces)) && (x.arms === undefined || content.classes.some(c => c.id === x.arms));
   if (!isObj(s.foes) || !Object.entries<any>(s.foes).every(([id, f]) => isLook(f) && f.id === id && numbered('f', id) && isRealm(f.realmId) && (isRealm(f.toId) || isMonster(f.toId) || Object.hasOwn(cities, f.toId) || Object.hasOwn(sites, f.toId)) && f.toId !== f.realmId && amounts(f.troops, isUnit)
+    && (f.bandId === null || typeof f.bandId === 'string' && /^f[1-9]\d*$/.test(f.bandId) && numbered('f', f.bandId) && Number(f.bandId.slice(1)) <= Number(id.slice(1)))
     && isInt(f.departAt) && isInt(f.arriveAt) && f.arriveAt > f.departAt && (f.goneAt === null || (isInt(f.goneAt) && f.goneAt >= f.departAt)))) return [...errors, '들판의 부대가 잘못됐습니다'];
+  for (const f of Object.values<any>(s.foes)) if (f.bandId !== null) {
+    // 선두는 길에서 먼저 쓰러져 사라질 수 있다.
+    const band = Object.values<any>(s.foes).filter(x => x.bandId === f.bandId);
+    if (s.foes[f.bandId] && s.foes[f.bandId].bandId !== f.bandId || band.length > content.rules.bandMax
+      || band.some(x => x.toId !== f.toId || x.departAt !== f.departAt || x.arriveAt !== f.arriveAt || x !== f && x.realmId === f.realmId)) errors.push('연합 부대가 잘못됐습니다');
+  }
   if (!isObj(s.pleas) || !Object.entries<any>(s.pleas).every(([id, p]) => isObj(p) && p.id === id && numbered('p', id) && isRealm(p.realmId) && isInt(p.until) && ['asked', 'taken', 'done', 'failed'].includes(p.state as string)
     && (p.kind === 'trade' ? isResource(p.targetId as string) && isResource(p.take as string) : p.take === '' && (p.kind === 'hunt' ? isMonster(p.targetId) : p.kind === 'avenge' ? isRealm(p.targetId) : p.kind === 'ransom' && typeof p.targetId === 'string')))) errors.push('다른 성의 요청이 잘못됐습니다');
   if (!Array.isArray(s.fallen) || new Set(s.fallen).size !== s.fallen.length || !s.fallen.every((id: any) => isRealm(id) && Object.hasOwn(cities, id) && (cities[id] as any).ownerId === s.playerFactionId)) errors.push('함락한 성의 목록이 잘못됐습니다');

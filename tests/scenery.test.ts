@@ -38,10 +38,7 @@ test('종족마다 배치가 다르고, 자리의 수는 같으며, 건물끼리
 });
 
 test('모든 종족과 시대에 성과 건물의 그림이 있다', () => {
-  for (const r of CONTENT.races) for (const age of ['-primitive', '-bronze', '', '-empire']) {
-    assert(existsSync(new URL(`../public/c-${r.id}${age}.webp`, import.meta.url)));
-    for (const id of [...CONTENT.buildings.filter(b => b.id !== 'town' && !(age === '-primitive' && b.levels[0]!.requires.some(q => q.type === 'age'))).map(b => b.id), 'build']) assert(existsSync(new URL(`../public/b-${r.id}-${id}${age}.webp`, import.meta.url)), `${r.id} ${id}${age}`);
-  }
+  for (const r of CONTENT.races) for (const age of CONTENT.ages) for (const id of [...CONTENT.buildings.map(b => b.id), 'build']) assert(existsSync(new URL(`../public/${art(id, r.id, age.id)}`, import.meta.url)), art(id, r.id, age.id));
 });
 
 test('노멀 맵 조명은 평평한 땅을 그대로 두고, 빛 쪽 비탈을 밝게 반대쪽을 어둡게 한다', () => {

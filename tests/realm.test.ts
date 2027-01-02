@@ -8,7 +8,7 @@ import { checkState, decode, encode } from '../src/core/save.ts';
 import { placeName, allied, bag, cityStats, execute, headcount, powers, realm, resting, runClosed, scenario, seen, stock, tick, tribute, upkeep, vassals, type Command, type GameState, type March } from '../src/core/sim.ts';
 import { newGame } from './help.ts';
 
-const quiet = { foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, offerChance: 0 };
+const quiet = { weatherSeconds: 0, bandChance: 0, foeChance: 0, pleaChance: 0, eventChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, offerChance: 0 };
 const C: Content = { ...REAL, rules: { ...REAL.rules, ...quiet, captiveChance: 100 } }, R = C.rules;
 const A = 'human-attack', F = 'human-finance';
 const go = (s: GameState, cmd: Command, content = C) => execute(s, content, 'player', cmd);

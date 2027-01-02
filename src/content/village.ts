@@ -15,7 +15,7 @@ const parse = (race: string): Record<string, Spot[]> => Object.fromEntries(Objec
 export const PLOTS: Record<string, Plot[]> = Object.fromEntries(Object.entries(parse('human')).map(([id, list]) => [id, list.map((p, i) => ({ ...p, town: list.length > 1 ? (id === 'lumber' ? MILLS : OPENS)[i]! : 1 }))]));
 
 /** 함께 모여 있는 건물들 */
-const QUARTERS = [['house'], ['farm'], ['lumber'], ['barracks', 'archery', 'stable', 'workshop'], ['market', 'shop', 'tavern', 'warehouse'], ['smithy', 'mine'], ['lab', 'hospital']];
+const QUARTERS = [['house'], ['farm'], ['lumber'], ['barracks', 'archery', 'stable', 'workshop', 'aerie'], ['market', 'shop', 'tavern', 'warehouse'], ['smithy', 'mine', 'mill'], ['lab', 'hospital']];
 /** roads: 성에서 구역으로, 구역에서 건물 앞으로 가는 길 [x1, y1, x2, y2, 굵기]. yards: 여러 채가 모인 구역의 바닥 [x, y, 화면에서의 가로와 세로 반지름]. walls: 모든 자리를 두른 성벽의 여덟 꼭짓점, gate: 앞쪽 성문, river: 성문 앞을 흐르는 강의 가운데 줄(마을 한가운데에서 잰 화면 자리), bridge: 길이 강을 건너는 곳 */
 export interface Layout { spots: Record<string, Spot[]>; roads: [number, number, number, number, number][]; yards: [number, number, number, number][]; walls: Spot[]; gate: Spot; river: [number, number][]; bridge: Spot }
 const made = new Map<string, Layout>();

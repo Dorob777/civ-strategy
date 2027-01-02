@@ -3,22 +3,18 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { CONTENT } from '../content/index.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmAge, realmLevel, realmState } from '../core/realm.ts';
-import { armyAt, breed, foeHome, friendly, garrison, headcount, isNight, lordFace, monsters as beasts, ownerOf, placeName, position, respawnIn, resting, scenario, scoutAt, siege, siteGone, siteKind, siteLeft, untilTurn, type GameState } from '../core/sim.ts';
+import { armyAt, breed, foeHome, friendly, garrison, headcount, isNight, landOf, lordFace, monsters as beasts, ownerOf, placeName, position, respawnIn, resting, scenario, scoutAt, siege, siteGone, siteKind, siteLeft, skyOver, untilTurn, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
 import { survey } from './ground.ts';
 import { Beast, Herd } from './Herd.tsx';
 import { fieldOf, Land } from './Land.tsx';
+import { Sky } from './Sky.tsx';
 import { ageName, art, castleArt, duration, num, Pic, short } from './parts.tsx';
 
 export type Point = { x: number; y: number };
-const X = 18, Y = 27, TILE = 100; // 거리 1의 화면 크기(px. 행군 시간과는 상관없다), 시작하는 땅과 땅 한 칸의 거리
+const X = 18, Y = 27; // 거리 1의 화면 크기(px. 행군 시간과는 상관없다)
 const EDGE = 60; // 세계 둘레의 여백(px)
-/** 땅의 모양. 한 글자가 땅 한 칸(TILE)이다. 월드맵을 넓히면 줄과 칸을 더한다 */
-const LAND = ['iiissffff', 'iissmmfww', 'ssmmmffww', 'smmmmmcdd', 'fffmmccdd', 'fwwmmcdll', 'wwwfmclll'];
-const GROUND: Record<string, string> = { s: 'snow', i: 'ice', f: 'forest', m: 'meadow', c: 'canyon', d: 'desert', w: 'swamp', l: 'lava' };
 export const LANDS: Record<string, string> = { snow: '설원', ice: '빙하 지대', forest: '숲', meadow: '초원', canyon: '협곡', desert: '사막', swamp: '늪지대', lava: '용암 지대' };
-/** 이 자리의 땅. 시작하는 땅은 늘 초원이다 */
-const landOf = (state: GameState, p: Point): string => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? 'meadow' : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? 'm']!;
 export const landAt = (state: GameState, id: string): string => { const water = breed(state, CONTENT, id)?.water; return water ? water === 'sea' ? 'sea' : 'lake' : landOf(state, position(state, CONTENT, id)); };
 
 /** 성 이름의 글자색. 동맹은 파랑, 속국은 보라, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
@@ -64,7 +60,7 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
   const [flash, setFlash] = useState<Record<string, number>>({}); // 방금 레벨이 오른 영웅 → 새 레벨
   const me = state.playerFactionId, { realms, sites, world } = scenario(state, CONTENT), monsters = beasts(state, CONTENT), size = world!;
   const ax = X * zoom, ay = Y * zoom, left = (x: number) => EDGE + x * ax, top = (y: number) => EDGE + y * ay;
-  const night = isNight(state, CONTENT);
+  const night = isNight(state, CONTENT), middle = { x: (view.left + view.width / 2 - EDGE) / ax, y: (view.top + view.height / 2 - EDGE) / ay }, sky = skyOver(state, CONTENT, middle); // 화면 가운데 땅의 날씨
   const heroes = Object.values(state.heroes).filter(h => h.ownerId === me);
 
   const look = () => { const b = box.current!; setView({ left: b.scrollLeft, top: b.scrollTop, width: b.clientWidth, height: b.clientHeight }); };
@@ -159,9 +155,10 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           {bubble && <div className="bubble" style={{ left: left(bubble.at.x), top: top(bubble.at.y) }}>{bubble.content}</div>}
         </div>
       </div>
+      <Sky kind={sky.id} />
       <div className={`zone${night ? ' night' : ''}`}>
         <b>{night ? '🌙 밤' : '☀️ 낮'}</b> <small>{Math.ceil(untilTurn(state, CONTENT) / 60)}분 뒤 {night ? '낮' : '밤'}</small>
-        <small>{LANDS[landOf(state, { x: (view.left + view.width / 2 - EDGE) / ax, y: (view.top + view.height / 2 - EDGE) / ay })]}</small>
+        <small>{LANDS[landOf(state, middle)]} · {sky.icon} {sky.name}</small>
         {resting(state, CONTENT) && <small>다른 성들이 쉬는 시간</small>}
       </div>
       <div className="tools">

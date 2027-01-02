@@ -6,7 +6,7 @@ import { art } from './art.ts';
 import { josa } from '../content/lines.ts';
 import { unitName, type Amounts, type Effect, type Requirement, type Step } from '../core/content.ts';
 import { realmAge, realmLevel } from '../core/realm.ts';
-import { castleBonus, cityAge, cityStats, defence, lanesOf, meets, realm, seen, siege, slotPrice, stock, taskName, taskTime, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
+import { castleBonus, cityAge, cityStats, defence, lanesOf, levelOf, meets, realm, rushBlock, rushCost, seen, siege, slotPrice, stock, taskName, taskTime, type BuildTask, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
 
 export const num = (n: number) => n.toLocaleString('ko');
 /** 1000이 넘으면 1.2K, 3.4M처럼 줄인다. 가진 것보다 많아 보이지 않게 버림한다 */
@@ -48,6 +48,7 @@ export const building = (id: string) => CONTENT.buildings.find(b => b.id === id)
 
 const STATS: Record<string, [name: string, unit: string]> = {
   store: ['자원별 보관 한도', ''], popCap: ['인구 한도', ''], popGrow: ['인구 증가', '/시간'], heroLuck: ['높은 등급이 올 운', ''], shopLuck: ['높은 등급이 나올 운', ''], enhanceMax: ['강화할 수 있는 단계', ''], beds: ['부상병 자리', '명'],
+  happy: ['행복도', ''], craftSpeed: ['가공 속도', '%'], craftMax: ['한 번에 만드는 수', '개'], scoutSpeed: ['정찰병의 빠르기', '%'],
   buildSpeed: ['건설 속도', '%'], researchSpeed: ['연구 속도', '%'], trainSpeed: ['훈련 속도', '%'], attack: ['부대 공격', '%'], defense: ['부대 방어', '%'],
   'front:attack': ['앞줄 공격', '%'], 'front:defense': ['앞줄 방어', '%'], 'back:attack': ['뒷줄 공격', '%'], 'back:defense': ['뒷줄 방어', '%'],
   marchSpeed: ['행군 속도', '%'], cityDefense: ['성을 지킬 때 방어', '%'], troopCap: ['영웅의 병력 한도', '%'], revive: ['전투 뒤 돌아오는 전사자', '%'],
@@ -81,7 +82,7 @@ export function castleArt(state: GameState, id: string): string {
   return city ? art('town', city.raceId, cityAge(state, CONTENT, city).id) : art('town', def!.raceId, realmAge(CONTENT, realmLevel(state, def!)));
 }
 /** 자원의 그림. 아이폰의 동전 이모지는 은색이라 금화만 직접 그린 그림을 쓴다. 그림을 넣을 수 없는 선택 목록에는 icon 글자가 나온다 */
-export const Icon = ({ of }: { of: { id: string; icon: string } }) => of.id === 'gold' ? <img className="coin" src="coin.svg" alt="" /> : of.icon;
+export const Icon = ({ of }: { of: { id: string; icon: string } }) => of.id === 'gold' ? <img className="coin" src="coin.svg" alt="" /> : CONTENT.recipes.some(r => r.id === of.id) ? <img className="coin" src={`i-${of.id}.webp`} alt="" /> : of.icon;
 export const Pic = ({ src }: { src: string }) => <img className="pic" src={src} alt="" />;
 
 function requirement(r: Requirement): string {
@@ -130,12 +131,20 @@ export function Tasks({ state, tasks, game, where }: { state: GameState; tasks: 
             <span>{taskName(state, CONTENT, t)}<small>{where && `${state.cities[t.cityId]!.name} · `}{active ? `${duration(left)} 남음` : '순서 대기'}</small></span>
             <Confirm label="취소" text={`${back}${t.kind === 'train' ? t.from ? ' 병력은 옛 병종으로 돌아옵니다.' : ' 인구는 모두 돌아옵니다.' : t.kind === 'heal' ? ' 부상병은 병원에 남습니다.' : ''} 취소할까요?`} yes="취소하기" no="계속하기"
               onYes={() => { game.command({ type: 'cancelTask', taskId: t.id }); }} />
+            {active && t.kind === 'build' && !t.rushed && <Rush state={state} task={t} game={game} />}
             {active && <progress max={total} value={total - left} aria-label="진행" />}
           </li>
         );
       })}
     </ul>
   );
+}
+
+/** 자재 투입: 판자와 벽돌을 내고 남은 건설 시간을 줄인다. 가공소가 있을 때만 보인다 */
+function Rush({ state, task, game }: { state: GameState; task: BuildTask; game: Game }) {
+  const city = state.cities[task.cityId]!, cost = rushCost(CONTENT, task), held = stock(state, city), block = rushBlock(state, CONTENT, task);
+  if (!levelOf(city, 'mill')) return null;
+  return <button className="rush" disabled={!!block} onClick={() => game.command({ type: 'rush', taskId: task.id })}>자재 투입 <small>남은 시간 -25% · {CONTENT.resources.filter(r => cost[r.id]).map(r => <span key={r.id} className={(held[r.id] ?? 0) < cost[r.id]! ? 'short' : ''}><Icon of={r} />{num(cost[r.id]!)} </span>)}</small></button>;
 }
 
 /** 동시에 할 수 있는 건설이나 연구의 수와, 칸을 늘리는 단추 */

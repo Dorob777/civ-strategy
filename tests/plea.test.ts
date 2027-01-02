@@ -7,7 +7,7 @@ import { checkState, decode } from '../src/core/save.ts';
 import { execute, resting, runClosed, scenario, tick, tradeGoods, realm, type Command, type GameState, type Plea } from '../src/core/sim.ts';
 import { newGame } from './help.ts';
 
-const quiet = { foeChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, offerChance: 0 };
+const quiet = { weatherSeconds: 0, bandChance: 0, foeChance: 0, realmWars: 0, realmPactChance: 0, sunBonus: 0, offerChance: 0 };
 const C: Content = { ...REAL, rules: { ...REAL.rules, ...quiet, pleaChance: 0, eventChance: 0 } }, ASK: Content = { ...C, rules: { ...C.rules, pleaChance: 100 } }, R = C.rules;
 const fresh = (seed = 1): GameState => ({ ...newGame(C, 'first', seed, 'human'), nextId: 200 });
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd);

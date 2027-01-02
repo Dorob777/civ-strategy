@@ -29,7 +29,13 @@ export interface BuildingDef { id: string; name: string; icon: string; about: st
 /** x, y: 뒤쪽 모서리. town: 이 자리가 열리는 중앙성 레벨 */
 export interface Plot { x: number; y: number; town: number }
 export interface BuildingLevel extends Step { effects: Effect[] }
+export interface JobDef { id: string; name: string; icon: string; about: string; effects: Effect[] }
+export interface WeatherDef extends JobDef { weight: number; lands?: string[]; battle?: { front?: number; back?: number; fly?: number } }
+export interface RecipeDef extends Step { id: string; level: number }
+
 export interface Rules {
+  weatherSeconds: number; governorKeep: number; feast: { cost: Amounts; seconds: number };
+  bandChance: number; bandMax: number; bandTown: number; bandShare: number;
   buildQueue: number; // 도시마다 처음에 동시에 할 수 있는 건설
   buildPerAge: number; // 도시의 시대가 하나 오를 때마다 늘어나는 동시 건설
   refundStarted: number; // 시작한 작업을 취소할 때 돌려받는 비율
@@ -133,6 +139,7 @@ export interface Rules {
 
 /** row: 앞줄이 살아 있는 동안 뒷줄은 다치지 않는다. defense: 체력에 더하는 %. speed: 1분에 가는 지도 거리. cost, time, population: 1명 기준. buildingId: 이 병종을 훈련하는 건물. next: 다음 시대에 이 병종을 잇는 병종 */
 export interface UnitDef {
+  fly?: true;
   id: string; name: string; icon: string; ageId: string; buildingId: string; row: 'front' | 'back';
   attack: number; defense: number; hp: number; speed: number; cost: Amounts; time: number; population: number; next?: string;
 }
@@ -186,6 +193,7 @@ export interface Content {
   events: EventDef[];
   version: string;
   rules: Rules;
+  jobs: JobDef[]; weathers: WeatherDef[]; recipes: RecipeDef[];
   ages: AgeDef[];
   resources: ResourceDef[];
   buildings: BuildingDef[];
@@ -232,7 +240,7 @@ export function checkContent(c: Content): string[] {
   const buildings = new Map(c.buildings.map(b => [b.id, b]));
   const techs = ids('연구', c.techs);
   const speeds = ['buildSpeed', 'researchSpeed', 'trainSpeed'];
-  const stats = new Set(['store', 'popCap', 'popGrow', 'heroLuck', 'shopLuck', 'enhanceMax', 'beds', ...speeds]);
+  const stats = new Set(['craftMax', 'craftSpeed', 'scoutSpeed', 'store', 'popCap', 'popGrow', 'heroLuck', 'shopLuck', 'enhanceMax', 'beds', ...speeds]);
   const techStats = new Set([...speeds, 'attack', 'defense', 'front:attack', 'front:defense', 'back:attack', 'back:defense', 'marchSpeed', 'cityDefense', 'troopCap', 'revive']);
   const checkEffects = (where: string, effects: Effect[], known: Set<string>) => {
     for (const { stat, value } of effects) {

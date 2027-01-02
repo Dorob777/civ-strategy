@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { josa } from '../content/lines.ts';
-import { cityAge, cityStats, meets, placeName, stock, threats, vassalBlock, type CityState, type GameState, type Report } from '../core/sim.ts';
+import { cityAge, cityStats, meets, placeName, stock, threats, vassalBlock, weatherAt, type CityState, type GameState, type Report } from '../core/sim.ts';
 import { Prisoners } from './Captives.tsx';
 import { City } from './City.tsx';
 import { Tavern } from './Heroes.tsx';
@@ -28,9 +28,10 @@ export function App({ game }: { game: Game }) {
   const mine = Object.values(s.cities).filter(c => c.ownerId === s.playerFactionId);
   const last = s.reports[0]?.id;
   const taken = s.reports[0] && !s.reports[0].rounds.length && s.sites[s.reports[0].placeId] && seen !== last ? s.reports[0] : undefined, [enemy, ...more] = threats(s);
+  const band = enemy?.bandId ? 1 + more.filter(f => f.bandId === enemy.bandId).length : 1;
   // 보고 있는 동안 끝난 전투는 바로 장면으로 보여 준다. 꺼 둔 동안의 전투는 기록에서 볼 수 있다
   if (played !== last) { setPlayed(last); if (last && s.tick - s.reports[0]!.tick < 5 && !scene && !taken) setScene(s.reports[0]!); }
-  const city = mine.find(c => c.id === cityId) ?? mine[0]!;
+  const city = mine.find(c => c.id === cityId) ?? mine[0]!, sky = weatherAt(s, CONTENT, city.id);
 
   return (
     <main className="game">
@@ -42,13 +43,13 @@ export function App({ game }: { game: Game }) {
             {mine.length > 1
               ? <select aria-label="도시 선택" value={city.id} onChange={e => setCityId(e.target.value)}>{mine.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
               : <h1>{city.name}</h1>}
-            <span>{ageName(cityAge(s, CONTENT, city).id)}</span>
+            <span>{ageName(cityAge(s, CONTENT, city).id)} <span role="img" aria-label={`날씨 ${sky.name}`}>{sky.icon}</span></span>
             <button onClick={() => setInside(false)}>🗺️ 월드</button>
             <button onClick={() => setMenu(true)}>메뉴</button>
           </div>
         )}
         {game.saveFailed && <p className="alert" role="alert">저장하지 못했습니다. 아이폰의 저장 공간을 확인해 주세요. <button onClick={game.save}>다시 저장</button></p>}
-        {enemy && <p className="alert raid" role="alert">⚠️ 적 {enemy.name} Lv.{enemy.level}의 부대가 {josa(`${placeName(s, CONTENT, enemy.toId)}을(를)`)} {s.sites[enemy.toId] ? '차지하러' : '공격하러'} 옵니다 · {duration(enemy.arriveAt - s.tick)} 뒤{more.length > 0 && ` (그 밖에 ${more.length}부대)`} <button onClick={() => { setInside(false); setAim({ id: enemy.toId }); }}>가 보기</button></p>}
+        {enemy && <p className="alert raid" role="alert">⚠️ {band > 1 ? `적 ${band}개 성의 연합군이` : `적 ${enemy.name} Lv.${enemy.level}의 부대가`} {josa(`${placeName(s, CONTENT, enemy.toId)}을(를)`)} {s.sites[enemy.toId] ? '차지하러' : '공격하러'} 옵니다 · {duration(enemy.arriveAt - s.tick)} 뒤{more.length >= band && ` (그 밖에 ${more.length + 1 - band}부대)`} <button onClick={() => { setInside(false); setAim({ id: enemy.toId }); }}>가 보기</button></p>}
         {taken && <p className="alert raid" role="alert">지키는 부대가 없어 {josa(`${taken.title}을(를)`)} 적에게 빼앗겼습니다. <button onClick={() => setSeen(last)}>확인</button></p>}
         {s.freeHire && city.tavern && !tavern && <p className="alert" role="status">🍺 선술집에 영웅 {city.tavern.offers.length}명이 찾아왔습니다. 첫 영웅은 무료입니다. <button onClick={() => setTavern(true)}>영웅 고르기</button></p>}
         {game.notice && <p className="alert" role="status">{game.notice} <button onClick={game.dismiss}>확인</button></p>}
@@ -65,7 +66,7 @@ export function App({ game }: { game: Game }) {
 function Resources({ state, city, inside }: { state: GameState; city: CityState; inside: boolean }) {
   const room = cityStats(state, CONTENT, city).popCap ?? 0;
   const all = stock(state, city);
-  return <ul className="resources" aria-label="가진 자원">{CONTENT.resources.filter(r => meets(state, CONTENT, city, { type: 'age', id: r.ageId }) || (all[r.id] ?? 0) > 0).map(r => <li key={r.id} aria-label={`${r.name} ${short(all[r.id] ?? 0)}`}><span aria-hidden="true"><Icon of={r} /></span><b>{short(all[r.id] ?? 0)}</b></li>)}{inside && <li aria-label={`인구 ${num(city.population)}, 최대 ${num(room)}`}><span aria-hidden="true">👥</span><b className={city.population >= room ? 'short' : ''}>{short(city.population)}</b></li>}</ul>;
+  return <ul className="resources" aria-label="가진 자원">{CONTENT.resources.filter(r => !CONTENT.recipes.some(x => x.id === r.id)).filter(r => meets(state, CONTENT, city, { type: 'age', id: r.ageId }) || (all[r.id] ?? 0) > 0).map(r => <li key={r.id} aria-label={`${r.name} ${short(all[r.id] ?? 0)}`}><span aria-hidden="true"><Icon of={r} /></span><b>{short(all[r.id] ?? 0)}</b></li>)}{inside && <li aria-label={`인구 ${num(city.population)}, 최대 ${num(room)}`}><span aria-hidden="true">👥</span><b className={city.population >= room ? 'short' : ''}>{short(city.population)}</b></li>}</ul>;
 }
 
 /** 종족 목록. 누르면 고른 것을 알려 준다 */

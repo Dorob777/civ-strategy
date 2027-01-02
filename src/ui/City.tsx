@@ -4,6 +4,7 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import type { BuildingDef } from '../core/content.ts';
 import { buildBlock, cityAge, citySites, cityStats, cityTasks, lanesOf, levelOf, meets, openPlots, siteKind, stock, upgradeBlock, upkeep, type CityState, type GameState } from '../core/sim.ts';
+import { Governor, Mood } from './Care.tsx';
 import { Roster } from './Heroes.tsx';
 import { art, duration, Icon, Needs, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
@@ -21,7 +22,7 @@ export function City({ state, city, game }: Props) {
   return (
     <>
       <Village state={state} city={city} game={game} focus={focus} />
-        {tab === 'money' && page('재정', true, <Money state={state} city={city} />)}
+        {tab === 'money' && page('재정', true, <><Money state={state} city={city} /><Mood state={state} city={city} game={game} /><Governor state={state} city={city} game={game} /></>)}
         {tab === 'build' && page('건설', false, <Build state={state} city={city} game={game} onBuilt={() => { setTab(null); setFocus(Object.keys(city.buildings).at(-1)!); }} />)}
         {tab === 'heroes' && page('영웅', false, <Roster state={state} city={city} game={game} />)}
         {tab === 'troops' && page('병력', false, <Army state={state} city={city} game={game} />)}
@@ -34,6 +35,7 @@ export function City({ state, city, game }: Props) {
 /** 자원마다 창고 최대량, 가진 양, 시간당 수급량. 막대의 전체 길이가 최대량이다 */
 function Money({ state, city }: { state: GameState; city: CityState }) {
   const stats = cityStats(state, CONTENT, city), cap = stats.store ?? 0, all = stock(state, city), many = Object.values(state.cities).filter(c => c.ownerId === city.ownerId).length > 1;
+  const made = (id: string) => CONTENT.recipes.some(r => r.id === id);
   const cost = upkeep(state, CONTENT, city), people = city.population, room = stats.popCap ?? 0;
   const fields = (id: string) => citySites(state, city.id).filter(x => siteKind(state, CONTENT, x.id).resourceId === id);
   const row = (id: string, icon: ReactNode, name: string, have: number, max: number | null, rate: string, note = '') => (
@@ -45,8 +47,8 @@ function Money({ state, city }: { state: GameState; city: CityState }) {
   );
   return (
     <ul className="money">
-      {CONTENT.resources.filter(r => meets(state, CONTENT, city, { type: 'age', id: r.ageId }) || (all[r.id] ?? 0) > 0).map(r =>
-        row(r.id, <Icon of={r} />, r.name, city.resources[r.id] ?? 0, r.unlimited ? null : cap, r.id === 'ore' ? `약 ${(stats['find:ore'] ?? 0).toFixed(1)}/시간` : `+${num(stats[`produce:${r.id}`] ?? 0)}/시간`, [many && `모든 성을 합쳐 ${num(all[r.id] ?? 0)}`, fields(r.id).length > 0 && `월드맵의 ${siteKind(state, CONTENT, fields(r.id)[0]!.id).name} ${fields(r.id).length}곳에서 캐는 양 포함`, r.id === 'gold' && cost > 0 && `유지비로 생산 -${cost}%(성이 많고 첫 성에서 멀수록 늘고, 가진 금화는 줄지 않음)`].filter(Boolean).join(' · ')))}
+      {CONTENT.resources.filter(r => (!made(r.id) || levelOf(city, 'mill') > 0) && meets(state, CONTENT, city, { type: 'age', id: r.ageId }) || (all[r.id] ?? 0) > 0).map(r =>
+        row(r.id, <Icon of={r} />, r.name, city.resources[r.id] ?? 0, r.unlimited ? null : cap, made(r.id) ? '가공소' : r.id === 'ore' ? `약 ${(stats['find:ore'] ?? 0).toFixed(1)}/시간` : `+${num(stats[`produce:${r.id}`] ?? 0)}/시간`, [many && `모든 성을 합쳐 ${num(all[r.id] ?? 0)}`, fields(r.id).length > 0 && `월드맵의 ${siteKind(state, CONTENT, fields(r.id)[0]!.id).name} ${fields(r.id).length}곳에서 캐는 양 포함`, r.id === 'gold' && cost > 0 && `유지비로 생산 -${cost}%(성이 많고 첫 성에서 멀수록 늘고, 가진 금화는 줄지 않음)`].filter(Boolean).join(' · ')))}
       {row('people', '👥', '인구', people, room, `+${num(people >= room ? 0 : stats.popGrow ?? 0)}/시간`)}
     </ul>
   );
