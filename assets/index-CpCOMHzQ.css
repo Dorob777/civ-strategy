@@ -137,15 +137,11 @@ progress { flex-basis: 100%; width: 100%; height: 6px; margin-right: 8px; accent
 .shelf .poor { position: relative; border-color: #c4473a; background: #5a1f1a80; }
 .shelf .poor .pic { opacity: .55; filter: sepia(1) saturate(4) hue-rotate(-45deg); }
 .roster { display: grid; gap: 10px; }
-.roster button { --grade: #b9c2b4; display: flex; gap: 12px; align-items: center; width: 100%; padding: 8px; text-align: left; }
+.roster button { display: flex; gap: 12px; align-items: center; width: 100%; padding: 8px; text-align: left; }
 .roster button > span { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .town { display: grid; gap: 8px; padding: 12px; border: 2px solid var(--accent); border-radius: 14px; }
 .town > div { display: flex; gap: 12px; align-items: center; }
 .roster img { width: 78px; height: 84px; flex: none; object-fit: cover; object-position: top; border: 3px solid var(--grade); border-radius: 12px; background: #0d1512; box-shadow: 0 0 10px color-mix(in srgb, var(--grade) 45%, #0000); }
-.roster .g2 { --grade: #8fd47a; }
-.roster .g3 { --grade: #7db9ff; }
-.roster .g4 { --grade: #cf9bff; }
-.roster .g5 { --grade: #ffb84d; }
 .roster small.ready { color: var(--ready); }
 .away { color: var(--accent); }
 .troops { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -167,8 +163,10 @@ progress { flex-basis: 100%; width: 100%; height: 6px; margin-right: 8px; accent
 .pic { width: 64px; height: 56px; object-fit: contain; flex: none; }
 
 .heroes { display: grid; gap: 10px; }
-.hero { --grade: #b9c2b4; display: grid; grid-template-columns: 84px 1fr; gap: 8px 12px; padding: 10px; border: 2px solid var(--grade); border-radius: 14px; background: var(--panel); }
+.hero { display: grid; grid-template-columns: 84px 1fr; gap: 8px 12px; padding: 10px; border: 2px solid var(--grade); border-radius: 14px; background: var(--panel); }
 .hero > :nth-child(n + 3) { grid-column: 1 / -1; }
+/* 등급의 색. 1등급은 :where라 g2~g6이 이긴다 */
+:where(.roster button, .hero, .item, .hall button, .heropage) { --grade: #b9c2b4; }
 .g2 { --grade: #8fd47a; }
 .g3 { --grade: #7db9ff; }
 .g4 { --grade: #cf9bff; }
@@ -212,12 +210,8 @@ nav span { font-size: 28px; line-height: 1.2; }
 .g6 { --grade: #ff7d6b; }
 .grade { color: var(--grade); }
 .items { display: grid; gap: 8px; }
-.item { --grade: #b9c2b4; display: grid; grid-template-columns: 56px 1fr; gap: 6px 12px; align-items: center; padding: 8px 10px; border: 2px solid var(--grade); border-radius: 12px; background: var(--panel); }
-.item.g2 { --grade: #8fd47a; }
-.item.g3 { --grade: #7db9ff; }
-.item.g4 { --grade: #cf9bff; }
-.item.g5 { --grade: #ffb84d; }
-.item.g6 { --grade: #ff7d6b; box-shadow: 0 0 14px #ff7d6b88; }
+.item { display: grid; grid-template-columns: 56px 1fr; gap: 6px 12px; align-items: center; padding: 8px 10px; border: 2px solid var(--grade); border-radius: 12px; background: var(--panel); }
+.item.g6 { box-shadow: 0 0 14px #ff7d6b88; }
 .item > img { width: 56px; height: 56px; object-fit: contain; }
 .item > :nth-child(n + 3) { grid-column: 1 / -1; }
 .options { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 14px; }
@@ -388,11 +382,6 @@ summary { padding: 6px 0; font-weight: 700; cursor: pointer; }
 
 /* 나라마다 늘어놓은 영웅들 */
 .hall { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
-.hall button, .heropage { --grade: #b9c2b4; }
-.hall .g2, .heropage.g2 { --grade: #8fd47a; }
-.hall .g3, .heropage.g3 { --grade: #7db9ff; }
-.hall .g4, .heropage.g4 { --grade: #cf9bff; }
-.hall .g5, .heropage.g5 { --grade: #ffb84d; }
 .hall button { display: grid; justify-items: center; width: 100%; padding: 4px 2px; border: 2px solid var(--grade); line-height: 1.3; }
 .hall img { width: 100%; height: 84px; object-fit: contain; object-position: bottom; }
 .hall :is(b, small) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
