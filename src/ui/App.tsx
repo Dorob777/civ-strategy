@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { josa } from '../content/lines.ts';
@@ -11,6 +11,8 @@ import { Word } from './Diplomacy.tsx';
 import { Scene } from './Scene.tsx';
 import { War } from './War.tsx';
 import { noteLevels } from './World.tsx';
+
+declare const __BUILT__: number; // 이 버전을 만든 때. vite.config.ts가 채운다
 
 export function App({ game }: { game: Game }) {
   useSyncExternalStore(game.subscribe, game.version);
@@ -49,6 +51,7 @@ export function App({ game }: { game: Game }) {
           </div>
         )}
         {game.saveFailed && <p className="alert" role="alert">저장하지 못했습니다. 아이폰의 저장 공간을 확인해 주세요. <button onClick={game.save}>다시 저장</button></p>}
+        <Update game={game} />
         {enemy && <p className="alert raid" role="alert">⚠️ {band > 1 ? `적 ${band}개 성의 연합군이` : `적 ${enemy.name} Lv.${enemy.level}의 부대가`} {josa(`${placeName(s, CONTENT, enemy.toId)}을(를)`)} {s.sites[enemy.toId] ? '차지하러' : '공격하러'} 옵니다 · {duration(enemy.arriveAt - s.tick)} 뒤{more.length >= band && ` (그 밖에 ${more.length + 1 - band}부대)`} <button onClick={() => { setInside(false); setAim({ id: enemy.toId }); }}>가 보기</button></p>}
         {taken && <p className="alert raid" role="alert">지키는 부대가 없어 {josa(`${taken.title}을(를)`)} 적에게 빼앗겼습니다. <button onClick={() => setSeen(last)}>확인</button></p>}
         {s.freeHire && city.tavern && !tavern && <p className="alert" role="status">🍺 선술집에 영웅 {city.tavern.offers.length}명이 찾아왔습니다. 첫 영웅은 무료입니다. <button onClick={() => setTavern(true)}>영웅 고르기</button></p>}
@@ -60,6 +63,24 @@ export function App({ game }: { game: Game }) {
       {menu && <Sheet title="메뉴" onClose={() => setMenu(false)}><Menu game={game} city={city} onDone={() => setMenu(false)} /></Sheet>}
     </main>
   );
+}
+
+/** 새 버전을 다 받았으면 알리고, 누르면 저장한 뒤 바로 바꾼다. 아이폰은 앱을 오래 살려 두어 저절로는 좀처럼 바뀌지 않는다 */
+function Update({ game }: { game: Game }) {
+  const [next, setNext] = useState<ServiceWorker | null>(null), sw = navigator.serviceWorker as ServiceWorkerContainer | undefined;
+  useEffect(() => {
+    const look = async () => setNext((await sw?.getRegistration())?.waiting ?? null);
+    const back = async () => { if (!document.hidden) await (await sw?.getRegistration())?.update().catch(() => {}); }; // 오프라인이면 다음에 다시 본다
+    const timer = setInterval(look, 5000);
+    document.addEventListener('visibilitychange', back);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', back); };
+  }, []);
+  return next && <p className="alert" role="status">새 버전을 받았습니다. 진행은 그대로 이어집니다. <button onClick={() => {
+    game.save();
+    if (game.saveFailed) return;
+    sw!.addEventListener('controllerchange', () => location.reload(), { once: true });
+    next.postMessage('go');
+  }}>새 버전으로 바꾸기</button></p>;
 }
 
 /** 가진 자원. 모든 성의 것을 더한 값이다. 성 안에서는 그 성의 인구도 보인다. 자세한 것은 재정 탭에 있다 */
@@ -88,6 +109,7 @@ function Menu({ game, city, onDone }: { game: Game; city: CityState; onDone: () 
       <h3>새 게임</h3>
       <NewGame game={game} label="처음부터 다시 시작" onDone={onDone} />
       <p role="status">{message}</p>
+      <p><small>이 버전을 만든 때: {new Date(__BUILT__).toLocaleString('ko')}</small></p>
     </>
   );
 }
