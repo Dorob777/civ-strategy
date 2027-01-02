@@ -28,7 +28,7 @@ test('게임 자료에 문제가 없고, 검사기가 잘못된 자료를 잡는
   bad.scenarios[0]!.cities[0]!.ageId = 'nope';
   bad.scenarios[0]!.cities[1]!.ownerId = 'ghost';
   bad.scenarios[0]!.cities[2]!.id = 'middle';
-  assert.equal(checkContent(bad).length, 4);
+  assert.equal(checkContent(bad).length, 6); // 시대의 순서가 틀리면 그 시대로 이어지는 병종 둘도 걸린다
 });
 
 test('core는 화면, 실제 시계, Math.random을 쓰지 않는다', () => {

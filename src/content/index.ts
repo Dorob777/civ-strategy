@@ -224,11 +224,11 @@ const site = (id: string, name: string, kindId: string, level: number, x: number
 const reserves = (base: number) => Array.from({ length: 20 }, (_, i) => { const perMinute = curve(base, 1.2, i + 1); return { perMinute, reserve: perMinute * 60 * (8 + (i + 1) / 2) }; });
 
 export const CONTENT: Content = {
-  version: '16',
+  version: '17',
   rules: {
     buildQueue: 3, buildPerAge: 2, refundStarted: 0.5, startPopulation: 80,
     village: VILLAGE,
-    researchQueue: 3, trainQueue: 2, slotPrices: { build: [3000, 15000].map(gold => ({ gold })), research: [1000, 3000, 8000, 20000, 45000, 90000, 180000].map(gold => ({ gold })) }, castleLevel: 1, castleAge: 10, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 1.5, faces: 6, heroesPerCity: 5, tavernOffers: 5, tavernSeconds: 4 * 3600, rerollFree: 3, rerollGold: 100, marketSeconds: 6 * 3600, marketSwing: 20, marketFee: 20,
+    researchQueue: 3, trainQueue: 2, slotPrices: { build: [3000, 15000].map(gold => ({ gold })), research: [1000, 3000, 8000, 20000, 45000, 90000, 180000].map(gold => ({ gold })) }, castleLevel: 1, castleAge: 10, retreat: 0.3, captureKeep: 0.5, heroXp: 20, heroMaxLevel: 30, heroRatio: 1.5, faces: 9, heroesPerCity: 5, tavernOffers: 5, tavernSeconds: 4 * 3600, rerollFree: 3, rerollGold: 100, marketSeconds: 6 * 3600, marketSwing: 20, marketFee: 20,
     foreignSpeed: 60, pleaChance: 20, pleaMax: 3, pleaWait: 12 * 3600, pleaSeconds: { hunt: 2 * 3600, avenge: 6 * 3600 }, pleaFavor: { trade: 15, hunt: 20, avenge: 25, ransom: 30 }, pleaRefuse: 5, pleaFail: 10, tradeFavor: 10, tradeSeconds: 1800, proposeFavor: 30, offerFavor: 50, refuseFavor: 30, offerChance: 10, breakFavor: 30, breakChance: 3, fadeSeconds: 4 * 3600, allyMax: 20, leagueMin: 5, leagueShare: 15, leagueAid: 0.3, leagueAidMax: 5, vassalShare: 25, vassalAid: 0.3, vassalAidMax: 3, vassalFavor: 30, siteBack: 3600, siteCells: 40, upkeepCity: 2, upkeepFar: 50, upkeepMax: 30, eventChance: 15, realmHeal: 2 * 3600,
     foeChance: 30, foeMax: 4, foeSeconds: 2 * 3600, foeRaid: 30, foeSite: 30, hunterMax: 8, hunterSend: 4, wildCells: 20, wildLevels: 6, foeTown: 4, foeShare: 0.5, raidLoss: 15, wallBase: 100, wallLevel: 10, wallHit: 40, wallHeal: 5, shieldSeconds: 15 * 60, lossShare: 0.5, captiveChance: 50, woundShare: 0.5, healCost: 0.3, healTime: 0.5, scoutGold: 10, scoutSpeed: 90, scoutSeconds: 2 * 3600, scoutMax: 3,
     realmWars: 2, realmWarChance: 25, realmPactChance: 40, realmPactMax: 60, realmRise: 3, daySeconds: 30 * 60, sunBonus: 16, restFrom: 23, restTo: 7,
@@ -251,16 +251,16 @@ export const CONTENT: Content = {
   techs,
   // 병종의 수치는 임시다. 센 병종일수록 비싸고 오래 걸린다. 기병은 빠르고, 공성병기는 느리지만 공격이 가장 강하다. 균형은 node tools/war.ts와 tools/hunt.ts로 잰다
   units: [
-    { id: 'clubman', name: '곤봉병', icon: '🏏', ageId: 'primitive', buildingId: 'barracks', row: 'front', attack: 2, defense: 25, hp: 12, speed: 30, cost: { food: 20, wood: 5 }, time: 4, population: 1 },
-    { id: 'slinger', name: '투석병', icon: '🪨', ageId: 'primitive', buildingId: 'barracks', row: 'back', attack: 5, defense: 0, hp: 5, speed: 36, cost: { food: 15, wood: 5, stone: 10 }, time: 5, population: 1 },
-    { id: 'bronze-spearman', name: '청동 창병', icon: '🔱', ageId: 'bronze', buildingId: 'barracks', row: 'front', attack: 3, defense: 35, hp: 18, speed: 30, cost: { food: 35, wood: 10, metal: 12 }, time: 7, population: 1 },
-    { id: 'bronze-archer', name: '원시 궁병', icon: '🏹', ageId: 'bronze', buildingId: 'archery', row: 'back', attack: 8, defense: 0, hp: 7, speed: 36, cost: { food: 25, wood: 30, metal: 6 }, time: 8, population: 1 },
-    { id: 'chariot', name: '전차병', icon: '🛞', ageId: 'bronze', buildingId: 'stable', row: 'front', attack: 5, defense: 20, hp: 17, speed: 60, cost: { food: 50, wood: 40, metal: 15 }, time: 12, population: 1 },
-    { id: 'ram', name: '공성추', icon: '🪵', ageId: 'bronze', buildingId: 'workshop', row: 'back', attack: 10, defense: 0, hp: 7, speed: 18, cost: { wood: 80, stone: 40, metal: 20 }, time: 18, population: 1 },
-    { id: 'iron-swordsman', name: '철제 검병', icon: '🗡️', ageId: 'iron', buildingId: 'barracks', row: 'front', attack: 5, defense: 45, hp: 26, speed: 30, cost: { food: 60, wood: 15, metal: 35 }, time: 12, population: 1 },
-    { id: 'longbowman', name: '장궁병', icon: '🎯', ageId: 'iron', buildingId: 'archery', row: 'back', attack: 13, defense: 0, hp: 10, speed: 36, cost: { food: 45, wood: 60, metal: 18 }, time: 13, population: 1 },
-    { id: 'light-cavalry', name: '경기병', icon: '🐎', ageId: 'iron', buildingId: 'stable', row: 'front', attack: 8, defense: 30, hp: 25, speed: 60, cost: { food: 90, wood: 20, metal: 50 }, time: 20, population: 1 },
-    { id: 'catapult', name: '투석기', icon: '☄️', ageId: 'iron', buildingId: 'workshop', row: 'back', attack: 16, defense: 0, hp: 9, speed: 18, cost: { wood: 120, stone: 90, metal: 45 }, time: 28, population: 1 },
+    { id: 'clubman', name: '곤봉병', icon: '🏏', ageId: 'primitive', buildingId: 'barracks', row: 'front', attack: 2, defense: 25, hp: 12, speed: 30, cost: { food: 20, wood: 5 }, time: 4, population: 1, next: 'bronze-spearman' },
+    { id: 'slinger', name: '투석병', icon: '🪨', ageId: 'primitive', buildingId: 'barracks', row: 'back', attack: 5, defense: 0, hp: 5, speed: 36, cost: { food: 15, wood: 5, stone: 10 }, time: 5, population: 1, next: 'bronze-archer' },
+    { id: 'bronze-spearman', name: '청동 창병', icon: '🔱', ageId: 'bronze', buildingId: 'barracks', row: 'front', attack: 3, defense: 35, hp: 18, speed: 30, cost: { food: 35, wood: 10, metal: 12 }, time: 7, population: 1, next: 'iron-swordsman' },
+    { id: 'bronze-archer', name: '원시 궁병', icon: '🏹', ageId: 'bronze', buildingId: 'archery', row: 'back', attack: 8, defense: 0, hp: 7, speed: 36, cost: { food: 25, wood: 30, metal: 6 }, time: 8, population: 1, next: 'longbowman' },
+    { id: 'chariot', name: '전차병', icon: '🛞', ageId: 'bronze', buildingId: 'stable', row: 'front', attack: 5, defense: 20, hp: 17, speed: 60, cost: { food: 50, wood: 40, metal: 15 }, time: 12, population: 1, next: 'light-cavalry' },
+    { id: 'ram', name: '공성추', icon: '🪵', ageId: 'bronze', buildingId: 'workshop', row: 'back', attack: 10, defense: 0, hp: 7, speed: 18, cost: { wood: 80, stone: 40, metal: 20 }, time: 18, population: 1, next: 'catapult' },
+    { id: 'iron-swordsman', name: '철제 검병', icon: '🗡️', ageId: 'iron', buildingId: 'barracks', row: 'front', attack: 5, defense: 45, hp: 26, speed: 30, cost: { food: 60, wood: 15, metal: 35 }, time: 12, population: 1, next: 'legionary' },
+    { id: 'longbowman', name: '장궁병', icon: '🎯', ageId: 'iron', buildingId: 'archery', row: 'back', attack: 13, defense: 0, hp: 10, speed: 36, cost: { food: 45, wood: 60, metal: 18 }, time: 13, population: 1, next: 'elite-archer' },
+    { id: 'light-cavalry', name: '경기병', icon: '🐎', ageId: 'iron', buildingId: 'stable', row: 'front', attack: 8, defense: 30, hp: 25, speed: 60, cost: { food: 90, wood: 20, metal: 50 }, time: 20, population: 1, next: 'heavy-cavalry' },
+    { id: 'catapult', name: '투석기', icon: '☄️', ageId: 'iron', buildingId: 'workshop', row: 'back', attack: 16, defense: 0, hp: 9, speed: 18, cost: { wood: 120, stone: 90, metal: 45 }, time: 28, population: 1, next: 'ballista' },
     { id: 'legionary', name: '군단병', icon: '🛡️', ageId: 'empire', buildingId: 'barracks', row: 'front', attack: 7, defense: 58, hp: 36, speed: 30, cost: { food: 100, wood: 25, metal: 75 }, time: 20, population: 1 },
     { id: 'elite-archer', name: '정예 궁병', icon: '🏹', ageId: 'empire', buildingId: 'archery', row: 'back', attack: 20, defense: 0, hp: 14, speed: 36, cost: { food: 80, wood: 110, metal: 40 }, time: 21, population: 1 },
     { id: 'heavy-cavalry', name: '중기병', icon: '🏇', ageId: 'empire', buildingId: 'stable', row: 'front', attack: 12, defense: 40, hp: 35, speed: 54, cost: { food: 150, wood: 35, metal: 110 }, time: 32, population: 1 },

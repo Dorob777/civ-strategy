@@ -216,7 +216,7 @@ test('시대와 병종을 자료로만 더해도 진행 중이던 저장에서 �
   const more = structuredClone(C);
   more.ages.push({ id: 'star', order: 50, name: '별', nation: step(10, { type: 'age', id: 'empire' }), city: step(10) });
   more.ages.push({ id: 'copper', order: 15, name: '구리', nation: step(10), city: step(10) }); // 이미 있는 시대 사이에 끼운다
-  more.units.push({ ...more.units[0]!, id: 'star-guard', ageId: 'star' });
+  more.units.push({ ...more.units[0]!, id: 'star-guard', ageId: 'star', next: undefined });
   assert.deepEqual(checkContent(more), []);
   const old = fresh();
   learn(old, 'farming', 'casting', 'smelting');

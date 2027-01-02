@@ -1,7 +1,7 @@
 /* 게임 상태와 규칙. 화면, 실제 시계, Math.random을 쓰지 않는다. 상태는 execute, tick, runClosed로만 바뀐다 */
 import { armyPower, nextRandom, resolveBattle, type BattleResult, type BattleUnit, type Power, type Side } from './battle.ts';
 import { unitName } from './content.ts';
-import type { AgeDef, Amounts, Content, Effect, MonsterDef, RealmDef, Requirement, ScenarioDef, SiteKindDef, Step, WorldDef } from './content.ts';
+import type { AgeDef, Amounts, Content, Effect, MonsterDef, RealmDef, Requirement, ScenarioDef, SiteKindDef, Step, UnitDef, WorldDef } from './content.ts';
 import { baseCap, classOf, gradeOf, heroPower, heroStats, recruit, roleStat, type HeroState, type Recruit } from './hero.ts';
 import { armsKind, enhanceStep, fits, gearSum, itemGrade, itemOdds, kindOf, rollItem, sellPrice, type Item, type OwnedItem } from './item.ts';
 import { bloc, freshWorld, mood, realmAge, realmHero, realmIncome, realmLevel, realmState, realmTroops, type News, type RealmState, type Why, type WorldState } from './realm.ts';
@@ -37,8 +37,8 @@ export interface CityState {
 interface TaskBase { id: string; cityId: string; startedAt: number | null; finishAt: number | null; paid: Amounts }
 /** at: 도시 안의 건물 이름 */
 export interface BuildTask extends TaskBase { kind: 'build'; buildingId: string; at: string; level: number }
-/** population: 훈련하려고 뺀 인구 */
-export interface TrainTask extends TaskBase { kind: 'train'; unitId: string; count: number; population: number }
+/** population: 훈련하려고 뺀 인구. from: 새로 뽑는 것이 아니라 바꾸는 중인 옛 병종 */
+export interface TrainTask extends TaskBase { kind: 'train'; unitId: string; count: number; population: number; from?: string }
 export interface ResearchTask extends TaskBase { kind: 'research'; techId: string }
 /** 나라가 새 시대를 여는 일. 나라마다 하나 */
 export interface NationTask extends TaskBase { kind: 'nation'; ageId: string }
@@ -111,6 +111,7 @@ export type Command =
   | { type: 'upgrade'; cityId: string; at: string } // 있는 건물을 올린다
   | { type: 'slot'; cityId: string; kind: Slot } // 건설이나 연구를 동시에 하나 더 할 수 있게 한다
   | { type: 'train'; cityId: string; unitId: string; count: number }
+  | { type: 'convert'; cityId: string; from: string; unitId: string; count: number }
   | { type: 'heal'; cityId: string; troops: Amounts }
   | { type: 'scout'; realmId: string } // 정찰병이 남은 가장 가까운 내 성에서 보낸다
   | { type: 'research'; cityId: string; techId: string }
@@ -375,7 +376,7 @@ export function taskName(state: GameState, content: Content, t: Task): string {
   const age = (id: string) => `${content.ages.find(a => a.id === id)!.name} 시대`;
   switch (t.kind) {
     case 'build': return `${content.buildings.find(b => b.id === t.buildingId)!.name} Lv.${t.level}`;
-    case 'train': return `${unitName(content, state.cities[t.cityId]!.raceId, t.unitId)} ${t.count}명`;
+    case 'train': { const name = (id: string) => unitName(content, state.cities[t.cityId]!.raceId, id); return `${t.from ? `${name(t.from)} → ` : ''}${name(t.unitId)} ${t.count}명`; }
     case 'heal': return `부상병 ${headcount(t.troops)}명 치료`;
     case 'research': return `${content.techs.find(x => x.id === t.techId)!.name} 연구`;
     case 'nation': return `나라의 ${age(t.ageId)}`;
@@ -473,16 +474,28 @@ const times = (cost: Amounts, n: number): Amounts => Object.fromEntries(Object.e
 /** 지금 동시에 할 수 있는 건설이나 연구의 수. 건설은 도시의 시대가 오를 때마다 늘고, 금화로 늘린 칸(slots)은 그대로 더해진다 */
 export const lanesOf = (state: GameState, content: Content, city: CityState, kind: Slot): number => city.slots[kind] + (kind === 'build' ? content.rules.buildPerAge * content.ages.filter(a => a.order < cityAge(state, content, city).order).length : 0);
 /** 지금 훈련할 수 없는 이유. 할 수 있으면 null */
-export function trainBlock(state: GameState, content: Content, city: CityState, unitId: string, count: number): string | null {
+export function trainBlock(state: GameState, content: Content, city: CityState, unitId: string, count: number, from?: string): string | null {
   const def = content.units.find(u => u.id === unitId);
   if (!def) return '없는 병종입니다';
-  if (!Number.isSafeInteger(count) || count < 1) return '훈련할 수를 정해 주세요';
+  if (from !== undefined && !olderUnits(content, unitId).some(u => u.id === from)) return '이 병종으로 바꿀 수 없습니다';
+  if (!Number.isSafeInteger(count) || count < 1) return `${from ? '바꿀' : '훈련할'} 수를 정해 주세요`;
+  if (from !== undefined && count > (own(city.troops, from) ?? 0)) return '병력이 부족합니다';
   if (!meets(state, content, city, { type: 'age', id: def.ageId })) return '아직 훈련할 수 없는 시대입니다';
   const hall = buildingDef(content, def.buildingId);
   if (!levelOf(city, hall.id)) return `${hall.name}을(를) 먼저 지어 주세요`;
   if (cityTasks(state, city.id, 'train').filter(t => laneOf(content, t) === `train:${hall.id}`).length >= content.rules.trainQueue) return '이 훈련소의 훈련 대기열이 가득 찼습니다';
-  if (city.population < def.population * count) return '인구가 부족합니다';
-  return shortage(state, content, city, times(def.cost, count));
+  if (from === undefined && city.population < def.population * count) return '인구가 부족합니다';
+  return shortage(state, content, city, times(from ? convertStep(content, from, unitId).cost : def.cost, count));
+}
+/** 이 병종으로 바꿀 수 있는 지난 시대의 병종들. 오래된 것부터 */
+export function olderUnits(content: Content, unitId: string): UnitDef[] {
+  const before = content.units.find(u => u.next === unitId);
+  return before ? [...olderUnits(content, before.id), before] : [];
+}
+/** 옛 병종 1명을 바꾸는 값과 시간: 새로 훈련할 때와의 차이. 새 병종에 덜 드는 자원은 돌려받지 않는다 */
+export function convertStep(content: Content, from: string, to: string): { cost: Amounts; time: number } {
+  const a = content.units.find(u => u.id === from)!, b = content.units.find(u => u.id === to)!;
+  return { cost: Object.fromEntries(Object.entries(b.cost).map(([id, n]) => [id, n - (a.cost[id] ?? 0)] as const).filter(([, n]) => n > 0)), time: b.time - a.time };
 }
 
 /** 병원에 남은 자리. 치료 중인 병사도 자리를 쓴다 */
@@ -846,7 +859,7 @@ function startNext(state: GameState, content: Content, cityId: string, lane: str
 export function baseTime(content: Content, t: Task): number {
   switch (t.kind) {
     case 'build': return content.buildings.find(b => b.id === t.buildingId)!.levels[t.level - 1]!.time;
-    case 'train': return content.units.find(u => u.id === t.unitId)!.time * t.count;
+    case 'train': return (t.from ? convertStep(content, t.from, t.unitId) : content.units.find(u => u.id === t.unitId)!).time * t.count;
     case 'heal': return healStep(content, t.troops).time;
     case 'research': return content.techs.find(x => x.id === t.techId)!.time;
     case 'nation': return ageOf(content, t.ageId).nation!.time;
@@ -1590,7 +1603,7 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
   if ('realmId' in cmd && (!other || actorId !== state.playerFactionId)) return fail('없는 성입니다');
 
   /** 비용을 내고 대기열에 넣는다 */
-  const order = (task: { kind: 'build'; buildingId: string; at: string; level: number } | { kind: 'train'; unitId: string; count: number; population: number }
+  const order = (task: { kind: 'build'; buildingId: string; at: string; level: number } | { kind: 'train'; unitId: string; count: number; population: number; from?: string }
     | { kind: 'heal'; troops: Amounts } | { kind: 'research'; techId: string } | { kind: 'nation' | 'age'; ageId: string }, cost: Amounts): Result => {
     pay(state, city, cost);
     const id = `t${state.nextId++}`;
@@ -1677,6 +1690,13 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
       const population = def.population * cmd.count;
       city.population -= population;
       return order({ kind: 'train', unitId: def.id, count: cmd.count, population }, times(def.cost, cmd.count));
+    }
+    case 'convert': {
+      const block = trainBlock(state, content, city, cmd.unitId, cmd.count, cmd.from);
+      if (block) return fail(block);
+      city.troops[cmd.from]! -= cmd.count;
+      if (!city.troops[cmd.from]) delete city.troops[cmd.from];
+      return order({ kind: 'train', unitId: cmd.unitId, count: cmd.count, population: 0, from: cmd.from }, times(convertStep(content, cmd.from, cmd.unitId).cost, cmd.count));
     }
     case 'heal': {
       const block = healBlock(state, content, city, cmd.troops);
@@ -1850,7 +1870,7 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
       const t = task!;
       const ratio = t.finishAt === null ? 1 : content.rules.refundStarted;
       for (const [id, n] of Object.entries(t.paid)) city.resources[id] = (city.resources[id] ?? 0) + Math.floor(n * ratio);
-      if (t.kind === 'train') city.population += t.population;
+      if (t.kind === 'train') { city.population += t.population; if (t.from) add(city.troops, { [t.from]: t.count }); }
       else if (t.kind === 'heal') add(city.wounded, t.troops);
       else if (t.kind === 'build') clear(city, t);
       delete state.tasks[t.id];

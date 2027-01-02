@@ -1,9 +1,11 @@
 import { test } from 'node:test';
+import { existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { CONTENT } from '../src/content/index.ts';
 import { BONES } from '../src/ui/bones.ts';
 import { CLASH, FINISH, LAST, STEP, fight, sample, type Fighter } from '../src/ui/fight.ts';
 import { ARMS, apply, pose, solve, type Act } from '../src/ui/rig.ts';
+import { bodyOf } from '../src/ui/puppet.ts';
 
 const FELL = FINISH + 1.7 * 0.42, one = (side: 0 | 1, falls: number, more: Partial<Fighter> = {}): Fighter => ({ side, ranged: false, beast: false, size: 1.8, reach: 1.15, falls, ...more });
 const casts: [string, (won: boolean) => Fighter[]][] = [
@@ -56,5 +58,9 @@ test('모든 무기에 저마다의 공격이 있고, 뼈의 길이는 그대로
 });
 
 test('모든 초상화에 맞는 전신 그림의 뼈대가 있다', () => {
-  for (const r of CONTENT.races) for (const s of ['m', 'f']) assert.equal(BONES[`${r.id}-${s}`]?.length, CONTENT.rules.faces, `${r.id}-${s}`);
+  for (const r of CONTENT.races) for (const s of ['m', 'f'] as const) {
+    const bodies = Array.from({ length: CONTENT.rules.faces }, (_, i) => bodyOf(r.id, s, i));
+    for (const { key, cell } of bodies) assert(BONES[key]?.[cell] && existsSync(`public/a-${key}.webp`), `${key} ${cell}`);
+    assert.equal(new Set(bodies.map(b => b.key + b.cell)).size, CONTENT.rules.faces, '얼굴마다 몸이 다르다');
+  }
 });

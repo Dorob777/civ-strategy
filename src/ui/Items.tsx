@@ -5,7 +5,7 @@ import { CONTENT } from '../content/index.ts';
 import type { HeroState } from '../core/hero.ts';
 import { armsKind, enhanceStep, fits, itemGrade, itemName, itemPower, kindOf, optionMax, sellPrice, type Item, type OwnedItem } from '../core/item.ts';
 import { bag, enhanceBlock, heroItems, stock, type CityState, type GameState } from '../core/sim.ts';
-import { Confirm, num } from './parts.tsx';
+import { Confirm, num, Sheet } from './parts.tsx';
 
 const SLOTS = [['weapon', '무기'], ['helm', '투구'], ['armor', '갑옷'], ['boots', '장화'], ['ring', '반지'], ['amulet', '목걸이']] as const;
 const itemArt = (x: Item) => { const k = kindOf(CONTENT, x); return k.classId ? `w-${k.classId}.webp` : `i-${k.id}.webp`; };
@@ -27,7 +27,7 @@ export function ItemCard({ item, note, children }: { item: Item; note?: string; 
   );
 }
 
-/** 영웅의 장비 여섯 칸 */
+/** 영웅의 장비 여섯 칸. 누르면 그 자리에 입을 장비를 고르는 창이 뜬다 */
 export function Gear({ state, hero, game }: { state: GameState; hero: HeroState; game: Game }) {
   const [slot, setSlot] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -38,22 +38,21 @@ export function Gear({ state, hero, game }: { state: GameState; hero: HeroState;
   const now = worn.find(x => kindOf(CONTENT, x).slot === slot);
   return (
     <>
-      <h3>장비</h3>
       <div className="slots">
         {SLOTS.map(([id, name]) => {
           const x = worn.find(x => kindOf(CONTENT, x).slot === id);
-          return <button key={id} className={x ? `g${x.grade} filled` : ''} aria-pressed={slot === id} onClick={() => setSlot(slot === id ? null : id)}>{x ? <img src={itemArt(x)} alt="" /> : <span>＋</span>}<small>{name}{x?.plus ? ` +${x.plus}` : ''}</small></button>;
+          return <button key={id} className={x ? `g${x.grade} filled` : ''} aria-pressed={slot === id} onClick={() => { setError(''); setSlot(id); }}>{x ? <img src={itemArt(x)} alt="" /> : <span>＋</span>}<small>{name}{x?.plus ? ` +${x.plus}` : ''}</small></button>;
         })}
       </div>
-      {away && <p><small>행군 중에는 장비를 바꿀 수 없습니다.</small></p>}
-      {slot && (
+      {slot && <Sheet title={`${hero.name}의 ${SLOTS.find(([id]) => id === slot)![1]}`} onClose={() => setSlot(null)}>
+        {away && <p><small>행군 중에는 장비를 바꿀 수 없습니다.</small></p>}
         <ul className="items">
           {now && <ItemCard item={now} note="입고 있음"><button disabled={away} onClick={() => equip(now.id, null)}>벗기</button></ItemCard>}
           {list.map(x => <ItemCard key={x.id} item={x}><button className="primary" disabled={away} onClick={() => equip(x.id, hero.id)}>{now ? '바꿔 입기' : '입기'}</button></ItemCard>)}
           {!list.length && <li><small>보관함에 이 자리에 맞는 장비가 없습니다. 몬스터를 사냥하거나 상점에서 구하세요.</small></li>}
         </ul>
-      )}
-      <p className="short" role="status">{error}</p>
+        <p className="short" role="status">{error}</p>
+      </Sheet>}
     </>
   );
 }

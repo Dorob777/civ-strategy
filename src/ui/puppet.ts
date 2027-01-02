@@ -1,10 +1,22 @@
 /* 영웅 인형: 그림 한 장을 팔, 다리, 몸으로 나누어 겹치고 뼈대(rig.ts)를 따라 휘게 그린다. 전투 장면이 그 그림을 가져다 쓴다 */
+import type { Look } from '../core/sim.ts';
+import { BONES } from './bones.ts';
 import { ARMS, apply, solve, type Bones, type Dot, type Pose, type Solved } from './rig.ts';
 
-/** img: 영웅 여섯이 3칸 2줄로 선 그림, cell: 그 가운데 몇 번째, arms: 무기 아홉 개를 세로로 쌓은 그림 */
-export interface Doll { img: HTMLImageElement; cell: number; bones: Bones; arms: HTMLImageElement; classId: string }
+/** img: 영웅 여섯이 3칸 2줄로 선 그림, cell: 그 가운데 몇 번째, arms: 무기 아홉 개를 세로로 쌓은 그림, nock: 활 그림에서 시위를 거는 자리(px. 반대쪽 끝은 좌우 대칭) */
+export interface Doll { img: HTMLImageElement; cell: number; bones: Bones; arms: HTMLImageElement; classId: string; nock: Dot }
 /** 인형 하나가 차지하는 자리(영웅 그림 한 칸을 1로 본다): 무기를 높이 들어도 잘리지 않는 크기 */
 export const VIEW = { x: -0.8, y: -0.85, w: 2.95, h: 1.97 };
+/** 거친 종족은 검은 쇠 무기를, 나머지는 은빛 무기를 든다 */
+const DARK = ['orc', 'beast', 'demon', 'undead', 'dragon', 'darkelf'];
+export const load = (src: string) => new Promise<HTMLImageElement>(done => { const i = new Image(); i.onload = () => done(i); i.onerror = () => done(i); i.src = src; });
+/** 이 얼굴의 전신이 있는 그림과 칸. 얼굴 0~5는 a-종족-성별에, 6~8은 a-종족-x(윗줄 남자, 아랫줄 여자)에 있다 */
+export const bodyOf = (raceId: string, sex: 'm' | 'f', face: number): { key: string; cell: number } => face < 6 ? { key: `${raceId}-${sex}`, cell: face } : { key: `${raceId}-x`, cell: face - 6 + (sex === 'f' ? 3 : 0) };
+/** 이 영웅의 인형. arms: 직업과 다른 무기를 들었을 때 그 무기 */
+export async function dollOf({ raceId, sex, face = 0, classId, arms = classId }: Pick<Look, 'raceId' | 'sex' | 'face' | 'classId' | 'arms'>): Promise<Doll> {
+  const { key, cell } = bodyOf(raceId, sex, face), dark = DARK.includes(raceId), [img, sheet] = await Promise.all([load(`a-${key}.webp`), load(`arms-${dark ? 'dark' : 'light'}.webp`)]);
+  return { img, cell, bones: (BONES[key] ?? BONES['human-m']!)[cell]!, arms: sheet, classId: arms, nock: dark ? [45, 9] : [18, 18] };
+}
 const KINDS = Object.keys(ARMS), GRID = 30, MASK = 160, LAYERS = 6; // 겹: 0 왼팔, 1 왼다리, 2 오른다리, 3 몸, 4 오른팔, 5 왼손
 
 const soft = (v: number) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
@@ -79,13 +91,19 @@ export function stage(dolls: Doll[]): Stage | null {
         const v = view(px + Math.sin(t * 3.1 + y * 9) * loose * 0.1 - p.x * loose * 0.25, py + Math.sin(t * 2.3 + x * 7) * loose * 0.07); put[i * 6] = v[0]; put[i * 6 + 1] = v[1];
       });
       const quad = (a: Dot, b: Dot, half: number, box: [number, number, number, number], flip = false): number[] => { const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / long * half * (flip ? -1 : 1), ny = (b[0] - a[0]) / long * half * (flip ? -1 : 1); return [[a, -1, 0, 0], [b, -1, 1, 0], [a, 1, 0, 1], [b, -1, 1, 0], [b, 1, 1, 1], [a, 1, 0, 1]].flatMap(([q, k, u, v]) => { const [x, y] = q as Dot; return [...view(x + nx * (k as number), y + ny * (k as number)), box[0] + (u as number) * box[2], box[1] + (v as number) * box[3], -1, -1]; }); };
-      const row = Math.max(0, KINDS.indexOf(d.classId)), bow = !!arms.left, weapon = quad(s.butt, s.tip, arms.long * tall / 4, [0, (row + 0.004) / 9, 1, 0.992 / 9]), lines: number[] = [];
-      if (bow) { const back = arms.long * tall * 0.32, c = Math.cos(s.aim), i = Math.sin(s.aim), end = (q: Dot, k: number): Dot => [q[0] - c * back + (s.hand[0] - q[0]) * k, q[1] - i * back + (s.hand[1] - q[1]) * k], [u, v] = [end(s.tip, 0.02), end(s.butt, 0.02)], rest: Dot = [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2], k = Math.min(1, p.pull * 1.4), nock: Dot = [rest[0] + (s.other[0] - rest[0]) * k, rest[1] + (s.other[1] - rest[1]) * k];
-        lines.push(...quad(u, nock, 0.0022, [0, 0, 0, 0]), ...quad(nock, v, 0.0022, [0, 0, 0, 0])); if (p.pull > 0.3) lines.push(...quad(nock, [s.hand[0] + c * 0.1, s.hand[1] + i * 0.1], 0.0042, [0, 0, 0, 0])); }
+      const row = Math.max(0, KINDS.indexOf(d.classId)), bow = !!arms.left, weapon = bow ? [] : quad(s.butt, s.tip, arms.long * tall / 4, [0, (row + 0.004) / 9, 1, 0.992 / 9]), lines: number[] = [];
+      if (bow) {
+        // 활은 세로로 잘게 나누어 시위를 당긴 만큼 양 끝이 뒤로 휜다. 시위는 늘 활고자에 걸려 있다. 그림 한 칸은 512 x 256px이고 줌통의 가운데는 [256, 176]이다
+        const long = arms.long * tall, c = Math.cos(s.aim), i = Math.sin(s.aim), bent = Math.min(1, p.pull);
+        const on = (x: number, y: number): Dot => { const k = (x - 256) / 256, along = k / 2 * long * (1 - 0.07 * bent * k * k), front = ((y - 176) / 512 - 0.07 * bent * k * k) * long; return [s.hand[0] + i * along + c * front, s.hand[1] - c * along + i * front]; };
+        for (let n = 0; n < 16; n++) for (const [x, y] of [[0, 1], [1, 1], [0, 255], [1, 1], [1, 255], [0, 255]] as const) { const px = (n + x) * 32; weapon.push(...view(...on(px, y)), px / 512, (row + y / 256) / 9, -1, -1); }
+        const u = on(...d.nock), v = on(512 - d.nock[0], d.nock[1]), rest: Dot = [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2], k = Math.min(1, p.pull * 1.4), nock: Dot = [rest[0] + (s.other[0] - rest[0]) * k, rest[1] + (s.other[1] - rest[1]) * k];
+        lines.push(...quad(u, nock, 0.0026, [0, 0, 0, 0]), ...quad(nock, v, 0.0026, [0, 0, 0, 0])); if (p.pull > 0.3) lines.push(...quad(nock, [s.hand[0] + c * 0.1, s.hand[1] + i * 0.1], 0.0042, [0, 0, 0, 0]));
+      }
       for (const [vx, vy, vw, vh, black] of [[n * w, h / 4, w, h, 0], [n * w / 4, 0, w / 4, h / 4, 1]] as const) {
         gl.viewport(vx, vy, vw, vh); gl.uniform1f(dark, black); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, d.mask); gl.activeTexture(gl.TEXTURE0);
         const body = (...layers: number[]) => { gl.bindTexture(gl.TEXTURE_2D, d.tex); gl.uniform4f(tint, 0, 0, 0, 0); gl.bufferData(gl.ARRAY_BUFFER, put, gl.DYNAMIC_DRAW); for (const l of layers) gl.drawArrays(gl.TRIANGLES, d.parts[l]!.from, d.parts[l]!.count); };
-        const arm = () => { gl.bindTexture(gl.TEXTURE_2D, d.armsTex); gl.uniform4f(tint, 0, 0, 0, 0); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(weapon), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, 6); if (lines.length) { gl.uniform4f(tint, 0.86, 0.82, 0.7, 1); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, lines.length / 6); } };
+        const arm = () => { gl.bindTexture(gl.TEXTURE_2D, d.armsTex); gl.uniform4f(tint, 0, 0, 0, 0); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(weapon), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, weapon.length / 6); if (lines.length) { gl.uniform4f(tint, 0.86, 0.82, 0.7, 1); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, lines.length / 6); } };
         if (bow) { arm(); body(0, 1, 2, 3, 4); } else { body(0, 1, 2, 3); arm(); if (p.grip > 0.5) body(5); body(4); }
       }
       return s;

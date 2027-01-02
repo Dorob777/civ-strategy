@@ -9,7 +9,8 @@ import { realmLevel, realmState } from '../core/realm.ts';
 import { allied, friendly, vassals, bounty, campOf, foeHome, garrison, headcount, isNight, lossRate, marchBlock, lordFace, marchTime, breed, monster, monsters as beasts, ownerOf, placeName, position, powers, preyAt, rallyBlock, realm, recallBlock, respawnIn, scenario, seen, siege, siteGone, siteKind, siteLeft, siteSeconds, sunPower, troopCap, armyRace, winChance, type FoeState, type GameState, type March, type Report, type SiteState } from '../core/sim.ts';
 import { League, pleaText, Realm, Scout } from './Diplomacy.tsx';
 import { Annals } from './Events.tsx';
-import { face, Hero, HeroDetail } from './Heroes.tsx';
+import { face, Hall, Hero } from './Heroes.tsx';
+import { HeroPage } from './HeroPage.tsx';
 import { ItemCard } from './Items.tsx';
 import { amountText, art, castleArt, duration, num, Pic, Sheet, troopText, Unit, Wall } from './parts.tsx';
 import { Amount } from './Train.tsx';
@@ -21,8 +22,9 @@ export function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, on
   const [report, setReport] = useState<Report | null>(null);
   const [heroId, setHeroId] = useState<string | null>(null);
   const [picked, setPicked] = useState<'hero' | string | null>(null); // 지도 위에 고를 것을 띄운 영웅이나 성이나 몬스터나 적 부대
-  const [sheet, setSheet] = useState<'find' | 'news' | 'league' | 'hero' | null>(null);
+  const [sheet, setSheet] = useState<'find' | 'news' | 'league' | 'heroes' | null>(null);
   const [error, setError] = useState('');
+  const [detail, setDetail] = useState(false); // 고른 영웅의 전체 화면. 영웅 목록 위에 뜬다
   const me = state.playerFactionId;
   const spot = (id: string) => position(state, CONTENT, id);
   const [focus, setFocus] = useState<Point & { n: number }>(() => ({ ...spot(cityId), n: 0 }));
@@ -47,7 +49,7 @@ export function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, on
     at: spot(castle.id), content: <><small>🧱 {siege(state, CONTENT, castle.id).left}/{siege(state, CONTENT, castle.id).max}{siege(state, CONTENT, castle.id).shield > 0 && ` · 🛡️ ${duration(siege(state, CONTENT, castle.id).shield)}`}</small><button className="primary" onClick={() => onEnter(castle.id)}>🚪 들어가기</button>
       {Object.values(state.heroes).some(h => h.ownerId === me && h.cityId !== null && h.cityId !== castle.id) && <button onClick={() => attack(castle.id)}>병력 보내기</button>}</>,
   } : picked === 'hero' && hero ? {
-    at: heroSpot(state, hero), content: <><button className="primary" onClick={() => { pick(null); setSheet('hero'); }}>상태 보기</button>
+    at: heroSpot(state, hero), content: <><button className="primary" onClick={() => { pick(null); setDetail(true); }}>상태 보기</button>
       {hero.cityId === null && <button disabled={!!blocked} onClick={() => { const r = game.command({ type: 'recall', heroId: hero.id }); if (r.ok) pick(null); else setError(r.reason); }}>{blocked ? '돌아오는 중' : '회군하기'}</button>}{campOf(state, hero.id) && <small>다른 곳을 누르면 이어서 보낼 수 있습니다</small>}{error && <small className="short" role="status">{error}</small>}</>,
   } : enemy ? {
     at: spot(enemy), content: <><b>{placeName(state, CONTENT, enemy)}</b><div className="pick"><button className="primary" disabled={!!stop} onClick={() => attack(enemy)}>공격</button><button className="primary" disabled={!!stop} onClick={() => attack(enemy, true)}>연합공격</button></div>
@@ -58,9 +60,10 @@ export function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, on
     <>
       <World state={state} busy={busy} focus={focus} heroId={heroId} bubble={bubble} onClear={() => pick(null)}
         onOpen={touch}
-        onHero={(h, near) => { setHeroId(h.id); pick('hero'); if (!near) look(heroSpot(state, h)); }}
+        onHero={h => { setHeroId(h.id); pick('hero'); }}
         tools={<>
           <button className="home" onClick={() => onEnter(cityId)}><span aria-hidden="true">🏰</span>성</button>
+          <button aria-label="영웅" onClick={() => setSheet('heroes')}><img src="hero-icon.webp" alt="" /></button>
           <button aria-label="찾아가기" onClick={() => setSheet('find')}>🔍</button>
           <button aria-label={`행군과 전투 기록${fresh ? ', 새 소식 있음' : ''}`} className={fresh ? 'fresh' : ''} onClick={() => { onRead(); setSheet('news'); }}>📜</button>
           <button aria-label="동맹과 연합" onClick={() => setSheet('league')}>🤝</button>
@@ -113,7 +116,8 @@ export function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, on
       )}
       {sheet === 'league' && <Sheet title="동맹과 연합" onClose={close}><League state={state} game={game} /></Sheet>}
       {sheet === 'find' && <Sheet title="찾아가기" onClose={close}><Find state={state} onGo={id => { close(); pick(null); look(spot(id)); }} /></Sheet>}
-      {sheet === 'hero' && hero && <Sheet title={hero.name} onClose={close}><HeroDetail key={hero.id} state={state} hero={hero} game={game} /></Sheet>}
+      {sheet === 'heroes' && <Sheet title="내 영웅" onClose={close}><Hall state={state} onPick={h => { setHeroId(h.id); setDetail(true); }} /></Sheet>}
+      {detail && hero && <HeroPage key={hero.id} state={state} hero={hero} game={game} onClose={() => setDetail(false)} onFind={() => { setDetail(false); close(); pick('hero'); look(heroSpot(state, hero)); }} />}
 
       {site && !target && (
         <Sheet title={placeName(state, CONTENT, site.id)} onClose={() => setOpen(null)}>

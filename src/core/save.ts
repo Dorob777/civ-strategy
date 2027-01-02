@@ -2,7 +2,7 @@
 import { STATS, type Content } from './content.ts';
 import { startHeroes } from './hero.ts';
 import { fits, kindOf, optionMax } from './item.ts';
-import { ANNALS, baseTime, laneOf, luckAt, newGame, ownerOf, position, realm, SCHEMA, scoutStep, settle, siteSeconds, startSlots, type GameState, type Annal } from './sim.ts';
+import { ANNALS, baseTime, laneOf, luckAt, newGame, olderUnits, ownerOf, position, realm, SCHEMA, scoutStep, settle, siteSeconds, startSlots, type GameState, type Annal } from './sim.ts';
 import { freshWorld, WHYS, type Why } from './realm.ts';
 
 export interface SaveFile { seq: number; savedAt: number; state: GameState }
@@ -315,7 +315,7 @@ export function checkState(s: any, content: Content): string[] {
     const only = t?.kind === 'build' ? `${t.cityId}/${t.at}` : t?.kind === 'research' ? `${faction?.id}/${t.techId}` : t?.kind === 'nation' ? `${faction?.id}/나라` : t?.kind === 'age' ? `${t.cityId}/시대` : id;
     const right = faction && !seen.has(only) && (
       t.kind === 'build' ? t.level <= maxLevel(t.buildingId) && t.level === (levelAt(t) ?? NaN) + 1
-      : t.kind === 'train' ? isUnit(t.unitId) && isInt(t.count) && t.count > 0 && isInt(t.population)
+      : t.kind === 'train' ? isUnit(t.unitId) && isInt(t.count) && t.count > 0 && isInt(t.population) && (t.from === undefined || olderUnits(content, t.unitId).some(u => u.id === t.from))
       : t.kind === 'heal' ? amounts(t.troops, isUnit) && Object.values<any>(t.troops).some(n => n > 0)
       : t.kind === 'research' ? isTech(t.techId) && !faction.techs.includes(t.techId)
       : t.kind === 'nation' ? order(t.ageId) > order(faction.ageId)

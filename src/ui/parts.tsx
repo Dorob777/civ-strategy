@@ -128,7 +128,7 @@ export function Tasks({ state, tasks, game, where }: { state: GameState; tasks: 
         return (
           <li key={t.id}>
             <span>{taskName(state, CONTENT, t)}<small>{where && `${state.cities[t.cityId]!.name} · `}{active ? `${duration(left)} 남음` : '순서 대기'}</small></span>
-            <Confirm label="취소" text={`${back}${t.kind === 'train' ? ' 인구는 모두 돌아옵니다.' : t.kind === 'heal' ? ' 부상병은 병원에 남습니다.' : ''} 취소할까요?`} yes="취소하기" no="계속하기"
+            <Confirm label="취소" text={`${back}${t.kind === 'train' ? t.from ? ' 병력은 옛 병종으로 돌아옵니다.' : ' 인구는 모두 돌아옵니다.' : t.kind === 'heal' ? ' 부상병은 병원에 남습니다.' : ''} 취소할까요?`} yes="취소하기" no="계속하기"
               onYes={() => { game.command({ type: 'cancelTask', taskId: t.id }); }} />
             {active && <progress max={total} value={total - left} aria-label="진행" />}
           </li>

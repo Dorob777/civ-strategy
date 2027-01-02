@@ -2,18 +2,28 @@
 import { useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
+import { NATIONS, nationOf } from '../content/names.ts';
 import { STATS } from '../core/content.ts';
 import { classOf, gradeOdds, gradeOf, heroPower, heroStats, roleOf, roleStat, type HeroState, type Recruit } from '../core/hero.ts';
-import { armsOf, cityHeroes, cityStats, gear, hireCost, housed, rerollCost, stock, troopCap, armyRace, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
+import { armsOf, cityHeroes, cityStats, gear, hireCost, housed, rerollCost, stock, troopCap, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
 import { Captives, Cinema, type Moment } from './Captives.tsx';
-import { Gear } from './Items.tsx';
-import { amountText, Confirm, duration, effectText, num, Sheet, Troops } from './parts.tsx';
+import { HeroPage } from './HeroPage.tsx';
+import { amountText, Confirm, duration, effectText, num } from './parts.tsx';
 import { heroDoing } from './World.tsx';
 
-const STAT = { str: '힘', dex: '민첩', vit: '체력', ene: '마력' };
+export const STAT = { str: '힘', dex: '민첩', vit: '체력', ene: '마력' };
 const WORK = { attack: '영웅 공격', defense: '영웅 방어', produce: '머무는 성의 생산', research: '머무는 성의 연구 속도', march: '행군 속도' };
 /** 영웅의 얼굴 그림. 0번은 번호가 없다 */
 export const face = (h: Pick<Recruit, 'raceId' | 'sex' | 'face'>) => `h-${h.raceId}-${h.sex}${h.face ? `-${h.face}` : ''}.webp`;
+
+/** 병력과 유형의 효과, 장비의 옵션, 경험치 */
+export function Perks({ state, hero }: { state: GameState; hero: HeroState | Recruit }) {
+  const job = classOf(CONTENT, hero), role = roleOf(CONTENT, hero), worn = gear(state, CONTENT, hero.id);
+  return (
+    <small>병력 효과: {effectText(job.effects)}<br />{CONTENT.options.some(o => !(o.id in STAT) && worn[o.id]) && <>장비 옵션: {CONTENT.options.filter(o => !(o.id in STAT) && worn[o.id]).map(o => `${o.name} +${worn[o.id]}${o.unit}`).join(' · ')}<br /></>}{role.name}: {(Object.keys(role.effects) as (keyof typeof WORK)[]).map(k => `${WORK[k]} +${roleStat(CONTENT, hero, k)}%`).join(' · ')}
+      {'ownerId' in hero && <><br />{hero.level >= CONTENT.rules.heroMaxLevel ? '최고 레벨' : `경험치 ${num(hero.xp)}/${num(xpNeeded(CONTENT, hero.level))}`} · 레벨마다 능력치 합 +{gradeOf(CONTENT, hero).perLevel}</>}</small>
+  );
+}
 
 /** 영웅 한 명의 모든 정보. children: 고르거나 고용하는 버튼 */
 export function Hero({ state, hero, children }: { state: GameState; hero: HeroState | Recruit; children?: ReactNode }) {
@@ -28,27 +38,30 @@ export function Hero({ state, hero, children }: { state: GameState; hero: HeroSt
         <p>공격 <b>{num(power.attack)}</b> · 방어 <b>{num(power.defense)}</b> · 병력 {num(cap)}명</p>
       </div>
       <dl>{STATS.map(s => <div key={s}><dt>{STAT[s]}</dt><dd>{stats[s]}</dd></div>)}</dl>
-      <small>병력 효과: {effectText(job.effects)}<br />{CONTENT.options.some(o => !(o.id in STAT) && worn[o.id]) && <>장비 옵션: {CONTENT.options.filter(o => !(o.id in STAT) && worn[o.id]).map(o => `${o.name} +${worn[o.id]}${o.unit}`).join(' · ')}<br /></>}{role.name}: {(Object.keys(role.effects) as (keyof typeof WORK)[]).map(k => `${WORK[k]} +${roleStat(CONTENT, hero, k)}%`).join(' · ')}
-        {'ownerId' in hero && <><br />{hero.level >= CONTENT.rules.heroMaxLevel ? '최고 레벨' : `경험치 ${num(hero.xp)}/${num(xpNeeded(CONTENT, hero.level))}`} · 레벨마다 능력치 합 +{gradeOf(CONTENT, hero).perLevel}</>}</small>
+      <Perks state={state} hero={hero} />
       {children}
     </li>
   );
 }
 
-/** 영웅 한 명의 상태. 성 밖에 있으면 함께 다니는 병력도 보인다. 영웅 탭과 월드맵에서 함께 쓴다 */
-export function HeroDetail({ state, hero, game }: { state: GameState; hero: HeroState; game: Game }) {
-  const army = Object.values(state.armies).find(a => a.heroId === hero.id);
-  return (
-    <>
-      <p className="doing"><Vital state={state} hero={hero} /><br /><small>{heroDoing(state, hero)}</small></p>
-      <ul className="heroes"><Hero state={state} hero={hero} /></ul>
-      <Gear state={state} hero={hero} game={game} />
-      {army && <><h3>함께 다니는 병력</h3><Troops troops={army.troops} race={armyRace(state, army)} /></>}
-    </>
-  );
+/** 내 모든 영웅을 나라마다 나란히 늘어놓는다 */
+export function Hall({ state, onPick }: { state: GameState; onPick: (h: HeroState) => void }) {
+  const heroes = Object.values(state.heroes).filter(h => h.ownerId === state.playerFactionId).sort((a, b) => b.grade - a.grade || b.level - a.level);
+  if (!heroes.length) return <p>아직 영웅이 없습니다. 성의 선술집에서 고용하세요.</p>;
+  return [...Object.keys(NATIONS), nationOf('')].map(n => [n, heroes.filter(h => nationOf(h.name) === n)] as const).filter(([, list]) => list.length).map(([n, list]) => (
+    <section key={n}>
+      <h3>{n} <small>{list.length}명</small></h3>
+      <ul className="hall">{list.map(h => (
+        <li key={h.id}><button className={`g${h.grade}`} onClick={() => onPick(h)}>
+          <img src={face(h)} alt={gradeOf(CONTENT, h).name} /><b>{h.name}</b><span>Lv.{h.level}</span>
+          <small className={h.cityId === null ? 'away' : 'ready'}>{h.cityId !== null ? state.cities[h.cityId]!.name : Object.values(state.armies).some(a => a.heroId === h.id && a.camped) ? '주둔' : '파견'}</small>
+        </button></li>
+      ))}</ul>
+    </section>
+  ));
 }
 /** HP는 전투에서 영웅이 버티는 힘(방어)이다. 전투력은 영웅 혼자의 공격과 방어의 합 */
-function Vital({ state, hero }: { state: GameState; hero: HeroState }) {
+export function Vital({ state, hero }: { state: GameState; hero: HeroState }) {
   const p = heroPower(CONTENT, hero, gear(state, CONTENT, hero.id));
   return <span className="vital">HP <b>{num(p.defense)}</b> · 전투력 <b>{num(p.attack + p.defense)}</b></span>;
 }
@@ -75,7 +88,7 @@ export function Roster({ state, city, game }: { state: GameState; city: CityStat
       </ul>
       {city.captives.length > 0 && <><h3>사로잡은 영웅</h3><Captives state={state} city={city} game={game} onMoment={setMoment} /></>}
       {moment && <Cinema {...moment} onClose={() => setMoment(null)} />}
-      {hero && <Sheet title={hero.name} onClose={() => setOpen(null)}><HeroDetail key={hero.id} state={state} hero={hero} game={game} /></Sheet>}
+      {hero && <HeroPage key={hero.id} state={state} hero={hero} game={game} onClose={() => setOpen(null)} />}
     </>
   );
 }

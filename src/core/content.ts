@@ -131,10 +131,10 @@ export interface Rules {
   enhanceOdds: number[]; // 그다음 단계마다의 성공 확률(%). 길이를 더한 것이 가장 높은 강화다
 }
 
-/** row: 앞줄이 살아 있는 동안 뒷줄은 다치지 않는다. defense: 체력에 더하는 %. speed: 1분에 가는 지도 거리. cost, time, population: 1명 기준. buildingId: 이 병종을 훈련하는 건물 */
+/** row: 앞줄이 살아 있는 동안 뒷줄은 다치지 않는다. defense: 체력에 더하는 %. speed: 1분에 가는 지도 거리. cost, time, population: 1명 기준. buildingId: 이 병종을 훈련하는 건물. next: 다음 시대에 이 병종을 잇는 병종 */
 export interface UnitDef {
   id: string; name: string; icon: string; ageId: string; buildingId: string; row: 'front' | 'back';
-  attack: number; defense: number; hp: number; speed: number; cost: Amounts; time: number; population: number;
+  attack: number; defense: number; hp: number; speed: number; cost: Amounts; time: number; population: number; next?: string;
 }
 export interface Growth { base: number; perLevel: number } // Lv.1의 값과 레벨마다 늘어나는 값
 export const STATS = ['str', 'dex', 'vit', 'ene'] as const;
@@ -320,6 +320,8 @@ export function checkContent(c: Content): string[] {
       if (!resources.has(id)) errors.push(`${u.id}: 없는 자원 "${id}"`);
       if (!integer(amount, 1)) errors.push(`${u.id}: 잘못된 비용 "${id}"`);
     }
+    const next = c.units.find(x => x.id === u.next), age = (id: string) => c.ages.find(a => a.id === id)?.order ?? 0;
+    if (u.next && !(next && next.row === u.row && next.time > u.time && age(next.ageId) > age(u.ageId) && c.units.filter(x => x.next === u.next).length === 1)) errors.push(`${u.id}: 잘못된 다음 병종 "${u.next}"`);
   }
   const roles = ids('영웅 유형', c.roles), races = ids('종족', c.races), classes = ids('직업', c.classes);
   const mixed = (where: string, effects: Effect[]) => {

@@ -4,10 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { CONTENT } from '../content/index.ts';
 import { headcount, breed, isNight, realm, type GameState, type Look, type Report } from '../core/sim.ts';
 import { BEAST, nearest, pack, posed, type Pack } from './beasts.ts';
-import { BONES } from './bones.ts';
 import { CLASH, FINISH, LAST, fight, sample, type Fight, type Frame } from './fight.ts';
 import { amountText, num } from './parts.tsx';
-import { stage, VIEW, type Doll, type Stage } from './puppet.ts';
+import { dollOf, load, stage, VIEW, type Doll, type Stage } from './puppet.ts';
 import { lunge, RAGE, rage } from './rage.ts';
 import { ARMS, blend, pose, solve, type Act, type Pose } from './rig.ts';
 import { landAt } from './World.tsx';
@@ -16,8 +15,6 @@ import { landAt } from './World.tsx';
 const TALL: Record<string, [number, number]> = { human: [1.8, 1.7], elf: [1.88, 1.76], darkelf: [1.82, 1.74], dwarf: [1.4, 1.32], orc: [2.15, 1.98], beast: [2.05, 1.8], dragon: [2.2, 2], angel: [1.95, 1.84], demon: [2.05, 1.88], undead: [1.88, 1.76] };
 /** 몬스터가 서 있을 때의 높이(m) */
 const BIG: Record<string, number> = { shark: 2, kraken: 2.5, serpent: 2.7, turtle: 1.7, croc: 1.7, pike: 1.5, slime: 1.3, wolf: 1.4, boar: 1.5, goblin: 1.3, spider: 1.9, skeleton: 1.8, troll: 3.2, golem: 3.8, salamander: 1.6, minotaur: 3, boss1: 2.2, boss2: 3.2, boss3: 4.2, boss4: 5, boss5: 3.2, boss6: 5.2, boss7: 2.8, boss8: 6.5, boss9: 7.5, boss10: 9 };
-/** 거친 종족은 검은 쇠 무기를, 나머지는 은빛 무기를 든다 */
-const DARK = ['orc', 'beast', 'demon', 'undead', 'dragon', 'darkelf'];
 const MAGIC: Record<string, string> = { frost: '#7fc4ff', curse: '#c57bff' };
 const FELL = FINISH + 1.7 * 0.42, SLOW = 0.5, DRAG = 0.38; // 마지막 공격이 닿는 때, 그 둘레에서 느리게 보이는 길이(초)와 빠르기
 const END = LAST + SLOW / DRAG - SLOW;
@@ -27,15 +24,14 @@ const warp = (s: number) => { const a = FELL - 0.2; return s < a ? s : s < a + S
 /** doll: 뼈대로 움직이는 영웅, flow: 몬스터 자세 사이의 움직임. reach: 무기가 닿는 거리(m) */
 interface Actor { img: HTMLImageElement; flow: HTMLImageElement | null; doll: Doll | null; side: 0 | 1; tall: number; reach: number; seed: number; falls: number; shot: string | null; name: string; /** 몬스터의 종류 */ art?: string; /** 물에 잠긴 몸이라 발밑 그늘이 없다 */ wet?: boolean }
 
-const load = (src: string) => new Promise<HTMLImageElement>(done => { const i = new Image(); i.onload = () => done(i); i.onerror = () => done(i); i.src = src; });
 const ease = (p: number) => { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); };
 
 /** 이 전투에 나오는 영웅과 몬스터. 병사는 그리지 않는다 */
 async function cast(state: GameState, r: Report): Promise<Actor[]> {
   const prey = breed(state, CONTENT, Object.keys(r.enemy)[0] ?? ''), list: Promise<Actor>[] = [];
   const hero = async (h: Look, side: 0 | 1, i: number, falls: number): Promise<Actor> => {
-    const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === 'm' ? 0 : 1] ?? 1.8, cell = h.face ?? 0, held = h.arms ?? h.classId, arms = ARMS[held] ?? ARMS.sword!, [img, sheet] = await Promise.all([load(`a-${key}.webp`), load(`arms-${DARK.includes(h.raceId) ? 'dark' : 'light'}.webp`)]);
-    return { img, flow: null, doll: { img, cell, bones: (BONES[key] ?? BONES['human-m']!)[cell]!, arms: sheet, classId: held }, side, tall, reach: 0.72 + arms.long * tall * 0.42, seed: i * 0.37 + side * 0.5, falls, shot: arms.shot ?? null, name: h.name };
+    const tall = TALL[h.raceId]?.[h.sex === 'm' ? 0 : 1] ?? 1.8, doll = await dollOf(h), arms = ARMS[doll.classId] ?? ARMS.sword!;
+    return { img: doll.img, flow: null, doll, side, tall, reach: 0.72 + arms.long * tall * 0.42, seed: i * 0.37 + side * 0.5, falls, shot: arms.shot ?? null, name: h.name };
   };
   // 영웅이 없는 성이나 자원지는 이름 없는 수비대장이 지킨다
   const guard = (raceId: string): Look => ({ name: '', raceId, sex: 'm', classId: 'sword', level: 1 }), ours = r.heroes.length ? r.heroes : [guard(r.raceId ?? state.factions[r.ownerId]!.raceId)];
