@@ -45,8 +45,9 @@ export function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, on
   // 적이 오는 곳을 보여 준다
   useEffect(() => { if (aim && exists(aim.id)) { look(spot(aim.id)); if (state.sites[aim.id]) setOpen(aim.id); else pick(aim.id); } }, [aim]);
   const blocked = hero && recallBlock(state, hero.id);
-  const bubble = castle ? {
-    at: spot(castle.id), content: <><small>🧱 {siege(state, CONTENT, castle.id).left}/{siege(state, CONTENT, castle.id).max}{siege(state, CONTENT, castle.id).shield > 0 && ` · 🛡️ ${duration(siege(state, CONTENT, castle.id).shield)}`}</small><button className="primary" onClick={() => onEnter(castle.id)}>🚪 들어가기</button>
+  const wall = castle && siege(state, CONTENT, castle.id);
+  const bubble = castle && wall ? {
+    at: spot(castle.id), content: <><small>🧱 {wall.left}/{wall.max}{wall.shield > 0 && ` · 🛡️ ${duration(wall.shield)}`}</small><button className="primary" onClick={() => onEnter(castle.id)}>🚪 들어가기</button>
       {Object.values(state.heroes).some(h => h.ownerId === me && h.cityId !== null && h.cityId !== castle.id) && <button onClick={() => attack(castle.id)}>병력 보내기</button>}</>,
   } : picked === 'hero' && hero ? {
     at: heroSpot(state, hero), content: <><button className="primary" onClick={() => { pick(null); setDetail(true); }}>상태 보기</button>

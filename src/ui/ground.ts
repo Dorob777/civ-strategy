@@ -47,13 +47,15 @@ export const CELL = 20, DRY = 95; // 땅을 재는 칸(px), 성과 몬스터의 
 /** data: 칸마다 [물가까지의 거리(px, 물속은 음수), 높이(0~1), 흐름 x, 흐름 y]. 흐름이 0이면 바다, 작으면 호수, 1이면 강이다 */
 export interface Field { w: number; h: number; data: Float32Array; water: (x: number, y: number) => number }
 
+/** 이 자리가 드는 칸의 번호 */
+const cellAt = (w: number, h: number, x: number, y: number) => Math.max(0, Math.min(h - 1, Math.round(y / CELL))) * w + Math.max(0, Math.min(w - 1, Math.round(x / CELL)));
 /** 세계의 물과 높낮이. spots: 지금과 나중에 무언가 설 수 있는 모든 자리(px). 이 자리들은 물에 잠기지 않는다 */
 export function survey(spots: Dot[], width: number, height: number): Field {
   const w = Math.ceil(width / CELL) + 1, h = Math.ceil(height / CELL) + 1, size = w * h, far = new Float32Array(size), data = new Float32Array(size * 4);
   const each = (x0: number, y0: number, x1: number, y1: number, f: (i: number, x: number, y: number) => void) => { for (let r = Math.max(0, Math.ceil(y0 / CELL)); r < h && r * CELL <= y1; r++) for (let c = Math.max(0, Math.ceil(x0 / CELL)); c < w && c * CELL <= x1; c++) f(r * w + c, c * CELL, r * CELL); };
   for (const [sx, sy] of spots) each(sx - 300, sy - 300, sx + 300, sy + 300, (i, x, y) => { far[i]! += Math.exp(-Math.hypot(x - sx, y - sy) / 40); });
   for (let i = 0; i < size; i++) far[i] = Math.min(300, -40 * Math.log(far[i]! + 1e-9)); // 가까운 자리들을 둥글게 이어 물가에 뾰족한 곳이 없게 한다
-  const cell = (x: number, y: number) => Math.max(0, Math.min(h - 1, Math.round(y / CELL))) * w + Math.max(0, Math.min(w - 1, Math.round(x / CELL))), near = (x: number, y: number) => far[cell(x, y)]!;
+  const cell = (x: number, y: number) => cellAt(w, h, x, y), near = (x: number, y: number) => far[cell(x, y)]!;
   // 바다: 세계의 둘레. 해안선이 들쭉날쭉해 만과 곶이 생긴다
   each(0, 0, width, height, (i, x, y) => {
     const rim = Math.min(x, y, width - x, height - y);
@@ -92,7 +94,7 @@ export function yard(river: Dot[], half: number, dry: Dot[], width: number, heig
     for (let n = 0; n + 1 < river.length; n++) { const [ax, ay] = river[n]!, dx = river[n + 1]![0] - ax, dy = river[n + 1]![1] - ay, long = Math.hypot(dx, dy) || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / long ** 2)), d = Math.hypot(x - ax - dx * t, y - ay - dy * t) - half; if (d < far) { far = d; fx = dx / long; fy = dy / long; } }
     data.set([Math.min(far, still), 0.5 + (soft(x, y, 500, 3) * 0.6 + soft(x, y, 210, 4) * 0.4 - 0.5) * Math.min(1, near(x, y, dry) / 200), ...(still < far ? [0.12, 0.05] : [fx, fy])], i * 4);
   }
-  return { w, h, data, water: (x, y) => data[(Math.max(0, Math.min(h - 1, Math.round(y / CELL))) * w + Math.max(0, Math.min(w - 1, Math.round(x / CELL)))) * 4]! };
+  return { w, h, data, water: (x, y) => data[cellAt(w, h, x, y) * 4]! };
 }
 
 export interface Tree { x: number; y: number; land: string; n: number; w: number; sway: number; flip: boolean }

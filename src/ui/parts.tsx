@@ -4,7 +4,7 @@ import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { art } from './art.ts';
 import { josa } from '../content/lines.ts';
-import { unitName, type Amounts, type Effect, type Requirement, type Step } from '../core/content.ts';
+import { unitName, type Amounts, type Effect, type Requirement, type ResourceDef, type Step } from '../core/content.ts';
 import { realmAge, realmLevel } from '../core/realm.ts';
 import { castleBonus, cityAge, cityStats, defence, lanesOf, levelOf, meets, realm, rushBlock, rushCost, seen, siege, slotPrice, stock, taskName, taskTime, type BuildTask, type Slot, type CityState, type GameState, type Task } from '../core/sim.ts';
 
@@ -29,10 +29,19 @@ export function Ask({ text, yes, no, onYes, onNo }: { text: string; yes: string;
   return <div className="ask" role="alert"><p>{josa(text)}</p><button className="danger" onClick={onYes}>{yes}</button><button onClick={onNo}>{no}</button></div>;
 }
 
-/** 아래에서 올라오는 창. 바깥을 누르면 닫힌다 */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** 처음 나올 때 다른 창보다 위에 뜨는 창 */
+export function useModal() {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); }, []);
+  return ref;
+}
+/** 드는 자원을 한 줄로 늘어놓는다. 모자란 것은 붉다 */
+export const Price = ({ cost, held, text }: { cost: Amounts; held: Amounts; text: (r: ResourceDef, n: number) => ReactNode }) => CONTENT.resources.filter(r => cost[r.id]).map(r => <span key={r.id} className={(held[r.id] ?? 0) < cost[r.id]! ? 'short' : ''}><Icon of={r} />{text(r, cost[r.id]!)}</span>);
+/** 하나에 드는 자원과 count개에 드는 자원 */
+export const Bill = ({ cost, held, count, unit }: { cost: Amounts; held: Amounts; count: number; unit: string }) => CONTENT.resources.filter(r => cost[r.id]).map(r => { const n = cost[r.id]!, ok = (held[r.id] ?? 0) >= n * Math.max(1, count); return <li key={r.id} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {r.name} {num(n * count)} <small>(1{unit}에 {n}, 보유 {num(held[r.id] ?? 0)})</small></li>; });
+/** 아래에서 올라오는 창. 바깥을 누르면 닫힌다 */
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useModal();
   return (
     <dialog ref={ref} aria-label={title} onClose={onClose} onClick={e => { if (e.target === ref.current) onClose(); }}>
       <div className="sheet">
@@ -144,7 +153,7 @@ export function Tasks({ state, tasks, game, where }: { state: GameState; tasks: 
 function Rush({ state, task, game }: { state: GameState; task: BuildTask; game: Game }) {
   const city = state.cities[task.cityId]!, cost = rushCost(CONTENT, task), held = stock(state, city), block = rushBlock(state, CONTENT, task);
   if (!levelOf(city, 'mill')) return null;
-  return <button className="rush" disabled={!!block} onClick={() => game.command({ type: 'rush', taskId: task.id })}>자재 투입 <small>남은 시간 -25% · {CONTENT.resources.filter(r => cost[r.id]).map(r => <span key={r.id} className={(held[r.id] ?? 0) < cost[r.id]! ? 'short' : ''}><Icon of={r} />{num(cost[r.id]!)} </span>)}</small></button>;
+  return <button className="rush" disabled={!!block} onClick={() => game.command({ type: 'rush', taskId: task.id })}>자재 투입 <small>남은 시간 -25% · <Price cost={cost} held={held} text={(_, n) => `${num(n)} `} /></small></button>;
 }
 
 /** 동시에 할 수 있는 건설이나 연구의 수와, 칸을 늘리는 단추 */

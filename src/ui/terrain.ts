@@ -102,8 +102,8 @@ void main() {
 function pattern(): Uint8Array {
   const N = NOISE, rnd = (i: number, j: number, n: number) => { let v = Math.imul(i + 1, 374761393) ^ Math.imul(j + 1, 668265263) ^ Math.imul(n + 1, 1274126177); v = Math.imul(v ^ v >>> 13, 1103515245); return ((v ^ v >>> 16) >>> 0) / 4294967296; };
   const cloud = (first: number, times: number, seed: number) => {
-    const out = new Float32Array(N * N); let sum = 0;
-    for (let o = 0, k = first, a = 1; o < times; o++, k *= 2, a *= 0.5) { sum += a; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const u = x * k / N, v = y * k / N, i = Math.floor(u), j = Math.floor(v), s = (u - i) ** 2 * (3 - 2 * (u - i)), t = (v - j) ** 2 * (3 - 2 * (v - j)), r = (i: number, j: number) => rnd(i % k, j % k, seed + o); out[y * N + x]! += a * ((r(i, j) * (1 - s) + r(i + 1, j) * s) * (1 - t) + (r(i, j + 1) * (1 - s) + r(i + 1, j + 1) * s) * t); } }
+    const out = new Float32Array(N * N);
+    for (let o = 0, k = first, a = 1; o < times; o++, k *= 2, a *= 0.5) { for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const u = x * k / N, v = y * k / N, i = Math.floor(u), j = Math.floor(v), s = (u - i) ** 2 * (3 - 2 * (u - i)), t = (v - j) ** 2 * (3 - 2 * (v - j)), r = (i: number, j: number) => rnd(i % k, j % k, seed + o); out[y * N + x]! += a * ((r(i, j) * (1 - s) + r(i + 1, j) * s) * (1 - t) + (r(i, j + 1) * (1 - s) + r(i + 1, j + 1) * s) * t); } }
     const lo = out.reduce((m, v) => Math.min(m, v)), hi = out.reduce((m, v) => Math.max(m, v)); return out.map(v => (v - lo) / (hi - lo));
   };
   const swell = cloud(6, 4, 1), large = cloud(4, 5, 20), fine = cloud(10, 4, 40), px = new Uint8Array(N * N * 4);

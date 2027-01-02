@@ -1121,6 +1121,11 @@ function lord(state: GameState, content: Content, def: RealmDef): Look & { face:
   return { name: pick(race.names[sex], 2), raceId: race.id, sex, classId: pick(race.classes, 3), level: realmLevel(state, def), face: lordFace(content, def.id) };
 }
 
+/** 저장된 난수를 이어서 쓴다. 빈 목록에서 고르면 undefined다 */
+const dice = (state: GameState) => {
+  const random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; };
+  return { random, pick: <T>(list: T[]) => list[Math.floor(random() * list.length)]! };
+};
 /** 들판에 나온 영웅을 이겼을 때 얻는 것: 레벨이 가장 가까운 몬스터의 두 배 */
 export function bounty(state: GameState, content: Content, foe: FoeState): MonsterDef {
   const like = scenario(state, content).monsters.filter(m => !m.boss).reduce((a, b) => Math.abs(b.level - foe.level) < Math.abs(a.level - foe.level) ? b : a);
@@ -1128,7 +1133,7 @@ export function bounty(state: GameState, content: Content, foe: FoeState): Monst
 }
 /** 한 시간마다: 가까운 성의 영웅이 부대를 이끌고 들판에 나온다 */
 function sally(state: GameState, content: Content) {
-  const { rules } = content, random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]!;
+  const { rules } = content, { random, pick } = dice(state);
   if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds)) return;
   const out = Object.values(state.foes), room = rules.foeMax - out.filter(f => f.goneAt === null && !breed(state, content, f.toId)).length;
   if (room <= 0 || random() * 100 >= rules.foeChance) return;
@@ -1160,7 +1165,7 @@ function sally(state: GameState, content: Content) {
 const HUNT_STEP = 1800;
 /** 한 시간마다: 내 성 둘레의 다른 성들이 자기 성에서 가까운, 이길 만한 몬스터를 사냥하러 나온다 */
 function forage(state: GameState, content: Content) {
-  const { rules } = content, random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
+  const { rules } = content, { random, pick } = dice(state);
   if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds)) return;
   const mine = Object.values(state.cities).filter(c => c.ownerId === state.playerFactionId), { world: w } = scenario(state, content);
   // 시작하는 땅의 몬스터는 플레이어가 처음 키울 영웅의 몫으로 남겨 둔다
@@ -1187,7 +1192,7 @@ function rise(state: GameState, content: Content) {
     delete state.slain[id];
     const { world: w, cities, realms, sites, monsters: all } = scenario(state, content), { rules } = content;
     if (!w) continue;
-    const random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]!, key = (p: Spot) => p.x * 1e4 + p.y /* 자리는 모두 1만보다 작은 정수다 */, far = (a: Spot, b: Spot) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2; // 견주기만 하므로 제곱 그대로 쓴다
+    const { random, pick } = dice(state), key = (p: Spot) => p.x * 1e4 + p.y /* 자리는 모두 1만보다 작은 정수다 */, far = (a: Spot, b: Spot) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2; // 견주기만 하므로 제곱 그대로 쓴다
     const spots = [...cities, ...realms, ...sites, ...all].filter(d => d.id !== id).map(d => position(state, content, d.id)), used = new Set(spots.map(key)), old = position(state, content, id);
     // 시작하는 땅에는 칸에 맞추지 않고 놓은 것들이 있어 거리를 잰다
     const def = breed(state, content, id)!, pool: Spot[] = def.water ? w.waters.filter(p => p.kind === def.water && !inside(w, p, state.origin, w.shore)) : w.cells;
@@ -1370,7 +1375,7 @@ function hunt(state: GameState, content: Content, group: ArmyState[], prey: Mons
       fulfil(state, content, 'hunt', prey.id);
       if (prey.boss && !state.annals.some(x => x.kind === 'boss' && x.a === prey.name)) note(state, 'boss', prey.name);
     }
-    const random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; };
+    const { random } = dice(state);
     const homes = group.map(a => state.cities[a.homeId]!);
     const bonus = Math.max(...parties.map(p => gear(state, content, p.hero.id).gold ?? 0));
     let gold = Math.round(prey.gold * (0.8 + random() * 0.4) * (100 + bonus) / 100);
@@ -1419,7 +1424,7 @@ export const bag = (state: GameState): OwnedItem[] => Object.values(state.items)
 const release = (state: GameState, content: Content, site: SiteState) => { for (const a of garrison(state, content, site.id)) goBack(state, content, a); Object.assign(site, { left: siteLeft(state, content, site), cityId: null, until: null }); };
 /** 다 캔 숲과 광산이 사라지고, 때가 되면 내 성 하나의 둘레 어딘가에 다른 레벨로 다시 생긴다. 시작한 곳에서 멀수록, 그 성의 중앙성이 높을수록 높은 레벨이 나온다 */
 function exhaust(state: GameState, content: Content) {
-  const { rules } = content, w = scenario(state, content).world, random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]!;
+  const { rules } = content, w = scenario(state, content).world, { random, pick } = dice(state);
   const far = (p: Spot, q: Spot) => Math.hypot(p.x - q.x, p.y - q.y);
   for (const x of Object.values(state.sites)) {
     if (x.until === null || x.until > state.tick) continue;
@@ -1535,7 +1540,7 @@ function guests(state: GameState, content: Content, city: CityState): Recruit[] 
 
 /** 한 시간마다: 연합장이 몫을 받고, 속국이 자원을 바치고, 동맹의 친밀도가 식고, 가까운 성이 동맹을 제안하거나 멀어진 동맹이 약속을 깬다 */
 function diplomacy(state: GameState, content: Content) {
-  const { rules } = content, chance = (percent: number) => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v * 100 < percent; };
+  const { rules } = content, { random } = dice(state), chance = (percent: number) => random() * 100 < percent;
   const lead = state.league && state.cities[state.league.cityId]!, rest = resting(state, content);
   // 몫은 연합장의 성에 먼저 담고, 차면 같은 주인의 다른 성에 담는다. 모든 창고가 차면 더 받지 못한다. 금화는 한도가 없다
   if (lead) stow(state, content, lead, leagueIncome(state, content));
@@ -1578,7 +1583,7 @@ function ask(state: GameState, content: Content, p: Pick<Plea, 'kind' | 'realmId
 }
 /** 한 시간마다: 가까운 성 하나가 요청을 보낸다. 요즘 나와 싸운 성은 부탁하지 않고, 들어줄 수 없는 것도 부탁하지 않는다 */
 function plead(state: GameState, content: Content) {
-  const { rules } = content, open = Object.values(state.pleas), random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]): T | undefined => list[Math.floor(random() * list.length)];
+  const { rules } = content, open = Object.values(state.pleas), { random, pick } = dice(state);
   if (resting(state, content) || random() * 100 >= rules.pleaChance) return;
   const home = Object.values(state.cities).find(c => c.ownerId === state.playerFactionId)!, best = Math.max(...Object.values(state.heroes).filter(h => h.ownerId === state.playerFactionId).map(h => h.level));
   const def = pick(around(state, content, home.id).slice(0, 12).filter(r => !own(state.world.lords, r.id) && !realmState(state, r.id).word && !open.some(p => p.realmId === r.id || p.targetId === r.id) && !state.reports.some(x => x.placeId === r.id)));
@@ -1625,7 +1630,7 @@ function settleEvent(state: GameState, content: Content, choice: number): Result
   if (!e) return fail('이미 지나간 일입니다');
   if (e.done) { state.event = null; return { ok: true }; }
   if (!x) return fail('고를 수 없습니다');
-  const scale = eventScale(state), cost = times(x.cost ?? {}, scale), block = shortage(state, content, home, cost), random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; };
+  const scale = eventScale(state), cost = times(x.cost ?? {}, scale), block = shortage(state, content, home, cost), { random } = dice(state);
   if (block) return fail(block);
   pay(state, home, cost);
   const won = x.chance === undefined || random() * 100 < x.chance;
@@ -1650,9 +1655,9 @@ const NEWS_MAX = 12;
 function tell(state: GameState, kind: News['kind'], a: string, b: string) { if (kind === 'hunt') state.world.news = state.world.news.filter((n, i, all) => n.kind !== 'hunt' || all.slice(0, i).filter(x => x.kind === 'hunt').length < 2); /* 잦은 사냥 소식이 다른 소식을 밀어내지 않게 한다 */ state.world.news.unshift({ tick: state.tick, kind, a, b }); state.world.news.splice(NEWS_MAX); }
 /** 한 시간마다: 다른 성끼리 이웃을 점령하고 동맹을 맺는다. 플레이어의 성과 동맹은 건드리지 않는다 */
 function rivalry(state: GameState, content: Content) {
-  const { rules } = content, w = state.world, random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
+  const { rules } = content, w = state.world, { random, pick } = dice(state);
   if (resting(state, content)) return;
-  const free = scenario(state, content).realms.filter(r => !own(state.cities, r.id));
+  const free = neutral(state, content);
   const beside = (r: RealmDef) => around(state, content, r.id).filter(x => x !== r).slice(0, 6);
   /** 이웃을 한 번 친다. 싸우고 남은 병력이 많은 쪽이 이기기 쉽다 */
   const attack = (a: RealmDef, b: RealmDef) => {

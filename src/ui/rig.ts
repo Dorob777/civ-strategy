@@ -1,4 +1,5 @@
 /* 전투 장면의 영웅을 움직이는 뼈대. 그림 한 장에 뼈를 심고, 손과 발의 자리만 정하면 팔꿈치와 무릎은 따라 굽는다. 동작은 이어진 곡선이라 어느 순간에도 중간 모습이 있다 */
+import { ease } from './paint.ts';
 export type Dot = [number, number];
 /** 그림 속 관절의 자리(칸의 가로세로를 1로 본 값). top: 정수리, foot: 땅. near: 보는 사람에게 가까운(오른쪽) 팔다리, far: 먼 쪽. arm: 어깨, 팔꿈치, 주먹. leg: 골반, 무릎, 발목 */
 export interface Bones { top: Dot; neck: Dot; hip: Dot; foot: number; near: { arm: [Dot, Dot, Dot]; leg: [Dot, Dot, Dot] }; far: { arm: [Dot, Dot, Dot]; leg: [Dot, Dot, Dot] } }
@@ -101,7 +102,7 @@ export function pose(classId: string, act: Act, t: number): Pose {
     }
     case 'fall': {
       // 먼저 무릎이 꺾이고 상체와 고개가 뒤늦게 가라앉는다
-      const drop = (start: number) => { const u = Math.max(0, Math.min(1, (age - start) / 0.33)); return u * u * (3 - 2 * u); };
+      const drop = (start: number) => ease((age - start) / 0.33);
       const k = drop(0), fold = drop(0.15), bounce = pulse(0.41, 0.055);
       return { ...g, x: -0.16 + 0.19 * k, y: 0.11 + 0.53 * k - 0.045 * bounce, lean: -26 + (78 + variant * 7) * fold, head: -12 + 41 * drop(0.23), arm: 117 - 65 * fold, reach: 0.69, aim: g.aim + (45 - g.aim) * fold, off: 20 + 93 * k, far: 0.69, grip: g.grip * (1 - fold), nx: -0.54, nr: 63 * k, fx: 0.34 };
     }

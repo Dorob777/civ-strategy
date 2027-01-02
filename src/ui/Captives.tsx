@@ -1,5 +1,5 @@
 /* 영웅을 맞이하는 장면과 처형 장면, 사로잡은 영웅의 처분 */
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { josa, oath } from '../content/lines.ts';
@@ -7,14 +7,13 @@ import { gradeOf, type Recruit } from '../core/hero.ts';
 import { housed, placeName, type CityState, type GameState } from '../core/sim.ts';
 import { Fallen } from './Events.tsx';
 import { face, Hero } from './Heroes.tsx';
-import { Ask, Sheet } from './parts.tsx';
+import { Ask, Sheet, useModal } from './parts.tsx';
 
 export interface Moment { kind: 'join' | 'death'; hero: Recruit; city: string }
 
 /** 몇 초 동안 화면 전체에 뜨는 장면. 처형은 그림자와 섬광으로만 암시한다 */
 export function Cinema({ kind, hero, city, onClose }: Moment & { onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); }, []);
+  const ref = useModal();
   const join = kind === 'join', { voice, text } = oath(hero.id, hero.name, city);
   return (
     <dialog ref={ref} className={`cinema ${kind} g${hero.grade}`} aria-label={join ? `${hero.name} 합류` : `${hero.name} 처형`} onClose={onClose}>

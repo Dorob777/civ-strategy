@@ -8,7 +8,8 @@ import { classOf, gradeOf, heroPower, heroStats, roleOf, type HeroState } from '
 import { armsOf, armyRace, gear, troopCap, xpNeeded, type GameState } from '../core/sim.ts';
 import { Perks, STAT } from './Heroes.tsx';
 import { Gear } from './Items.tsx';
-import { num, Troops } from './parts.tsx';
+import { fit } from './paint.ts';
+import { num, Troops, useModal } from './parts.tsx';
 import { dollOf, stage, VIEW, type Doll, type Stage } from './puppet.ts';
 import { blend, pose, type Act } from './rig.ts';
 import { heroDoing } from './World.tsx';
@@ -27,8 +28,7 @@ function Figure({ hero, arms }: { hero: HeroState; arms: string }) {
     let alive = true, frame = 0, dolls: Stage | null = null;
     const c = canvas.current!, g = c.getContext('2d')!, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const draw = (doll: Doll, t: number) => {
-      const dpr = Math.min(2.5, devicePixelRatio), W = c.clientWidth, H = c.clientHeight, { bones: b, img, cell } = doll;
-      if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+      const [dpr, W, H] = fit(c), { bones: b, img, cell } = doll;
       const k = Math.min(H * 0.6, W * 1.02) / (b.foot - b.top[1]), x = W * 0.26, y = H * 0.9; // k: 그림 한 칸의 크기. 발이 놓이는 자리
       g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
       g.fillStyle = '#0008'; g.beginPath(); g.ellipse(x, y, k * 0.24, k * 0.035, 0, 0, 7); g.fill();
@@ -50,8 +50,7 @@ function Figure({ hero, arms }: { hero: HeroState; arms: string }) {
 
 /** onFind: 월드맵에서 이 영웅이 있는 곳으로 간다 */
 export function HeroPage({ state, hero, game, onClose, onFind }: { state: GameState; hero: HeroState; game: Game; onClose: () => void; onFind?: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); }, []);
+  const ref = useModal();
   const army = Object.values(state.armies).find(a => a.heroId === hero.id), worn = gear(state, CONTENT, hero.id), stats = heroStats(CONTENT, hero, worn), power = heroPower(CONTENT, hero, worn);
   const arms = CONTENT.classes.find(c => c.id === armsOf(state, CONTENT, hero))!, need = xpNeeded(CONTENT, hero.level), top = hero.level >= CONTENT.rules.heroMaxLevel;
   return (

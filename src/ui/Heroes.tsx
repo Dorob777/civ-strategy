@@ -2,7 +2,6 @@
 import { useState, type ReactNode } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
-import { NATIONS, nationOf } from '../content/names.ts';
 import { STATS } from '../core/content.ts';
 import { classOf, gradeOdds, gradeOf, heroPower, heroStats, roleOf, roleStat, type HeroState, type Recruit } from '../core/hero.ts';
 import { armsOf, cityHeroes, cityStats, gear, hireCost, housed, rerollCost, stock, troopCap, xpNeeded, type CityState, type GameState } from '../core/sim.ts';
@@ -44,17 +43,19 @@ export function Hero({ state, hero, children }: { state: GameState; hero: HeroSt
   );
 }
 
-/** 내 모든 영웅을 나라마다 나란히 늘어놓는다 */
+/** 영웅이 속한 성. 밖에 나가 있으면 떠나온 성이다 */
+const homeOf = (state: GameState, h: HeroState) => h.cityId ?? Object.values(state.armies).find(a => a.heroId === h.id)!.homeId;
+/** 내 모든 영웅을 속한 성마다 나란히 늘어놓는다 */
 export function Hall({ state, onPick }: { state: GameState; onPick: (h: HeroState) => void }) {
   const heroes = Object.values(state.heroes).filter(h => h.ownerId === state.playerFactionId).sort((a, b) => b.grade - a.grade || b.level - a.level);
   if (!heroes.length) return <p>아직 영웅이 없습니다. 성의 선술집에서 고용하세요.</p>;
-  return [...Object.keys(NATIONS), nationOf('')].map(n => [n, heroes.filter(h => nationOf(h.name) === n)] as const).filter(([, list]) => list.length).map(([n, list]) => (
-    <section key={n}>
-      <h3>{n} <small>{list.length}명</small></h3>
+  return Object.values(state.cities).map(c => [c, heroes.filter(h => homeOf(state, h) === c.id)] as const).filter(([, list]) => list.length).map(([c, list]) => (
+    <section key={c.id}>
+      <h3>{c.name} <small>{list.length}명</small></h3>
       <ul className="hall">{list.map(h => (
         <li key={h.id}><button className={`g${h.grade}`} onClick={() => onPick(h)}>
           <img src={face(h)} alt={gradeOf(CONTENT, h).name} /><b>{h.name}</b><span>Lv.{h.level}</span>
-          <small className={h.cityId === null ? 'away' : 'ready'}>{h.cityId !== null ? state.cities[h.cityId]!.name : Object.values(state.armies).some(a => a.heroId === h.id && a.camped) ? '주둔' : '파견'}</small>
+          <small className={h.cityId === null ? 'away' : 'ready'}>{h.cityId !== null ? '대기' : Object.values(state.armies).some(a => a.heroId === h.id && a.camped) ? '주둔' : '파견'}</small>
         </button></li>
       ))}</ul>
     </section>
@@ -70,7 +71,7 @@ export function Vital({ state, hero }: { state: GameState; hero: HeroState }) {
 export function Roster({ state, city, game }: { state: GameState; city: CityState; game: Game }) {
   const [open, setOpen] = useState<string | null>(null);
   const [moment, setMoment] = useState<Moment | null>(null);
-  const heroes = Object.values(state.heroes).filter(h => h.ownerId === city.ownerId && (h.cityId ?? Object.values(state.armies).find(a => a.heroId === h.id)!.homeId) === city.id);
+  const heroes = Object.values(state.heroes).filter(h => h.ownerId === city.ownerId && homeOf(state, h) === city.id);
   const hero = heroes.find(h => h.id === open);
   return (
     <>

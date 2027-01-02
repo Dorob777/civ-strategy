@@ -6,7 +6,7 @@ import type { BuildingDef } from '../core/content.ts';
 import { buildBlock, cityAge, citySites, cityStats, cityTasks, lanesOf, levelOf, meets, openPlots, siteKind, stock, upgradeBlock, upkeep, type CityState, type GameState } from '../core/sim.ts';
 import { Governor, Mood } from './Care.tsx';
 import { Roster } from './Heroes.tsx';
-import { art, duration, Icon, Needs, num, Pic, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
+import { art, duration, Icon, Needs, num, Pic, Price, Sheet, short, Slots, Tasks, Troops, Wall } from './parts.tsx';
 import { canAdvance, Progress } from './Progress.tsx';
 import { Hospital, Train } from './Train.tsx';
 import { Building, Village } from './Village.tsx';
@@ -82,7 +82,7 @@ function Build({ state, city, game, onBuilt }: Props & { onBuilt: () => void }) 
     return (
       <li key={key}><button className={look} onClick={onClick}>
         <Pic src={art(d.id, race, cityAge(state, CONTENT, city).id)} /><b>{d.name}{level > 0 && ` Lv.${level}`}</b>
-        <small>{CONTENT.resources.filter(r => cost[r.id]).map(r => <span key={r.id} className={(held[r.id] ?? 0) < cost[r.id]! ? 'short' : ''}><Icon of={r} />{short(cost[r.id]!)}</span>)}</small>
+        <small><Price cost={cost} held={held} text={(_, n) => short(n)} /></small>
         <small>{note}</small>
       </button></li>
     );

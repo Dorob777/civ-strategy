@@ -2,6 +2,20 @@
 import { emissive } from './scatter.ts';
 
 type G = CanvasRenderingContext2D;
+/** 0과 1 사이를 천천히 출발해 천천히 멈추게 잇는다 */
+export const ease = (p: number) => { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); };
+/** 캔버스의 화소를 화면의 크기와 선명도에 맞춘다 */
+export function fit(c: HTMLCanvasElement) {
+  const dpr = Math.min(2.5, devicePixelRatio), W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  return [dpr, W, H] as const;
+}
+/** 셰이더 둘을 이어 쓸 준비를 한다. 기기가 못 만들면 null */
+export function program(gl: WebGL2RenderingContext, vert: string, frag: string): WebGLProgram | null {
+  const p = gl.createProgram()!; for (const [kind, text] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]] as const) { const s = gl.createShader(kind)!; gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s); }
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(p)); return null; }
+  gl.useProgram(p); return p;
+}
 /** 빈 캔버스 */
 export const sheet = (w: number, h: number): [HTMLCanvasElement, G] => { const c = document.createElement('canvas'); c.width = Math.ceil(w); c.height = Math.ceil(h); return [c, c.getContext('2d')!]; };
 

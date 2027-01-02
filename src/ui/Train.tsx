@@ -5,7 +5,7 @@ import { CONTENT } from '../content/index.ts';
 import { josa } from '../content/lines.ts';
 import { unitName, type Amounts } from '../core/content.ts';
 import { cityStats, cityTasks, convertStep, freeBeds, headcount, healBlock, healStep, laneOf, levelOf, meets, olderUnits, stock, taskTime, trainBlock, type CityState, type GameState } from '../core/sim.ts';
-import { building, duration, num, star, Tasks, Unit } from './parts.tsx';
+import { Bill, building, duration, num, star, Tasks, Unit } from './parts.tsx';
 
 /** 수를 밀거나 직접 적어 고른다 */
 export function Amount({ label, pic, value, max, onChange }: { label: string; pic?: React.ReactNode; value: number; max: number; onChange: (n: number) => void }) {
@@ -31,6 +31,7 @@ export function Train({ state, city, game, buildingId }: { state: GameState; cit
   const time = (n: number) => duration(taskTime(state, CONTENT, city, 'train', unit.time * n, buildingId));
   // 다음 시대에는 다른 훈련소에서 잇는 병종. 그 훈련소가 있어야 바꿀 수 있다
   const moved = CONTENT.units.flatMap(u => { const next = CONTENT.units.find(x => x.id === u.next); return u.buildingId === buildingId && city.troops[u.id] && next && next.buildingId !== buildingId && meets(state, CONTENT, city, { type: 'age', id: next.ageId }) ? [{ u, next }] : []; });
+  const older = olderUnits(CONTENT, unit.id).filter(u => city.troops[u.id]);
   return (
     <div className="queue">
       <h3>훈련 {tasks.length}/{CONTENT.rules.trainQueue}</h3>
@@ -42,14 +43,14 @@ export function Train({ state, city, game, buildingId }: { state: GameState; cit
       <p><small>{unit.row === 'front' ? '앞줄: 튼튼해서 뒷줄을 지킵니다.' : '뒷줄: 공격이 강하지만 앞줄이 무너지면 약합니다.'} 공격 {unit.attack} · 체력 {unit.hp} · 방어 {unit.defense}% · 빠르기 {unit.speed} · 1명에 {time(1)}</small></p>
       <Amount label={unitName(CONTENT, race, unit.id)} value={count} max={max} onChange={setWanted} />
       <ul className="needs">
-        {CONTENT.resources.filter(r => unit.cost[r.id]).map(r => { const n = unit.cost[r.id]!, ok = (held[r.id] ?? 0) >= n * Math.max(1, count); return <li key={r.id} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {r.name} {num(n * count)} <small>(1명에 {n}, 보유 {num(held[r.id] ?? 0)})</small></li>; })}
+        <Bill cost={unit.cost} held={held} count={count} unit="명" />
         <li>👥 인구 {num(unit.population * count)} <small>(남은 인구 {num(city.population)})</small></li>
         <li>⏱ {count ? time(count) : '-'}</li>
       </ul>
       <button className="primary" disabled={!!block} onClick={() => game.command({ type: 'train', cityId: city.id, unitId: unit.id, count })}>{num(count)}명 훈련하기</button>
       {block && <p className="short" role="status">{block}</p>}
-      {olderUnits(CONTENT, unit.id).some(u => city.troops[u.id]) && <><h3>{josa(`옛 병종을 ${unitName(CONTENT, race, unit.id)}(으)로 바꾸기`)}</h3><p><small>새로 훈련할 때와의 차액만 냅니다. 인구는 들지 않고, 바꾸는 동안에는 성을 지키거나 출정하지 못합니다.</small></p></>}
-      {olderUnits(CONTENT, unit.id).filter(u => city.troops[u.id]).map(u => <Convert key={u.id + unit.id} state={state} city={city} game={game} from={u.id} to={unit.id} />)}
+      {older.length > 0 && <><h3>{josa(`옛 병종을 ${unitName(CONTENT, race, unit.id)}(으)로 바꾸기`)}</h3><p><small>새로 훈련할 때와의 차액만 냅니다. 인구는 들지 않고, 바꾸는 동안에는 성을 지키거나 출정하지 못합니다.</small></p></>}
+      {older.map(u => <Convert key={u.id + unit.id} state={state} city={city} game={game} from={u.id} to={unit.id} />)}
       {moved.map(({ u, next }) => <p key={u.id} className={levelOf(city, next.buildingId) ? 'can' : ''}>{unitName(CONTENT, race, u.id)} {num(city.troops[u.id]!)}명은 {building(next.buildingId).name}{levelOf(city, next.buildingId) ? '에서' : '를 지으면 그곳에서'} {josa(`${unitName(CONTENT, race, next.id)}(으)로`)} 바꿀 수 있습니다.</p>)}
       <p><small>지금 이 성의 병력은 {num(headcount(city.troops))}명입니다. {building(buildingId).name}의 레벨을 올리면 이곳의 훈련이 빨라집니다.</small></p>
     </div>
@@ -66,7 +67,7 @@ function Convert({ state, city, game, from, to }: { state: GameState; city: City
       <p><Unit id={from} race={city.raceId} /><b aria-hidden="true">→</b><Unit id={to} race={city.raceId} /><span>{name(from)} <small>성에 {num(city.troops[from] ?? 0)}명</small></span></p>
       <Amount label={name(from)} value={count} max={max} onChange={setWanted} />
       <ul className="needs">
-        {CONTENT.resources.filter(r => cost[r.id]).map(r => { const n = cost[r.id]!, ok = (held[r.id] ?? 0) >= n * Math.max(1, count); return <li key={r.id} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {r.name} {num(n * count)} <small>(1명에 {n}, 보유 {num(held[r.id] ?? 0)})</small></li>; })}
+        <Bill cost={cost} held={held} count={count} unit="명" />
         <li>⏱ {count ? duration(taskTime(state, CONTENT, city, 'train', time * count, CONTENT.units.find(u => u.id === to)!.buildingId)) : '-'}</li>
       </ul>
       <button className="primary" disabled={!!block} onClick={() => { if (game.command({ type: 'convert', cityId: city.id, from, unitId: to, count }).ok) setWanted(Infinity); }}>{num(count)}명 바꾸기</button>

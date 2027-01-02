@@ -1,6 +1,7 @@
 /* 영웅 인형: 그림 한 장을 팔, 다리, 몸으로 나누어 겹치고 뼈대(rig.ts)를 따라 휘게 그린다. 전투 장면이 그 그림을 가져다 쓴다 */
 import type { Look } from '../core/sim.ts';
 import { BONES } from './bones.ts';
+import { ease, program } from './paint.ts';
 import { ARMS, apply, solve, type Bones, type Dot, type Pose, type Solved } from './rig.ts';
 
 /** img: 영웅 여섯이 3칸 2줄로 선 그림, cell: 그 가운데 몇 번째, arms: 무기 아홉 개를 세로로 쌓은 그림, nock: 활 그림에서 시위를 거는 자리(px. 반대쪽 끝은 좌우 대칭) */
@@ -19,24 +20,23 @@ export async function dollOf({ raceId, sex, face = 0, classId, arms = classId }:
 }
 const KINDS = Object.keys(ARMS), GRID = 30, MASK = 160, LAYERS = 6; // 겹: 0 왼팔, 1 왼다리, 2 오른다리, 3 몸, 4 오른팔, 5 왼손
 
-const soft = (v: number) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
 const seg = (x: number, y: number, a: Dot, b: Dot) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t); };
 /** 그림의 이 자리가 각 겹에 얼마나 드는지. 어깨와 골반은 두 겹에 함께 들어 팔다리를 들어도 틈이 없다 */
 export function cut(b: Bones, x: number, y: number): number[] {
   const limb = (l: [Dot, Dot, Dot], r: number) => Math.min(seg(x, y, l[0], l[1]), seg(x, y, l[1], l[2])) / r, toe = (l: [Dot, Dot, Dot]): Dot => [l[2][0] + 0.07, b.foot - 0.02], { near, far, neck, hip, top, foot } = b;
   const an = limb(near.arm, 0.06), af = limb(far.arm, 0.055), ln = Math.min(limb(near.leg, 0.065), seg(x, y, near.leg[2], toe(near.leg)) / 0.05), lf = Math.min(limb(far.leg, 0.065), seg(x, y, far.leg[2], toe(far.leg)) / 0.05);
   const body = Math.min(seg(x, y, neck, hip) / 0.11, seg(x, y, [(top[0] + neck[0]) / 2, top[1] + 0.05], neck) / 0.09), legs = Math.min(ln, lf);
-  const arm = (d: number, l: [Dot, Dot, Dot]): [number, number, number] => { const mine = soft((Math.min(body, legs) - d) * 3 + 0.5) * soft((2.1 - d) * 3), from = Math.hypot(x - l[0][0], y - l[0][1]); return [Math.max(mine, soft((0.066 - from) / 0.02)), mine * soft((from - 0.045) / 0.025), soft((0.055 - Math.hypot(x - l[2][0], y - l[2][1])) / 0.015)]; };
-  const [n, nOnly] = arm(an, near.arm), [f, fOnly, palm] = arm(af, far.arm), line = hip[1] + (foot - hip[1]) * 0.2, own = soft((2.4 - legs) * 2) * (1 - nOnly) * (1 - fOnly), below = soft((y - line) / 0.014 + 0.5), from = soft((y - hip[1]) / 0.02), split = soft((lf - ln) * 4 + 0.5);
+  const arm = (d: number, l: [Dot, Dot, Dot]): [number, number, number] => { const mine = ease((Math.min(body, legs) - d) * 3 + 0.5) * ease((2.1 - d) * 3), from = Math.hypot(x - l[0][0], y - l[0][1]); return [Math.max(mine, ease((0.066 - from) / 0.02)), mine * ease((from - 0.045) / 0.025), ease((0.055 - Math.hypot(x - l[2][0], y - l[2][1])) / 0.015)]; };
+  const [n, nOnly] = arm(an, near.arm), [f, fOnly, palm] = arm(af, far.arm), line = hip[1] + (foot - hip[1]) * 0.2, own = ease((2.4 - legs) * 2) * (1 - nOnly) * (1 - fOnly), below = ease((y - line) / 0.014 + 0.5), from = ease((y - hip[1]) / 0.02), split = ease((lf - ln) * 4 + 0.5);
   return [f, own * from * (1 - split), own * from * split, Math.max(0, 1 - Math.max(nOnly, fOnly, own * below)), n, f * palm];
 }
 /** 각 겹의 이 자리가 따르는 뼈와 그 몫 */
 function follow(b: Bones, layer: number, x: number, y: number): [number, number][] {
-  const two = (l: [Dot, Dot, Dot], first: number): [number, number][] => { const long = Math.hypot(l[2][0] - l[0][0], l[2][1] - l[0][1]), t = soft((((x - l[1][0]) * (l[2][0] - l[0][0]) + (y - l[1][1]) * (l[2][1] - l[0][1])) / long) / 0.07 + 0.5); return [[first, 1 - t], [first + 1, t]]; };
+  const two = (l: [Dot, Dot, Dot], first: number): [number, number][] => { const long = Math.hypot(l[2][0] - l[0][0], l[2][1] - l[0][1]), t = ease((((x - l[1][0]) * (l[2][0] - l[0][0]) + (y - l[1][1]) * (l[2][1] - l[0][1])) / long) / 0.07 + 0.5); return [[first, 1 - t], [first + 1, t]]; };
   if (layer === 4) return two(b.near.arm, 3);
   if (layer === 0 || layer === 5) return two(b.far.arm, 5);
-  if (layer !== 3) { const l = layer === 2 ? b.near.leg : b.far.leg, i = layer === 2 ? 7 : 10, [[, u], [, d]] = two(l, i) as [[number, number], [number, number]], t = soft((y - l[2][1]) / 0.035 + 0.5); return [[i, u], [i + 1, d * (1 - t)], [i + 2, d * t]]; }
-  const u = (b.hip[1] - y) / (b.hip[1] - b.neck[1]), chest = soft((u - 0.1) / 0.5), head = soft((u - 0.96) / 0.14) * soft((0.19 - Math.abs(x - b.neck[0])) / 0.05);
+  if (layer !== 3) { const l = layer === 2 ? b.near.leg : b.far.leg, i = layer === 2 ? 7 : 10, [[, u], [, d]] = two(l, i) as [[number, number], [number, number]], t = ease((y - l[2][1]) / 0.035 + 0.5); return [[i, u], [i + 1, d * (1 - t)], [i + 2, d * t]]; }
+  const u = (b.hip[1] - y) / (b.hip[1] - b.neck[1]), chest = ease((u - 0.1) / 0.5), head = ease((u - 0.96) / 0.14) * ease((0.19 - Math.abs(x - b.neck[0])) / 0.05);
   return [[0, 1 - chest], [1, chest * (1 - head)], [2, chest * head]];
 }
 
@@ -54,11 +54,10 @@ export interface Stage { canvas: HTMLCanvasElement; /** 인형들을 그린다. 
 export function stage(dolls: Doll[]): Stage | null {
   const canvas = document.createElement('canvas'), gl = canvas.getContext('webgl2', { alpha: true, antialias: true }); if (!gl) return null;
   const unit = dolls.length > 2 ? 330 : 512, w = Math.round(VIEW.w * unit / 4) * 4, h = Math.round(VIEW.h * unit / 4) * 4; canvas.width = w * dolls.length; canvas.height = h * 1.25;
-  const program = gl.createProgram()!; for (const [kind, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]] as const) { const s = gl.createShader(kind)!; gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(program, s); }
-  gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(program)); return null; }
-  gl.useProgram(program); const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  ['at', 'uv', 'cut'].forEach((n, i) => { const l = gl.getAttribLocation(program, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 24, i * 8); });
-  const U = (n: string) => gl.getUniformLocation(program, n), tint = U('tint'), dark = U('dark'); gl.uniform1i(U('img'), 0); gl.uniform1i(U('mask'), 1); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  const shader = program(gl, VERT, FRAG); if (!shader) return null;
+  const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  ['at', 'uv', 'cut'].forEach((n, i) => { const l = gl.getAttribLocation(shader, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 24, i * 8); });
+  const U = (n: string) => gl.getUniformLocation(shader, n), tint = U('tint'), dark = U('dark'); gl.uniform1i(U('img'), 0); gl.uniform1i(U('mask'), 1); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   const made = new Map<HTMLImageElement, WebGLTexture>();
   const smooth = (mips: boolean) => { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); if (mips) gl.generateMipmap(gl.TEXTURE_2D); };
   const picture = (i: HTMLImageElement) => { let t = made.get(i); if (!t) { t = gl.createTexture(); made.set(i, t); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); if (i.naturalWidth) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); smooth(true); } return t; };
@@ -90,7 +89,7 @@ export function stage(dolls: Doll[]): Stage | null {
         const loose = l.length === 3 && l[0]![0] === 0 ? Math.max(0, seg(x, y, d.bones.neck, d.bones.hip) - 0.13) : 0; // 몸에서 먼 머리카락, 날개, 천은 바람에 흔들린다
         const v = view(px + Math.sin(t * 3.1 + y * 9) * loose * 0.1 - p.x * loose * 0.25, py + Math.sin(t * 2.3 + x * 7) * loose * 0.07); put[i * 6] = v[0]; put[i * 6 + 1] = v[1];
       });
-      const quad = (a: Dot, b: Dot, half: number, box: [number, number, number, number], flip = false): number[] => { const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / long * half * (flip ? -1 : 1), ny = (b[0] - a[0]) / long * half * (flip ? -1 : 1); return [[a, -1, 0, 0], [b, -1, 1, 0], [a, 1, 0, 1], [b, -1, 1, 0], [b, 1, 1, 1], [a, 1, 0, 1]].flatMap(([q, k, u, v]) => { const [x, y] = q as Dot; return [...view(x + nx * (k as number), y + ny * (k as number)), box[0] + (u as number) * box[2], box[1] + (v as number) * box[3], -1, -1]; }); };
+      const quad = (a: Dot, b: Dot, half: number, box: [number, number, number, number]): number[] => { const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / long * half, ny = (b[0] - a[0]) / long * half; return [[a, -1, 0, 0], [b, -1, 1, 0], [a, 1, 0, 1], [b, -1, 1, 0], [b, 1, 1, 1], [a, 1, 0, 1]].flatMap(([q, k, u, v]) => { const [x, y] = q as Dot; return [...view(x + nx * (k as number), y + ny * (k as number)), box[0] + (u as number) * box[2], box[1] + (v as number) * box[3], -1, -1]; }); };
       const row = Math.max(0, KINDS.indexOf(d.classId)), bow = !!arms.left, weapon = bow ? [] : quad(s.butt, s.tip, arms.long * tall / 4, [0, (row + 0.004) / 9, 1, 0.992 / 9]), lines: number[] = [];
       if (bow) {
         // 활은 세로로 잘게 나누어 시위를 당긴 만큼 양 끝이 뒤로 휜다. 시위는 늘 활고자에 걸려 있다. 그림 한 칸은 512 x 256px이고 줌통의 가운데는 [256, 176]이다

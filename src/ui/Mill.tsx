@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { cityStats, cityTasks, craftBlock, stock, taskTime, type CityState, type GameState } from '../core/sim.ts';
-import { duration, Icon, num, Tasks } from './parts.tsx';
+import { Bill, duration, Icon, num, Tasks } from './parts.tsx';
 import { Amount } from './Train.tsx';
 
 export function Mill({ state, city, game }: { state: GameState; city: CityState; game: Game }) {
@@ -19,7 +19,7 @@ export function Mill({ state, city, game }: { state: GameState; city: CityState;
       <p><small>빵은 잔치에, 판자와 벽돌은 건설을 앞당기는 자재 투입에, 강철은 비행장의 공군에 씁니다.</small></p>
       <Amount label={made.name} value={count} max={max} onChange={setWanted} />
       <ul className="needs">
-        {CONTENT.resources.filter(r => recipe.cost[r.id]).map(r => { const n = recipe.cost[r.id]!, ok = (held[r.id] ?? 0) >= n * Math.max(1, count); return <li key={r.id} className={ok ? '' : 'short'}>{ok ? '✓' : '✗'} {r.name} {num(n * count)} <small>(1개에 {n}, 보유 {num(held[r.id] ?? 0)})</small></li>; })}
+        <Bill cost={recipe.cost} held={held} count={count} unit="개" />
         <li>⏱ {count ? duration(taskTime(state, CONTENT, city, 'craft', recipe.time * count)) : '-'}</li>
       </ul>
       <button className="primary" disabled={!!block} onClick={() => game.command({ type: 'craft', cityId: city.id, recipeId: id, count })}>{made.name} {num(count)}개 만들기</button>

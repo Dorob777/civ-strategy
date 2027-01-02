@@ -5,7 +5,8 @@ import { CONTENT } from '../content/index.ts';
 import { headcount, breed, isNight, realm, type GameState, type Look, type Report } from '../core/sim.ts';
 import { BEAST, nearest, pack, posed, type Pack } from './beasts.ts';
 import { CLASH, FINISH, LAST, fight, sample, type Fight, type Frame } from './fight.ts';
-import { amountText, num } from './parts.tsx';
+import { ease, fit } from './paint.ts';
+import { amountText, num, useModal } from './parts.tsx';
 import { dollOf, load, stage, VIEW, type Doll, type Stage } from './puppet.ts';
 import { lunge, RAGE, rage } from './rage.ts';
 import { ARMS, blend, pose, solve, type Act, type Pose } from './rig.ts';
@@ -22,23 +23,22 @@ const END = LAST + SLOW / DRAG - SLOW;
 const warp = (s: number) => { const a = FELL - 0.2; return s < a ? s : s < a + SLOW / DRAG ? a + (s - a) * DRAG : s - SLOW / DRAG + SLOW; };
 
 /** doll: 뼈대로 움직이는 영웅, flow: 몬스터 자세 사이의 움직임. reach: 무기가 닿는 거리(m) */
-interface Actor { img: HTMLImageElement; flow: HTMLImageElement | null; doll: Doll | null; side: 0 | 1; tall: number; reach: number; seed: number; falls: number; shot: string | null; name: string; /** 몬스터의 종류 */ art?: string; /** 물에 잠긴 몸이라 발밑 그늘이 없다 */ wet?: boolean }
+interface Actor { img: HTMLImageElement; flow: HTMLImageElement | null; doll: Doll | null; side: 0 | 1; tall: number; reach: number; seed: number; falls: number; shot: string | null; /** 몬스터의 종류 */ art?: string; /** 물에 잠긴 몸이라 발밑 그늘이 없다 */ wet?: boolean }
 
-const ease = (p: number) => { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); };
 
 /** 이 전투에 나오는 영웅과 몬스터. 병사는 그리지 않는다 */
 async function cast(state: GameState, r: Report): Promise<Actor[]> {
   const prey = breed(state, CONTENT, Object.keys(r.enemy)[0] ?? ''), list: Promise<Actor>[] = [];
   const hero = async (h: Look, side: 0 | 1, i: number, falls: number): Promise<Actor> => {
     const tall = TALL[h.raceId]?.[h.sex === 'm' ? 0 : 1] ?? 1.8, doll = await dollOf(h), arms = ARMS[doll.classId] ?? ARMS.sword!;
-    return { img: doll.img, flow: null, doll, side, tall, reach: 0.72 + arms.long * tall * 0.42, seed: i * 0.37 + side * 0.5, falls, shot: arms.shot ?? null, name: h.name };
+    return { img: doll.img, flow: null, doll, side, tall, reach: 0.72 + arms.long * tall * 0.42, seed: i * 0.37 + side * 0.5, falls, shot: arms.shot ?? null };
   };
   // 영웅이 없는 성이나 자원지는 이름 없는 수비대장이 지킨다
   const guard = (raceId: string): Look => ({ name: '', raceId, sex: 'm', classId: 'sword', level: 1 }), ours = r.heroes.length ? r.heroes : [guard(r.raceId ?? state.factions[r.ownerId]!.raceId)];
   ours.forEach((h, i) => list.push(hero(h, 0, i, r.won ? Infinity : FELL + i * 0.12)));
   if (prey) {
     const n = Math.min(5, prey.count), tall = BIG[prey.art.slice(2)] ?? 2;
-    for (let i = 0; i < n; i++) list.push(Promise.all([load(`a-${prey.art}.webp`), load(`f-${prey.art}.png`)]).then(([img, flow]) => ({ img, flow, art: prey.art.slice(2), wet: !!prey.water, doll: null, side: 1, tall, reach: 0.9 + tall * 0.3, seed: 0.5 + i * 0.37, falls: r.won ? (prey.count > 1 && i ? CLASH + i * 2 : FELL) : Infinity, shot: null, name: i ? '' : prey.name })));
+    for (let i = 0; i < n; i++) list.push(Promise.all([load(`a-${prey.art}.webp`), load(`f-${prey.art}.png`)]).then(([img, flow]) => ({ img, flow, art: prey.art.slice(2), wet: !!prey.water, doll: null, side: 1, tall, reach: 0.9 + tall * 0.3, seed: 0.5 + i * 0.37, falls: r.won ? (prey.count > 1 && i ? CLASH + i * 2 : FELL) : Infinity, shot: null })));
   } else list.push(hero(r.rival ?? guard('human'), 1, 0, r.won ? FELL : Infinity));
   return Promise.all(list);
 }
@@ -52,8 +52,7 @@ function backdrop(state: GameState, r: Report): string {
 }
 
 export function Scene({ state, r, onClose }: { state: GameState; r: Report; onClose: () => void }) {
-  const box = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = box.current!; if (!d.open) d.showModal(); }, []); // 열려 있던 창보다 위에 뜬다
+  const box = useModal();
   const canvas = useRef<HTMLCanvasElement>(null), clock = useRef({ from: 0, skip: false });
   const [over, setOver] = useState(false);
   const [now] = useState(() => state); // 싸운 곳과 배경은 열 때의 것을 쓴다
@@ -73,8 +72,7 @@ export function Scene({ state, r, onClose }: { state: GameState; r: Report; onCl
         const k = clock.current;
         k.from ||= at;
         const s = k.skip ? END : Math.min(END, (at - k.from) / 1000);
-        const dpr = Math.min(2.5, devicePixelRatio), W = c.clientWidth, H = c.clientHeight;
-        if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+        const [dpr, W, H] = fit(c);
         g.setTransform(dpr, 0, 0, dpr, 0, 0);
         paint(g, W, H, warp(s), ground, haze, actors, war, dolls, beasts, effects, r, isNight(now, CONTENT, r.tick));
         if (s < END) frame = requestAnimationFrame(draw); else setOver(true);
@@ -166,7 +164,7 @@ function paint(g: CanvasRenderingContext2D, W: number, H: number, t: number, gro
   const order = actors.map((_, i) => i).filter(i => actors[i]!.doll), solved = dolls?.draw(order.map(i => moves(i, t)), t) ?? [];
   const herd = actors.map((_, i) => i).filter(i => actors[i]!.flow), stances = herd.map(i => posed(at => frame(i, at), t, actors[i]!.tall)); beasts?.draw(stances);
   /** 그림 한 칸을 1로 본 좌표를 화면으로. 인형의 골반 아래 땅이 제자리에 온다 */
-  const place = (i: number, at: number) => { const a = actors[i]!, { x, y, u } = spot(i, at), b = a.doll!.bones, k = a.tall * u / (b.foot - b.top[1]), dir = a.side ? -1 : 1; return { k, dir, on: (p: [number, number]): [number, number] => [x + (p[0] - b.hip[0]) * k * dir, y + (p[1] - b.foot) * k] }; };
+  const place = (i: number, at: number) => { const a = actors[i]!, { x, y, u } = spot(i, at), b = a.doll!.bones, k = a.tall * u / (b.foot - b.top[1]), dir = a.side ? -1 : 1; return (p: [number, number]): [number, number] => [x + (p[0] - b.hip[0]) * k * dir, y + (p[1] - b.foot) * k]; };
 
   for (const i of actors.map((_, i) => i).toSorted((p, q) => frame(q, t).z - frame(p, t).z)) {
     const a = actors[i]!, { f, x, y, u } = spot(i, t), h = a.tall * u, dir = a.side ? -1 : 1, gone = a.falls < FINISH - 1 ? 1 - ease((t - a.falls - 1.1) / 0.8) : 1; if (!gone) continue; // 먼저 쓰러진 몬스터는 사라져 자리를 비운다
@@ -186,13 +184,13 @@ function paint(g: CanvasRenderingContext2D, W: number, H: number, t: number, gro
       g.save(); g.translate(x, y); g.scale(dir, 1); g.drawImage(dolls.canvas, n * dolls.w, 0, dolls.w, dolls.h, ...box); g.restore();
       // 무기가 지나간 길에 남는 빛
       if (f.deed === 'attack' && !a.shot) {
-        const path = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => { const at = t - d * 0.009, s = d ? solve(b, moves(i, at), a.doll!.classId) : solved[n]!, { on } = place(i, at); return [on(s.tip), on([s.tip[0] * (0.66 + d * 0.03) + s.hand[0] * (0.34 - d * 0.03), s.tip[1] * (0.66 + d * 0.03) + s.hand[1] * (0.34 - d * 0.03)])] as const; });
+        const path = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => { const at = t - d * 0.009, s = d ? solve(b, moves(i, at), a.doll!.classId) : solved[n]!, on = place(i, at); return [on(s.tip), on([s.tip[0] * (0.66 + d * 0.03) + s.hand[0] * (0.34 - d * 0.03), s.tip[1] * (0.66 + d * 0.03) + s.hand[1] * (0.34 - d * 0.03)])] as const; });
         g.globalCompositeOperation = 'lighter';
         path.slice(1).forEach(([tip, mid], d) => { const [t0, m0] = path[d]!, fast = Math.min(1, Math.hypot(tip[0] - t0[0], tip[1] - t0[1]) / (u * 0.15)); g.fillStyle = `rgba(255,246,228,${0.34 * fast ** 3 * (1 - d / 9) ** 1.6})`; g.beginPath(); g.moveTo(...t0); g.lineTo(...tip); g.lineTo(...mid); g.lineTo(...m0); g.fill(); });
         g.globalCompositeOperation = 'source-over';
       }
       const glow = a.shot && MAGIC[a.shot] && moves(i, t).glow; // 지팡이와 보주에 모이는 빛
-      if (glow) { const [tx, ty] = place(i, t).on(solved[n]!.tip), size = u * (0.16 + glow * 0.3) * (1 + Math.sin(t * 40) * 0.06), q = g.createRadialGradient(tx, ty, 0, tx, ty, size); q.addColorStop(0, '#fff'); q.addColorStop(0.3, MAGIC[a.shot!]!); q.addColorStop(1, '#0000'); g.globalCompositeOperation = 'lighter'; g.globalAlpha = Math.min(1, glow); g.fillStyle = q; g.fillRect(tx - size, ty - size, size * 2, size * 2); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
+      if (glow) { const [tx, ty] = place(i, t)(solved[n]!.tip), size = u * (0.16 + glow * 0.3) * (1 + Math.sin(t * 40) * 0.06), q = g.createRadialGradient(tx, ty, 0, tx, ty, size); q.addColorStop(0, '#fff'); q.addColorStop(0.3, MAGIC[a.shot!]!); q.addColorStop(1, '#0000'); g.globalCompositeOperation = 'lighter'; g.globalAlpha = Math.min(1, glow); g.fillStyle = q; g.fillRect(tx - size, ty - size, size * 2, size * 2); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
     } else if (a.img.naturalWidth) {
       const big = h * 1.08, wide = big * BEAST.w / BEAST.h, hit = f.deed === 'attack' ? f.since / f.span : -1, lean = (hit < 0 ? f.deed === 'hurt' ? 0.06 : 0 : hit < 0.3 ? 0.05 * ease(hit / 0.25) : -0.08 * (1 - ease((hit - 0.45) / 0.4))) * (a.tall > 4 ? 0.6 : 1), breath = Math.sin(t * 2.6 + a.seed * 9) * 0.012 + Math.abs(f.push) * Math.sin(t * 14) * 0.006;
       const n = herd.indexOf(i), p = nearest(stances[n]!), { w: cw, h: ch } = BEAST;
@@ -210,7 +208,7 @@ function paint(g: CanvasRenderingContext2D, W: number, H: number, t: number, gro
     const q = spot(b.to, Math.max(t, b.at)), dir = by.side ? -1 : 1, hx = q.x - dir * (to.doll ? 0.12 : to.tall * 0.2) * q.u, hy = q.y - Math.min(to.tall * 0.62, by.tall * 0.85) * q.u, magic = by.shot ? MAGIC[by.shot] : undefined;
     if (by.shot && s < 0) {
       const f = frame(b.by, b.at - 0.02), go = b.at - 0.14 * f.span, k = (t - go) / (b.at - go); if (k < 0 || !by.doll) continue;
-      const from = solve(by.doll.bones, moves(b.by, go), by.doll.classId), [sx, sy] = place(b.by, go).on(magic ? from.tip : from.hand), x = sx + (hx - sx) * k, y = sy + (hy - sy) * k - Math.sin(k * Math.PI) * q.u * 0.05;
+      const from = solve(by.doll.bones, moves(b.by, go), by.doll.classId), [sx, sy] = place(b.by, go)(magic ? from.tip : from.hand), x = sx + (hx - sx) * k, y = sy + (hy - sy) * k - Math.sin(k * Math.PI) * q.u * 0.05;
       g.save(); g.translate(x, y); g.rotate(Math.atan2(hy - sy - Math.cos(k * Math.PI) * q.u * 0.1, hx - sx));
       if (magic) { g.globalCompositeOperation = 'lighter'; for (let n = 0; n < 5; n++) { const r = q.u * (0.26 - n * 0.035), at = -n * q.u * 0.13, c = g.createRadialGradient(at, 0, 0, at, 0, r); c.addColorStop(0, n ? magic : '#fff'); c.addColorStop(0.35, magic); c.addColorStop(1, '#0000'); g.globalAlpha = 1 - n * 0.19; g.fillStyle = c; g.fillRect(at - r, -r, r * 2, r * 2); } }
       else { const c = g.createLinearGradient(-q.u * 0.9, 0, 0, 0); c.addColorStop(0, '#fff0'); c.addColorStop(1, '#fff5'); g.fillStyle = c; g.fillRect(-q.u * 0.9, -1, q.u * 0.9, 2); g.strokeStyle = '#e9d9b0'; g.lineWidth = Math.max(1.3, q.u * 0.02); g.beginPath(); g.moveTo(-q.u * (by.shot === 'bolt' ? 0.22 : 0.38), 0); g.lineTo(q.u * 0.08, 0); g.stroke(); g.fillStyle = '#dfe6ee'; g.beginPath(); g.moveTo(q.u * 0.14, 0); g.lineTo(q.u * 0.05, -q.u * 0.025); g.lineTo(q.u * 0.05, q.u * 0.025); g.fill(); }

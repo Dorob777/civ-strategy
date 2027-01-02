@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { Game } from '../app/game.ts';
 import { CONTENT } from '../content/index.ts';
 import { feastBlock, feastCost, happiness, stock, untilWeather, weatherAt, type CityState, type GameState } from '../core/sim.ts';
-import { duration, effectText, Icon, num } from './parts.tsx';
+import { duration, effectText, num, Price } from './parts.tsx';
 
 type Props = { state: GameState; city: CityState; game: Game };
 const SHARES = 10;
@@ -23,7 +23,7 @@ export function Mood({ state, city, game }: Props) {
         {city.feastUntil > state.tick
           ? <p className="can">🎉 잔치 중 · {duration(city.feastUntil - state.tick)} 남음</p>
           : <><button disabled={!!block} onClick={() => game.command({ type: 'feast', cityId: city.id })}>🎉 잔치 열기 · {duration(CONTENT.rules.feast.seconds)} 동안 행복도 +20</button>
-            <p><small>{CONTENT.resources.filter(r => cost[r.id]).map(r => <span key={r.id} className={(held[r.id] ?? 0) < cost[r.id]! ? 'short' : ''}><Icon of={r} /> {r.name} {num(cost[r.id]!)} </span>)}{block && ` ${block}`}</small></p></>}
+            <p><small><Price cost={cost} held={held} text={(r, n) => <> {r.name} {num(n)} </>} />{block && ` ${block}`}</small></p></>}
       </section>
       <section className="care">
         <h3>주민 배치 <small>남은 몫 {SHARES - used}/{SHARES}</small></h3>

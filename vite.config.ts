@@ -22,5 +22,5 @@ const offline = (): Plugin => ({
 });
 
 // 상대 경로라 GitHub Pages의 하위 폴더에서도 열린다.
-// 압축은 끈다. Vite 8.4.6의 압축이 함수를 합치면서 변수 이름을 잘못 바꿔, 꺼 둔 시간을 반영할 때 오류가 났다
-export default defineConfig({ base: './', build: { minify: false }, plugins: [react(), offline()] });
+// 설명과 빈칸만 지우고 코드는 그대로 둔다. Vite 8.4.6의 압축이 함수를 합치면서 변수 이름을 잘못 바꿔, 꺼 둔 시간을 반영할 때 오류가 났다
+export default defineConfig({ base: './', build: { minify: false, rolldownOptions: { output: { minify: { compress: false, mangle: false, codegen: true } } } }, plugins: [react(), offline()] });

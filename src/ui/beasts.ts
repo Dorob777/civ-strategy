@@ -1,5 +1,6 @@
 /* 전투 장면의 몬스터. 그림 8자세 사이를, 미리 재어 둔 움직임(f-m-*.png)을 따라 휘어 이어 그린다. 그래서 자세가 툭툭 바뀌지 않는다 */
 import type { Frame } from './fight.ts';
+import { ease, program } from './paint.ts';
 
 /** 몬스터 동작 그림의 칸: 0 자세, 1~2 걷기, 3 움츠림, 4 공격, 5 따라감, 6 맞음, 7 쓰러짐 */
 export const BEAST = { w: 560, h: 420, cols: 4 };
@@ -8,7 +9,6 @@ export type Stance = [a: number, b: number, k: number];
 /** 가장 가까운 자세 하나 */
 export const nearest = ([a, b, k]: Stance) => k < 0.5 ? a : b;
 
-const ease = (p: number) => { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); };
 const along = (keys: [number, number][], at: number): Stance => { const i = keys.findIndex(([t]) => t > at); if (i < 1) { const p = keys[i < 0 ? keys.length - 1 : 0]![1]; return [p, p, 0]; } const [t0, a] = keys[i - 1]!, [t1, b] = keys[i]!; return [a, b, ease((at - t0) / (t1 - t0))]; };
 /** 월드맵에서의 모습: 숨 쉬듯 움츠렸다 펴다가, 이따금 몇 걸음 어슬렁거리고 돌아온다. 공격은 전투 장면에서만 한다. n: 몬스터마다 다른 번호. x: 제자리에서 벗어난 정도(-1~1), face: 보는 쪽(1 오른쪽) */
 export function roam(t: number, n: number): { at: Stance; x: number; face: 1 | -1 } {
@@ -55,11 +55,10 @@ export interface Pack { canvas: HTMLCanvasElement; /** i번째 몬스터의 자�
 export function pack(list: { img: HTMLImageElement; flow: HTMLImageElement }[], slots = list.length): Pack | null {
   const canvas = document.createElement('canvas'), gl = canvas.getContext('webgl2', { alpha: true }); if (!gl || !slots) return null;
   const { w, h } = BEAST; canvas.width = w * slots; canvas.height = h * 1.25;
-  const program = gl.createProgram()!; for (const [kind, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]] as const) { const s = gl.createShader(kind)!; gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(program, s); }
-  gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(program)); return null; }
-  gl.useProgram(program); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-  const at = gl.getAttribLocation(program, 'at'); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-  const U = Object.fromEntries(['img', 'flow', 'a', 'b', 'k', 'row', 'dark'].map(n => [n, gl.getUniformLocation(program, n)])); gl.uniform1i(U.img!, 0); gl.uniform1i(U.flow!, 1);
+  const shader = program(gl, VERT, FRAG); if (!shader) return null;
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+  const at = gl.getAttribLocation(shader, 'at'); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+  const U = Object.fromEntries(['img', 'flow', 'a', 'b', 'k', 'row', 'dark'].map(n => [n, gl.getUniformLocation(shader, n)])); gl.uniform1i(U.img!, 0); gl.uniform1i(U.flow!, 1);
   const made = new Map<HTMLImageElement, WebGLTexture>();
   const picture = (i: HTMLImageElement, unit: number, soft: boolean) => {
     gl.activeTexture(gl.TEXTURE0 + unit); const old = made.get(i); if (old) { gl.bindTexture(gl.TEXTURE_2D, old); return; }
