@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { CONTENT as C } from '../src/content/index.ts';
 import { HEROES, NATIONS } from '../src/content/names.ts';
 import { checkState } from '../src/core/save.ts';
-import { convertStep, execute, olderUnits, runClosed, type Command, type GameState } from '../src/core/sim.ts';
+import { convertStep, execute, nextUnits, olderUnits, runClosed, type Command, type GameState } from '../src/core/sim.ts';
 import { newGame, put } from './help.ts';
 
 const go = (s: GameState, cmd: Command) => execute(s, C, 'player', cmd), valid = (s: GameState) => assert.deepEqual(checkState(s, C), []);
@@ -28,6 +28,13 @@ test('옛 병종은 차액과 시간을 들여 두 시대 위의 병종으로도
   runClosed(s, C, 600);
   assert.deepEqual(city.troops, { slinger: 20, 'iron-swordsman': 30 });
   valid(s);
+});
+
+test('마지막 시대를 뺀 모든 병종은 바로 다음 시대의 같은 줄 병종으로 이어진다', () => {
+  for (const u of C.units) {
+    const age = C.ages.findIndex(a => a.id === u.ageId), next = nextUnits(C, u.id)[0];
+    if (age === C.ages.length - 1) assert(!next, u.id); else assert.deepEqual([next?.ageId, next?.row, next?.fly], [C.ages[age + 1]!.id, u.row, u.fly], u.id);
+  }
 });
 
 test('취소하면 옛 병종으로 돌아온다', () => {

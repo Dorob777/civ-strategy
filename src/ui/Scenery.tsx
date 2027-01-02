@@ -87,8 +87,8 @@ export const Scenery = memo(function Scenery({ race, age, level, seed, plan, cas
       lay(g);
       // 먼 성벽부터 차례로 찍는다
       for (const p of parts) blocks[p.model]!(g, (p.x - p.y) * W / 4, (p.x + p.y - VILLAGE) * H / 4);
-      const haze = HAZE[race] ?? HAZE.human!, fog = g.createLinearGradient(0, t, 0, t + height * 0.42);
-      fog.addColorStop(0, `rgba(${haze},.72)`); fog.addColorStop(1, `rgba(${haze},0)`);
+      const haze = HAZE[race] ?? HAZE.human!, fog = g.createLinearGradient(0, t, 0, t + height * 0.3);
+      fog.addColorStop(0, `rgba(${haze},.22)`); fog.addColorStop(1, `rgba(${haze},0)`);
       g.fillStyle = fog; g.fillRect(l, t, width, height);
       // 마을 뒤쪽 끝의 하늘과 구름
       const top = Math.max(120, height / 2 - side * H / 2 - 90), air = g.createLinearGradient(0, t, 0, t + top);

@@ -47,10 +47,10 @@ export const STYLES: Record<string, Style> = {
   undead: { sides: 6, cap: SPIRE, wall: '128,132,120', roof: '72,92,84' },
 };
 
-/** 성을 두른 성벽. walls: 성벽이 지나는 꼭짓점들, gate: 성문의 가운데. 석기 시대는 말뚝 울타리, 청동기 시대는 돌벽, 철기 시대는 지붕을 얹은 탑까지 서고, 고대 제국은 그보다 높다. 중앙성 레벨이 오르면 높아지고 탑이 촘촘해진다 */
+/** 성을 두른 성벽. walls: 성벽이 지나는 꼭짓점들, gate: 성문의 가운데. 석기 시대는 말뚝 울타리, 청동기 시대는 돌벽, 철기 시대는 지붕을 얹은 탑까지 서고, 고대 제국은 그보다 높고, 중세는 높은 탑이 더 촘촘하다. 중앙성 레벨이 오르면 높아지고 탑이 촘촘해진다 */
 export function rampart(walls: { x: number; y: number }[], gate: { x: number; y: number }, bridge: { x: number; y: number }, race: string, age: string, level: number): { models: Face[][]; parts: Part[] } {
-  const style = STYLES[race] ?? STYLES.human!, rank = age === 'primitive' ? 0 : age === 'bronze' ? 1 : age === 'iron' ? 2 : 3, stakes = style.stakes || rank === 0, models: Face[][] = [], parts: Part[] = [], known = new Map<string, number>();
-  const tall = 0.65 + rank * 0.14 + Math.min(level, 10) * 0.04, skin: Stuff = stakes ? 'wood' : 'wall', every = 13 - Math.min(level, 10) * 0.6;
+  const style = STYLES[race] ?? STYLES.human!, rank = age === 'primitive' ? 0 : age === 'bronze' ? 1 : age === 'iron' ? 2 : age === 'empire' ? 3 : 4, stakes = style.stakes || rank === 0, models: Face[][] = [], parts: Part[] = [], known = new Map<string, number>();
+  const tall = 0.65 + rank * 0.14 + Math.min(level, 10) * 0.04, skin: Stuff = stakes ? 'wood' : 'wall', every = 13 - Math.min(level, 10) * 0.6 - (rank > 3 ? 2 : 0), spire = rank > 3 ? 0.35 : 0;
   const put = (x: number, y: number, key: string, make: () => Face[]) => { let model = known.get(key); if (model === undefined) { model = models.push(make()) - 1; known.set(key, model); } parts.push({ x, y, model }); };
   let s = 5; const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647;
   const tower = (x: number, y: number, r: number, h: number) => put(x, y, `tower${r}`, () => {
@@ -75,11 +75,11 @@ export function rampart(walls: { x: number; y: number }[], gate: { x: number; y:
   };
   const run = (a: { x: number; y: number }, b: { x: number; y: number }) => {
     const n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / every)), at = (i: number) => ({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n });
-    for (let i = 0; i < n; i++) { wall(at(i), at(i + 1)); if (i) tower(at(i).x, at(i).y, 0.62, tall + 0.3); }
+    for (let i = 0; i < n; i++) { wall(at(i), at(i + 1)); if (i) tower(at(i).x, at(i).y, 0.62, tall + 0.3 + spire); }
   };
   walls.forEach((a, i) => {
     const b = walls[(i + 1) % walls.length]!;
-    tower(a.x, a.y, 0.85, tall + 0.45);
+    tower(a.x, a.y, 0.85, tall + 0.45 + spire);
     if (Math.abs((a.x + b.x) / 2 - gate.x) > 0.01 || Math.abs((a.y + b.y) / 2 - gate.y) > 0.01) return run(a, b);
     // 성문: 굵은 두 탑 사이의 벽과, 베지어 곡선으로 깎은 아치
     const long = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / long, uy = (b.y - a.y) / long, p = (t: number): Dot => [gate.x + ux * t, gate.y + uy * t], g = (t: number, w: number): Dot => [ux * t - uy * w, uy * t + ux * w];
@@ -89,7 +89,7 @@ export function rampart(walls: { x: number; y: number }[], gate: { x: number; y:
       const arch = (half: number, high: number): Dot[] => [show([...g(-half, face), 0]), show([...g(half, face), 0]), ...Array.from({ length: 13 }, (_, i) => bezier([half, high * 0.5], [half, high], [0, high * 1.02], i / 12)).map(([t, z]) => show([...g(t, face), z])), ...Array.from({ length: 13 }, (_, i) => bezier([0, high * 1.02], [-half, high], [-half, high * 0.5], i / 12)).map(([t, z]) => show([...g(t, face), z]))];
       return [...loft(slab, slab, 0, h, skin), { at: arch(0.92, h * 0.86), light: 0.75, stuff: 'trim' }, { at: arch(0.76, h * 0.76), light: 0, stuff: 'dark' }];
     });
-    for (const t of [-1.9, 1.9]) tower(...p(t), 0.95, tall + 0.6);
+    for (const t of [-1.9, 1.9]) tower(...p(t), 0.95, tall + 0.6 + spire);
   });
   // 다리: 베지어 곡선으로 가운데가 솟은 널과 양쪽 난간
   put(bridge.x, bridge.y, 'bridge', () => Array.from({ length: 12 }, (_, i) => {

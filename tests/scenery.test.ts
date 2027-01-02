@@ -91,7 +91,7 @@ test('성벽은 모든 건물 자리를 두르고, 시대와 레벨이 오르면
     assert(STYLES[r.id] && made.models.length < 30 && made.parts.length > made.models.length * 4, `${r.id}: ${made.models.length}/${made.parts.length}`);
     assert(made.models.flat().every(f => f.light >= 0 && f.light <= 1 && f.at.flat().every(Number.isFinite)));
     const top = (age: string, level: number) => { const m = rampart(walls, gate, bridge, r.id, age, level), span = m.parts.find(p => p.x === bridge.x && p.y === bridge.y)!.model; return Math.min(...m.models.filter((_, i) => i !== span).flat().flatMap(f => f.at.map(p => p[1]))); };
-    assert(top('empire', 1) < top('iron', 1) && top('iron', 10) < top('iron', 1) && top('iron', 1) < top('bronze', 1) && top('bronze', 1) < top('primitive', 1));
+    assert(top('medieval', 1) < top('empire', 1) && top('empire', 1) < top('iron', 1) && top('iron', 10) < top('iron', 1) && top('iron', 1) < top('bronze', 1) && top('bronze', 1) < top('primitive', 1));
   }
 });
 

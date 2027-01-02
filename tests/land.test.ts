@@ -4,7 +4,7 @@ import { createGame } from '../src/app/game.ts';
 import { nextRandom, resolveBattle } from '../src/core/battle.ts';
 import { checkContent, type Content } from '../src/core/content.ts';
 import { checkState, decode, encode } from '../src/core/save.ts';
-import { buildBlock, cityStats, cityTasks, execute, garrison, headcount, marchTime, preyAt, runClosed, siteGone, siteKind, siteLeft, siteSeconds, tick, troopCap, upgradeBlock, winChance, type Command, type GameState } from '../src/core/sim.ts';
+import { buildBlock, cityStats, cityTasks, execute, garrison, headcount, marchTime, position, preyAt, runClosed, siteGone, siteKind, siteLeft, siteSeconds, tick, troopCap, upgradeBlock, winChance, type Command, type GameState } from '../src/core/sim.ts';
 import { CONTENT as REAL } from '../src/content/index.ts';
 import { CONTENT, put, toV3, newGame } from './help.ts';
 
@@ -57,7 +57,7 @@ test('민가 자리는 중앙성의 레벨에 따라 하나씩 열리고, 다 �
   assert.deepEqual(checkState(s, C), []);
 });
 
-test('민가와 농장은 여러 채를 따로 레벨 22까지 올리고 효과를 더한다', () => {
+test('민가와 농장은 여러 채를 따로 레벨 27까지 올리고 효과를 더한다', () => {
   const s = fresh(), c = s.cities.home!, food = () => cityStats(s, C, c)['produce:food']!, one = food();
   c.buildings.town!.level = 2;
   assert(build(s, 'farm', 1).ok && build(s, 'farm', 2).ok);
@@ -65,12 +65,12 @@ test('민가와 농장은 여러 채를 따로 레벨 22까지 올리고 효과�
   run(s, 200);
   assert.equal(Object.values(c.buildings).filter(b => b.defId === 'farm' && b.level === 1).length, 3);
   assert(Math.abs(food() - one * 3) <= 2);
-  put(C, c, { town: 13 });
-  c.buildings.farm!.level = 21;
+  put(C, c, { town: 16 });
+  c.buildings.farm!.level = 26;
   assert(go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok);
-  c.buildings.house!.level = 22;
+  c.buildings.house!.level = 27;
   assert.equal(upgradeBlock(s, C, c, 'house'), '최고 레벨입니다');
-  assert.equal(C.buildings.filter(b => b.plots.length > 1).map(b => `${b.id}${b.levels.length}`).join(), 'house22,farm22,lumber22');
+  assert.equal(C.buildings.filter(b => b.plots.length > 1).map(b => `${b.id}${b.levels.length}`).join(), 'house27,farm27,lumber27');
 });
 
 test('처음 짓다가 취소하면 자리가 비고, 올리다가 취소하면 건물은 남는다', () => {
@@ -100,10 +100,10 @@ test('타일이 있던 버전 11의 저장은 건물이 저마다의 자리로 �
   assert(!('land' in home));
 });
 
-test('제재소는 도시에 다섯 채까지 레벨 22까지 짓고, 같은 레벨의 숲이 더 많이 낸다', () => {
+test('제재소는 도시에 다섯 채까지 레벨 27까지 짓고, 같은 레벨의 숲이 더 많이 낸다', () => {
   const s = fresh(REAL), c = s.cities.home!, def = REAL.buildings.find(b => b.id === 'lumber')!;
   assert.deepEqual(Object.values(c.buildings).map(b => [b.defId, b.level]), [['town', 1], ['house', 1], ['farm', 1], ['lumber', 1], ['tavern', 1]], '처음에는 성과 민가, 농장, 제재소, 선술집 한 채씩이다');
-  assert.deepEqual([def.plots.length, def.levels.length], [5, 22]);
+  assert.deepEqual([def.plots.length, def.levels.length], [5, 27]);
   c.buildings.town!.level = 12;
   for (let plot = 1; plot < 5; plot++) { assert(build(s, 'lumber', plot).ok); run(s, 200); }
   assert(!build(s, 'lumber', 4).ok);
@@ -347,4 +347,23 @@ test('검사기가 잘못된 종족, 자원지, 마을의 자리를 잡는다', 
     breakIt(c);
     assert(checkContent(c).length, breakIt.toString());
   }
+});
+
+test('금속 광산은 금속을 내고, 하던 게임의 지도에도 몬스터나 숲과 겹치지 않게 생긴다', () => {
+  const s = newGame(REAL, 'first', 3), veins = REAL.scenarios[0]!.sites.filter(x => x.kindId === 'vein'), rate = () => cityStats(s, REAL, s.cities.home!)['produce:metal'] ?? 0;
+  assert(veins.length > 20);
+  assert.equal(rate(), 0);
+  Object.assign(s.sites['home-vein']!, { cityId: 'home', until: 9 * 3600 });
+  assert(rate() > 0);
+  const old = JSON.parse(encode({ seq: 1, savedAt: 1, state: newGame(REAL, 'first', 3) })), busy = veins[5]!.id, free = veins[6]!.id, where = position(s, REAL, busy);
+  const mob = REAL.scenarios[0]!.monsters.find(m => !m.boss && !m.water)!.id;
+  old.state.wilds[mob] = { ...where, like: mob };
+  for (const v of veins) delete old.state.sites[v.id];
+  const d = decode(JSON.stringify(old), REAL);
+  assert(d.ok, JSON.stringify(d));
+  const now = d.file.state;
+  assert(now.sites[busy]!.until !== null && now.sites[free]!.until === null && now.sites[free]!.left > 0);
+  runClosed(now, REAL, 60);
+  const p = position(now, REAL, busy);
+  assert(now.sites[busy]!.until === null && Math.hypot(p.x - where.x, p.y - where.y) > 5, '다른 빈자리에 생긴다');
 });

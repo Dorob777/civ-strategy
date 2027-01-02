@@ -34,12 +34,12 @@ export function boss(id: string, tier: number, x: number, y: number): MonsterDef
   return { id, name, art: `m-boss${tier}`, level: tier * 3, boss: tier, count: 1, attack, hp, xp: round(60 * 1.75 ** (tier - 1)), gold: round(2000 * 1.9 ** (tier - 1)), spoils: round(600 * 1.8 ** (tier - 1)), drops: Math.ceil((tier + 1) / 2), odds: oddsAt(2 + tier / 2), relic, respawn: hours * 3600, minHeroes: tier === BOSSES.length ? 10 : 1, x, y };
 }
 
-interface Land { id: string; seed: number; width: number; height: number; realms: number; wilds: number; bosses: number[]; sites: number; /** 나중에 더한 몬스터의 수. 먼저 놓은 것들의 자리가 바뀌지 않게 맨 나중에 놓는다 */ more: number; races: string[]; names: string[]; from: { x: number; y: number }; skip: (x: number, y: number) => boolean }
+interface Land { id: string; seed: number; width: number; height: number; realms: number; wilds: number; bosses: number[]; sites: number; /** 나중에 더한 몬스터의 수. 먼저 놓은 것들의 자리가 바뀌지 않게 맨 나중에 놓는다 */ more: number; veins: number; races: string[]; names: string[]; from: { x: number; y: number }; skip: (x: number, y: number) => boolean }
 const CELL = { x: 25, y: 17.5 }; // 이 칸마다 하나씩 놓아 그림이 겹치지 않는다
 type Made = Pick<ScenarioDef, 'realms' | 'monsters' | 'sites'> & { cells: { x: number; y: number }[] };
 const SPARE = 45; // 시작하는 땅이 옮겨 가며 덮는 칸의 수가 달라도 모자라지 않게 먼 칸을 비워 둔다
 /** 대륙 하나. from에서 멀어질수록 센 것이 나온다. ID는 대륙의 이름으로 시작해 다른 대륙과 겹치지 않는다 */
-function land({ id, seed, width, height, realms, wilds, bosses, sites, more, races, names, from, skip }: Land): Made {
+function land({ id, seed, width, height, realms, wilds, bosses, sites, more, veins, races, names, from, skip }: Land): Made {
   let rng = seed;
   const random = () => { const [v, next] = nextRandom(rng); rng = next; return v; };
   const shuffle = <T>(list: T[]) => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [list[i], list[j]] = [list[j]!, list[i]!]; } return list; };
@@ -71,6 +71,8 @@ function land({ id, seed, width, height, realms, wilds, bosses, sites, more, rac
     }),
   };
   made.monsters.push(...beasts(more, 'w'));
+  // 금속 광산은 나중에 더했으므로 마지막에 놓는다
+  made.sites.push(...near(cells.splice(0, veins)).map((c, i): SiteDef => ({ id: `${id}-v${i + 1}`, name: `${called[realms + sites + i]!} 금속 광산`, kindId: 'vein', x: c.x, y: c.y, level: level(c, 18) })));
   return made;
 }
 
@@ -88,7 +90,7 @@ export const START = at(20, 82);
 /** 첫 대륙. 가운데의 시작하는 땅은 손으로 놓는다 */
 export function firstLand(races: string[]): Made {
   const { margin: m, size } = WORLD, inside = (x: number, y: number) => x > WORLD.x - m && x < WORLD.x + size + m && y > WORLD.y - m && y < WORLD.y + size + m;
-  const rest = land({ id: 'l1', seed: 20261231, width: WORLD.width, height: WORLD.height, realms: 500, wilds: 200, bosses: BOSSES.map(b => b[1]), sites: 60, more: 400, races, names: NAMES.slice(3), from: at(size / 2, size / 2), skip: inside });
+  const rest = land({ id: 'l1', seed: 20261231, width: WORLD.width, height: WORLD.height, realms: 500, wilds: 200, bosses: BOSSES.map(b => b[1]), sites: 60, more: 400, veins: 30, races, names: NAMES.slice(3), from: at(size / 2, size / 2), skip: inside });
   const beast = (id: string, species: number, level: number, x: number, y: number) => { const p = at(x, y); return wild(id, species, level, p.x, p.y); };
   return {
     ...rest,

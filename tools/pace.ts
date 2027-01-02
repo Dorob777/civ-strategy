@@ -1,7 +1,7 @@
 /* 성장 속도 측정: node tools/pace.ts [종족 ID] [noforest: 월드맵의 숲을 차지하지 않는다]
    하루 5번 한 시간씩, 모두 5시간 하는 플레이어를 흉내 낸다. 하는 동안에는 1분마다(첫 15분은 5초마다) 할 일을 찾는다. 시대 발전이 되면 먼저 하고,
    지을 수 있는 것 중 가장 낮은 레벨부터(같으면 중앙성 먼저), 연구는 다음 시대를 여는 것부터 순서대로 한다.
-   한 도시에 머물며, 병력을 영웅의 한도까지 채우고 가까운 광산 둘과 숲 셋까지 이길 만하면 차지한다. 여러 채 짓는 건물은 다섯 채까지 짓는다 */
+   한 도시에 머물며, 병력을 영웅의 한도까지 채우고 가까운 광산 둘과 숲 셋, 그다음 금속 광산 둘까지 이길 만하면 차지한다. 여러 채 짓는 건물은 다섯 채까지 짓는다 */
 import { CONTENT } from '../src/content/index.ts';
 import { checkContent } from '../src/core/content.ts';
 import { realmAge, realmLevel } from '../src/core/realm.ts';
@@ -24,7 +24,7 @@ function act() {
   if (hero.cityId === city.id) {
     const mine = Object.values(s.sites).filter(x => x.cityId === city.id), have = (kind: string) => mine.filter(x => siteKind(s, CONTENT, x.id).id === kind).length;
     const far = (id: string) => { const a = position(s, CONTENT, id), b = position(s, CONTENT, city.id); return Math.hypot(a.x - b.x, a.y - b.y); };
-    const want = Object.values(s.sites).filter(x => x.cityId === null && !siteGone(x) && far(x.id) < 220 && (siteKind(s, CONTENT, x.id).id === 'quarry' ? have('quarry') < 2 : process.argv[3] !== 'noforest' && have('forest') < 3 && have('quarry') > 0)).sort((a, b) => b.level - a.level || far(a.id) - far(b.id));
+    const want = Object.values(s.sites).filter(x => x.cityId === null && !siteGone(x) && far(x.id) < 220 && (siteKind(s, CONTENT, x.id).id === 'vein' ? have('vein') < 2 && have('forest') > 2 : siteKind(s, CONTENT, x.id).id === 'quarry' ? have('quarry') < 2 : process.argv[3] !== 'noforest' && have('forest') < 3 && have('quarry') > 0)).sort((a, b) => b.level - a.level || far(a.id) - far(b.id));
     const front = CONTENT.units.filter(u => u.row === 'front'), troops: Record<string, number> = {};
     let room = cap;
     for (const u of CONTENT.units.toSorted((a, b) => b.attack * b.hp - a.attack * a.hp)) { const n = Math.min(city.troops[u.id] ?? 0, front.includes(u) ? Math.ceil(cap / 2) : room, room); if (n) troops[u.id] = n; room -= n; }
@@ -85,7 +85,7 @@ function rivals(day: number) {
 session(15 * 60, 5);
 const firstIdle = idle;
 session(45 * 60, 60);
-for (let day = 0; day < 45; day++) for (const gap of [2.5, 2.5, 2.5, 2.5, 9]) { runClosed(s, CONTENT, gap * 3600); note(); session(3600, 60); if (gap === 9 && [1, 2, 3, 5, 7, 10, 14, 18, 22, 30, 38, 45].includes(day + 1)) rivals(day + 1); }
+for (let day = 0; day < 70; day++) for (const gap of [2.5, 2.5, 2.5, 2.5, 9]) { runClosed(s, CONTENT, gap * 3600); note(); session(3600, 60); if (gap === 9 && [1, 2, 3, 5, 7, 10, 14, 18, 22, 30, 38, 52, 60, 68, 45].includes(day + 1)) rivals(day + 1); }
 
 for (const b of CONTENT.buildings) console.log(b.name.padEnd(6), (seen.get(b.id) ?? []).map((t, i) => `${i + 1}:${t}`).join('  '));
 console.log(`연구   ${learned.join('  ')}`);

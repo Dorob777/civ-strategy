@@ -99,7 +99,7 @@ export function Tavern({ state, city, game }: { state: GameState; city: CityStat
   const [moment, setMoment] = useState<Moment | null>(null);
   const mine = cityHeroes(state, city.id), max = CONTENT.rules.heroesPerCity, count = housed(state, city.id), full = count >= max;
   const held = stock(state, city);
-  const again = rerollCost(state, CONTENT, city), poor = (held.gold ?? 0) < (again.gold ?? 0);
+  const again = rerollCost(state, CONTENT), poor = (held.gold ?? 0) < (again.gold ?? 0);
   const odds = gradeOdds(CONTENT, cityStats(state, CONTENT, city).heroLuck ?? 0);
   const last = Object.values(state.heroes).filter(h => h.ownerId === city.ownerId).length < 2;
   return (
@@ -110,7 +110,7 @@ export function Tavern({ state, city, game }: { state: GameState; city: CityStat
         : <p><small>아직 찾아온 영웅이 없습니다.</small></p>}
       {city.tavern && <>
         <button disabled={poor} onClick={() => { const r = game.command({ type: 'reroll', cityId: city.id }); setError(r.ok ? '' : r.reason); }}>🎲 다시 뽑기 · {state.freeRerolls ? `무료 ${state.freeRerolls}번 남음` : amountText(again)}{poor && ' (부족)'}</button>
-        <p><small>지금 있는 영웅은 떠나고 새 영웅 {CONTENT.rules.tavernOffers}명이 옵니다. {!state.freeRerolls && '뽑을 때마다 값이 두 배가 되고, 새 영웅들로 바뀌는 때가 되면 처음 값으로 돌아갑니다.'}</small></p>
+        <p><small>지금 있는 영웅은 떠나고 새 영웅 {CONTENT.rules.tavernOffers}명이 옵니다. {!state.freeRerolls && '몇 번을 뽑아도 값은 같습니다.'}</small></p>
       </>}
       {full && <p className="short">이 성의 영웅 자리가 다 찼습니다({count}/{max}명).</p>}
       <ul className="heroes">

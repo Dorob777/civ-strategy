@@ -39,7 +39,7 @@ export interface CityState {
   population: number;
   troops: Amounts; // 주둔군. 병종 ID → 수
   wounded: Amounts; // 병원에서 치료를 기다리는 부상병. 치료 중인 병사는 작업에 있다
-  tavern: { offers: Recruit[]; until: number; paid: number } | null; // 선술집에 와 있는 영웅과 떠나는 시각. paid: 그때까지 금화를 내고 다시 뽑은 횟수
+  tavern: { offers: Recruit[]; until: number; paid: number } | null; // 선술집에 와 있는 영웅과 떠나는 시각. paid: 금화를 내고 다시 뽑은 횟수. 지금은 세기만 하고 값에는 쓰지 않는다
   captives: Recruit[]; // 이 성을 함락할 때 사로잡은 영웅. 받아들이거나 처형할 때까지 남는다
   shop: Item[]; // 상점에 나와 있는 장비. 상점을 열 때마다 바뀐다
 }
@@ -560,6 +560,11 @@ export function olderUnits(content: Content, unitId: string): UnitDef[] {
   const before = content.units.find(u => u.next === unitId);
   return before ? [...olderUnits(content, before.id), before] : [];
 }
+/** 이 병종이 차례로 이어지는 다음 시대의 병종들 */
+export function nextUnits(content: Content, unitId: string): UnitDef[] {
+  const next = content.units.find(u => u.id === content.units.find(x => x.id === unitId)!.next);
+  return next ? [next, ...nextUnits(content, next.id)] : [];
+}
 /** 옛 병종 1명을 바꾸는 값과 시간: 새로 훈련할 때와의 차이. 새 병종에 덜 드는 자원은 돌려받지 않는다 */
 export function convertStep(content: Content, from: string, to: string): { cost: Amounts; time: number } {
   const a = content.units.find(u => u.id === from)!, b = content.units.find(u => u.id === to)!;
@@ -661,7 +666,7 @@ export function exchangeBlock(state: GameState, content: Content, city: CityStat
 /** 이 영웅을 고용하는 값. 첫 영웅은 무료다 */
 export const hireCost = (state: GameState, content: Content, hero: Recruit): Amounts => state.freeHire ? {} : gradeOf(content, hero).cost;
 /** 선술집의 영웅을 다시 뽑는 값. 무료 횟수를 다 쓰면 뽑을 때마다 두 배가 되고, 새 영웅들이 찾아오면 처음 값으로 돌아간다 */
-export const rerollCost = (state: GameState, content: Content, city: CityState): Amounts => state.freeRerolls ? {} : { gold: content.rules.rerollGold * 2 ** (city.tavern?.paid ?? 0) };
+export const rerollCost = (state: GameState, content: Content): Amounts => state.freeRerolls ? {} : { gold: content.rules.rerollGold };
 
 /** 이 성에 동맹을 제안할 수 없는 이유. 할 수 있으면 null */
 export function proposeBlock(state: GameState, content: Content, realmId: string): string | null {
@@ -2065,7 +2070,7 @@ export function execute(state: GameState, content: Content, actorId: string, cmd
     }
     case 'reroll': {
       if (!city.tavern) return fail('선술집에 찾아온 영웅이 없습니다');
-      const cost = rerollCost(state, content, city), short = shortage(state, content, city, cost);
+      const cost = rerollCost(state, content), short = shortage(state, content, city, cost);
       if (short) return fail(short);
       pay(state, city, cost);
       if (state.freeRerolls) state.freeRerolls--; else city.tavern.paid++;

@@ -110,7 +110,7 @@ function Build({ state, city, game, onBuilt }: Props & { onBuilt: () => void }) 
           return card(d.id, d, 0, s, s === 'can' ? '지을 수 있음' : s === 'poor' ? '자원 부족' : full ? '건설 칸이 참' : room ? '조건 부족' : '빈자리 없음', () => s === 'can' && game.command(cmd(d.id)).ok ? onBuilt() : setOpen(d.id));
         })}
       </ul>
-      <p><small>새로 지을 건물을 누르면 마을의 정해진 자리에 바로 짓습니다. 마을에서 빈자리를 눌러 지어도 됩니다. 석재와 더 많은 목재는 월드맵의 광산과 숲을 차지해 얻습니다.</small></p>
+      <p><small>새로 지을 건물을 누르면 마을의 정해진 자리에 바로 짓습니다. 마을에서 빈자리를 눌러 지어도 됩니다. 석재와 더 많은 목재, 금속은 월드맵의 광산과 숲을 차지해 얻습니다.</small></p>
       {def && <Sheet key={def.id} title={def.name} onClose={() => setOpen(null)}><Building def={def} level={0} block={buildBlock(state, CONTENT, city, def.id)} state={state} city={city} game={game} cmd={cmd(def.id)} onDone={onBuilt} /></Sheet>}
       {picked && <Sheet key={picked.at} title={`${picked.d.name} Lv.${picked.level}`} onClose={() => setAt(null)}><Building def={picked.d} level={picked.level} block={upgradeBlock(state, CONTENT, city, picked.at)} state={state} city={city} game={game} cmd={{ type: 'upgrade', cityId: city.id, at: picked.at }} onDone={() => setAt(null)} /></Sheet>}
     </>

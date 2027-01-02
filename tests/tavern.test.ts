@@ -30,7 +30,7 @@ test('영웅 없이 선술집과 후보 다섯으로 시작하고, 첫 영웅만
   assert(new Set(all.map(h => h.grade)).size >= 4 && new Set(all.map(h => h.classId)).size === 4 && new Set(all.map(h => h.roleId)).size === C.roles.length, '등급과 직업과 유형이 모두 섞여 나온다');
 });
 
-test('다시 뽑기는 세 번까지 무료이고, 그 뒤로는 값이 두 배씩 오르다가 새 영웅이 오면 돌아온다', () => {
+test('다시 뽑기는 세 번까지 무료이고, 그 뒤로는 몇 번을 뽑아도 금화 300이다', () => {
   const { s, c } = start(), roll = () => go(s, { type: 'reroll', cityId: 'home' });
   c.resources.gold = 0;
   const { until } = c.tavern!, seen = new Set(c.tavern!.offers.map(h => h.id));
@@ -42,9 +42,9 @@ test('다시 뽑기는 세 번까지 무료이고, 그 뒤로는 값이 두 배�
   const was = structuredClone(s);
   assert(!roll().ok);
   assert.deepEqual(s, was);
-  c.resources.gold = 700;
+  c.resources.gold = 900;
   assert(roll().ok && roll().ok && roll().ok);
-  assert.equal(c.resources.gold, 0, '100 + 200 + 400');
+  assert.equal(c.resources.gold, 0, '300씩 세 번');
   assert.equal(c.tavern!.until, until, '새 영웅이 오는 때는 그대로다');
   same(s);
   runClosed(s, C, C.rules.tavernSeconds);

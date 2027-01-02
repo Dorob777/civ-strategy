@@ -56,7 +56,7 @@ export interface Rules {
   tavernOffers: number; // 선술집에 한 번에 오는 영웅의 수
   tavernSeconds: number; // 새 영웅들로 바뀌는 간격
   rerollFree: number; // 선술집의 영웅을 무료로 다시 뽑을 수 있는 횟수
-  rerollGold: number; // 그 뒤로 처음 다시 뽑는 값. 뽑을 때마다 두 배가 된다
+  rerollGold: number; // 그 뒤로 다시 뽑는 값. 몇 번을 뽑아도 같다
   marketSeconds: number; // 시장의 교환 비율이 바뀌는 간격
   marketSwing: number; // 자원의 값이 오르내리는 폭(±%)
   marketFee: number; // 시장의 수수료(%)

@@ -232,7 +232,12 @@ export function decode(raw: string, content: Content, migrations = MIGRATIONS, t
       const added = newGame(content, state.scenarioId, 0, (state.factions as any)[state.playerFactionId]?.raceId);
       state.factions = { ...added.factions, ...state.factions };
       state.cities = { ...added.cities, ...state.cities };
-      if (isObj(state.sites)) state.sites = { ...added.sites, ...state.sites };
+      if (isObj(state.sites)) {
+        const moved = [...Object.values<any>(state.sites).flatMap(x => x?.at ?? []), ...Object.values<any>(state.wilds ?? {})], fresh = Object.keys(added.sites).filter(id => !Object.hasOwn(state.sites as object, id));
+        state.sites = { ...added.sites, ...state.sites };
+        // 새로 생긴 자리에 몬스터나 숲이 이미 옮겨 와 있으면 다 캔 것처럼 두어 곧 다른 빈자리에 생기게 한다
+        for (const id of fresh) { const p = position(state as any, content, id); if (moved.some(m => Math.hypot(m.x - p.x, m.y - p.y) < 12)) Object.assign((state.sites as any)[id], { left: 0, until: state.tick }); }
+      }
     }
     const problems = checkState(state, content);
     if (problems.length) return { ok: false, error: problems.join(', ') };
