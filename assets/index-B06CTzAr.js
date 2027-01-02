@@ -11209,6 +11209,9 @@ function checkContent(c) {
 		"trainSpeed"
 	];
 	const stats = /* @__PURE__ */ new Set([
+		"craftMax",
+		"craftSpeed",
+		"scoutSpeed",
 		"store",
 		"popCap",
 		"popGrow",
@@ -11895,6 +11898,29 @@ function realmIncome(state, content, def) {
 	const level = realmLevel(state, def), order = (id) => content.ages.find((a) => a.id === id).order, now = order(realmAge(content, level));
 	return Object.fromEntries(content.resources.filter((r) => r.realm && order(r.ageId) <= now).map((r) => [r.id, Math.floor(r.realm * 1.08 ** (level - 1))]));
 }
+var TILE = 100;
+/** 땅의 모양. 한 글자가 땅 한 칸(TILE)이다. 월드맵을 넓히면 줄과 칸을 더한다 */
+var LAND$1 = [
+	"iiissffff",
+	"iissmmfww",
+	"ssmmmffww",
+	"smmmmmcdd",
+	"fffmmccdd",
+	"fwwmmcdll",
+	"wwwfmclll"
+];
+var GROUND = {
+	s: "snow",
+	i: "ice",
+	f: "forest",
+	m: "meadow",
+	c: "canyon",
+	d: "desert",
+	w: "swamp",
+	l: "lava"
+};
+/** 이 자리의 땅. 시작하는 땅은 늘 초원이다 */
+var landOf = (state, p) => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? "meadow" : GROUND[LAND$1[Math.max(0, Math.min(LAND$1.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? "m"];
 /** 연대기 한 줄. a: 그때의 이름. take: 점령, vassal: 속국으로 삼음, free: 속국을 독립시킴, lost: 성을 잃음, ally: 동맹, broke: 동맹이 깨짐, league: 연합 창설, boss: 보스를 처음 쓰러뜨림, age: 나라의 새 시대 */
 var ANNALS = [
 	"take",
@@ -11928,7 +11954,7 @@ function newGame(content, scenarioId, seed, raceId) {
 	const [right, rng] = nextRandom(seed), [down, next] = nextRandom(rng), room = (n, v) => Math.floor(v * (n - s.world.size + 1));
 	const home = s.cities.find((c) => c.ownerId === s.playerFactionId), twin = s.realms[Math.floor(nextRandom(next)[0] * (s.realms.length + 1))];
 	return {
-		schemaVersion: 17,
+		schemaVersion: 18,
 		contentVersion: content.version,
 		tick: 0,
 		epoch: 0,
@@ -11956,6 +11982,9 @@ function newGame(content, scenarioId, seed, raceId) {
 			raceId: c.ownerId === s.playerFactionId ? race : ((r) => r === race ? usual : r ?? "human")(s.factions.find((f) => f.id === c.ownerId)?.raceId),
 			ageId: c.ageId,
 			slots: startSlots(content),
+			jobs: {},
+			feastUntil: 0,
+			governor: null,
 			buildings: settle(content, Object.fromEntries(content.buildings.map((b) => [b.id, b.startLevel]))),
 			resources: Object.fromEntries(content.resources.map((r) => [r.id, r.start])),
 			accrued: {},
@@ -12083,12 +12112,19 @@ function cut$1(state, content, ids, percent) {
 var leagueIncome = (state, content) => state.league ? cut$1(state, content, allied(state), content.rules.leagueShare) : {};
 /** 속국들이 한 시간에 바치는 자원 */
 var tribute = (state, content, ids = vassals(state)) => cut$1(state, content, ids, content.rules.vassalShare);
+/** 이 주인의 첫 성과 성의 수. 자주 불리므로 목록을 새로 만들지 않는다 */
+function seatOf(state, ownerId) {
+	let first = "", count = 0;
+	for (const id in state.cities) if (state.cities[id].ownerId === ownerId && count++ === 0) first = id;
+	return {
+		first,
+		count
+	};
+}
 /** 이 성의 금화 생산에서 빠지는 유지비(%). 성이 많고 첫 성에서 멀수록 크다. 이미 가진 자원은 줄이지 않는다 */
-function upkeep(state, content, city) {
+function upkeep(state, content, city, { first, count } = seatOf(state, city.ownerId)) {
 	if (city.ownerId === null) return 0;
 	const { upkeepCity, upkeepFar, upkeepMax } = content.rules, b = position(state, content, city.id);
-	let first = "", count = 0;
-	for (const id in state.cities) if (state.cities[id].ownerId === city.ownerId && count++ === 0) first = id;
 	const a = position(state, content, first);
 	return Math.min(upkeepMax, upkeepCity * (count - 1) + Math.floor(Math.hypot(a.x - b.x, a.y - b.y) / upkeepFar));
 }
@@ -12106,25 +12142,99 @@ function nationStats(state, content, factionId, raceId) {
 	}
 	return sum;
 }
+function untilWeather(state, content) {
+	const n = content.rules.weatherSeconds;
+	return n ? n - (state.epoch + state.tick) % n : 1e400;
+}
+/** 이 자리의 날씨 */
+function skyOver(state, content, p, at = state.tick) {
+	if (!content.rules.weatherSeconds) return content.weathers[0];
+	const land = landOf(state, p), mark = Math.floor((state.epoch + at) / content.rules.weatherSeconds);
+	const list = content.weathers.filter((w) => !w.lands || w.lands.includes(land));
+	let n = luckAt("weather-" + land, mark) * list.reduce((sum, w) => sum + w.weight, 0);
+	for (const w of list) if ((n -= w.weight) < 0) return w;
+	return content.weathers[0];
+}
+function weatherAt(state, content, cityId, at = state.tick) {
+	return content.rules.weatherSeconds ? skyOver(state, content, position(state, content, cityId, at), at) : content.weathers[0];
+}
+var working = (state, city) => city.governor && state.heroes[city.governor.heroId]?.cityId === city.id;
+function moodValue(state, city, happy, why) {
+	let n = 50 + happy;
+	if (city.feastUntil > state.tick) {
+		n += 20;
+		why?.push({
+			name: "잔치",
+			value: 20
+		});
+	}
+	if (working(state, city)) {
+		n += 8;
+		why?.push({
+			name: "태수",
+			value: 8
+		});
+	}
+	if (city.ownerId && state.factions[city.ownerId].raceId !== city.raceId) {
+		n -= 10;
+		why?.push({
+			name: "다른 종족",
+			value: -10
+		});
+	}
+	if ((state.sieges[city.id]?.shield ?? 0) > state.tick) {
+		n -= 15;
+		why?.push({
+			name: "패전",
+			value: -15
+		});
+	}
+	return Math.min(100, Math.max(0, n));
+}
+function happiness(state, content, city) {
+	const why = [{
+		name: "기본",
+		value: 50
+	}];
+	const include = (x, count) => {
+		for (const e of x.effects) if (e.stat === "happy" && count) why.push({
+			name: x.name,
+			value: e.value * count
+		});
+	};
+	for (const j of content.jobs) include(j, city.jobs[j.id] ?? 0);
+	include(weatherAt(state, content, city.id), 1);
+	return {
+		value: moodValue(state, city, why.reduce((n, r) => n + r.value, -50), why),
+		why
+	};
+}
 /** 도시의 건물과 자원지, 나라의 연구 효과를 모두 더하고, 생산에는 연구와 머무는 영웅의 %를 곱한 값 */
-function cityStats(state, content, city) {
+function cityStats(state, content, city, seat = seatOf(state, city.ownerId), sites = citySites(state, city.id)) {
 	const sum = nationStats(state, content, city.ownerId, city.raceId);
 	const include = (buildingId, level) => {
 		if (level) for (const e of buildingDef(content, buildingId).levels[level - 1].effects) sum[e.stat] = (sum[e.stat] ?? 0) + e.value;
 	};
 	for (const b of Object.values(city.buildings)) include(b.defId, b.level);
-	for (const x of citySites(state, city.id)) {
+	for (const x of sites) {
 		const kind = siteKind(state, content, x.id), stat = `produce:${kind.resourceId}`;
 		sum[stat] = (sum[stat] ?? 0) + kind.levels[x.level - 1].perMinute * 60;
 		if (kind.find) sum[`find:${kind.find.resourceId}`] = (sum[`find:${kind.find.resourceId}`] ?? 0) + kind.find.base + kind.find.perLevel * (x.level - 1);
 	}
+	for (const id in city.jobs) for (const e of content.jobs.find((j) => j.id === id).effects) sum[e.stat] = (sum[e.stat] ?? 0) + city.jobs[id] * e.value;
+	if (content.rules.weatherSeconds) for (const e of weatherAt(state, content, city.id).effects) sum[e.stat] = (sum[e.stat] ?? 0) + e.value;
+	const happy = (moodValue(state, city, sum.happy ?? 0) - 50) / 5;
+	if (happy && sum.popGrow) sum.popGrow = Math.floor(sum.popGrow * (100 + happy) / 100);
 	let percent = 100;
 	for (const h of cityHeroes(state, city.id)) {
 		percent += roleStat(content, h, "produce");
 		sum.researchSpeed = (sum.researchSpeed ?? 0) + roleStat(content, h, "research");
 	}
-	for (const r of content.resources) if (sum[`produce:${r.id}`]) sum[`produce:${r.id}`] = Math.floor(sum[`produce:${r.id}`] * (percent + (sum[`boost:${r.id}`] ?? 0)) / 100);
-	if (sum["produce:gold"]) sum["produce:gold"] = Math.floor(sum["produce:gold"] * (100 - upkeep(state, content, city)) / 100);
+	for (const key in sum) if (key.startsWith("produce:")) {
+		const rate = Math.floor(sum[key] * (percent + (sum["boost:" + key.slice(8)] ?? 0)) / 100);
+		sum[key] = happy ? Math.floor(rate * (100 + happy) / 100) : rate;
+	}
+	if (sum["produce:gold"]) sum["produce:gold"] = Math.floor(sum["produce:gold"] * (100 - upkeep(state, content, city, seat)) / 100);
 	return sum;
 }
 var cityHeroes = (state, cityId) => Object.values(state.heroes).filter((h) => h.cityId === cityId);
@@ -12171,6 +12281,7 @@ var armyRace = (state, a) => state.cities[a.homeId].raceId;
 function taskName(state, content, t) {
 	const age = (id) => `${content.ages.find((a) => a.id === id).name} 시대`;
 	switch (t.kind) {
+		case "craft": return `${content.resources.find((r) => r.id === t.recipeId).name} ${t.count}개`;
 		case "build": return `${content.buildings.find((b) => b.id === t.buildingId).name} Lv.${t.level}`;
 		case "train": {
 			const name = (id) => unitName(content, state.cities[t.cityId].raceId, id);
@@ -12201,6 +12312,7 @@ function meets(state, content, city, r) {
 /** 도시의 속도 효과를 반영한 시간(초). seconds: 자료에 적힌 시간. buildingId: 훈련소나 병원. 그 레벨만큼 빨라진다 */
 function taskTime(state, content, city, kind, seconds, buildingId = "") {
 	const stat = {
+		craft: "craftSpeed",
 		build: "buildSpeed",
 		train: "trainSpeed",
 		heal: "",
@@ -12361,7 +12473,7 @@ function scoutStep(state, content, def) {
 	return {
 		cost: { gold: content.rules.scoutGold * realmLevel(state, def) },
 		from: from.id,
-		time: Math.max(1, Math.ceil(from.far * 60 / content.rules.scoutSpeed))
+		time: Math.max(1, Math.ceil(from.far * 60 / content.rules.scoutSpeed * 100 / (100 + (cityStats(state, content, state.cities[from.id]).scoutSpeed ?? 0))))
 	};
 }
 /** 지금 정찰할 수 없는 이유. 할 수 있으면 null */
@@ -12431,7 +12543,7 @@ var inside = (w, p, o, margin = w.margin) => p.x > o.x - margin && p.x < o.x + w
 /** 시작하는 땅의 자리마다 한 번만 계산해 둔다 */
 var layouts = /* @__PURE__ */ new WeakMap();
 /** 월드맵에서의 자리. 시작하는 땅은 통째로 옮기고, 나머지는 시작하는 곳에서 가까운 순서를 지키며 다시 놓는다. 그래서 어디서 시작해도 가까운 곳이 약하다 */
-function position(state, content, id) {
+function position(state, content, id, at = state.tick) {
 	const s = scenario(state, content), { origin } = state;
 	let known = layouts.get(s);
 	if (known?.at.x !== origin.x || known.at.y !== origin.y) {
@@ -12468,16 +12580,25 @@ function position(state, content, id) {
 		}
 		layouts.set(s, known = {
 			at: { ...origin },
-			spots
+			spots,
+			rings: /* @__PURE__ */ new Map()
 		});
 	}
 	const foe = own(state.foes, id);
 	if (!foe) return own(state.sites, id)?.at ?? own(state.wilds, id) ?? known.spots.get(id);
-	const from = known.spots.get(foe.realmId), to = position(state, content, foe.toId), part = Math.min(1, ((foe.goneAt ?? state.tick) - foe.departAt) / (foe.arriveAt - foe.departAt));
+	const from = known.spots.get(foe.realmId), to = position(state, content, foe.toId), part = Math.min(1, ((foe.goneAt ?? at) - foe.departAt) / (foe.arriveAt - foe.departAt));
 	return {
 		x: from.x + (to.x - from.x) * part,
 		y: from.y + (to.y - from.y) * part
 	};
+}
+/** 내 것이 아닌 다른 성을 이 성에서 가까운 순서로. 성은 움직이지 않으므로 순서를 한 번만 잰다 */
+function around(state, content, id) {
+	const s = scenario(state, content);
+	position(state, content, id);
+	const { rings } = layouts.get(s);
+	if (!rings.has(id)) rings.set(id, near(state, content, id, s.realms));
+	return rings.get(id).filter((r) => !own(state.cities, r.id));
 }
 /** 부대가 지금 있는 자리 */
 function armyAt(state, content, a) {
@@ -12518,7 +12639,8 @@ function enhanceBlock(state, content, city, item) {
 }
 /** 이 자리에서 저 자리까지 가는 시간(초). 가장 느린 병종에 맞추고 종족과 영웅의 행군 속도를 더한다 */
 function walk(state, content, a, b, troops, ownerId, raceId, hero) {
-	const speed = Math.min(...content.units.filter((u) => troops[u.id]).map((u) => u.speed)) * (100 + (nationStats(state, content, ownerId, raceId).marchSpeed ?? 0) + (hero ? roleStat(content, hero, "march") + (gear(state, content, hero.id).marchSpeed ?? 0) : 0)) / 100;
+	const weather = skyOver(state, content, a).effects.find((e) => e.stat === "marchSpeed")?.value ?? 0;
+	const speed = Math.min(...content.units.filter((u) => troops[u.id]).map((u) => u.speed)) * (100 + weather + (nationStats(state, content, ownerId, raceId).marchSpeed ?? 0) + (hero ? roleStat(content, hero, "march") + (gear(state, content, hero.id).marchSpeed ?? 0) : 0)) / 100;
 	return Math.max(1, Math.ceil(Math.hypot(a.x - b.x, a.y - b.y) * 60 / speed - 1e-9));
 }
 /** 출정해서 닿을 때까지의 시간(초). 들판에 머무는 영웅은 있는 자리에서 떠난다 */
@@ -12593,7 +12715,11 @@ function rowShare(content, list) {
 }
 /** 이 부대들이나 다른 성의 부대(raider)가 이곳을 칠 때의 양쪽 전력. at은 싸우는 때다. 성은 그 안의 모든 영웅과 병력이 성 보너스를 받아 함께 지킨다 */
 function sides(state, content, parties, placeId, raider, at = state.tick) {
-	const city = own(state.cities, placeId);
+	const city = own(state.cities, placeId), weather = content.rules.weatherSeconds && weatherAt(state, content, placeId, at).battle;
+	const units = weather ? content.units.map((u) => ({
+		...u,
+		attack: u.attack * (100 + (u.fly && weather.fly || weather[u.row] || 0)) / 100
+	})) : content.units;
 	/** 영웅이 여럿이면 전투력을 모두 더하고, 병력을 돕는 비율은 고르게 나눠 맡은 것으로 본다. castle: 성 보너스 */
 	const side = (troops, x, hs, castle, lead = []) => {
 		const all = [...lead, ...hs.map((h) => {
@@ -12646,7 +12772,7 @@ function sides(state, content, parties, placeId, raider, at = state.tick) {
 	};
 	const race = (raceId) => sun(raceStats(content, raceId), raceId), nation = (id, raceId) => sun(nationStats(state, content, id, raceId), id === null ? void 0 : raceId);
 	const foeSide = (foe) => side(foe.troops, race(foeHome(state, content, foe).raceId), [], null, [realmHero(foe.level)]);
-	const attackers = raider ? [foeSide(raider)] : parties.map((p) => side(p.troops, nation(p.hero.ownerId, p.raceId), [p.hero], null)), prey = preyAt(state, content, placeId);
+	const attackers = raider ? raider.map(foeSide) : parties.map((p) => side(p.troops, nation(p.hero.ownerId, p.raceId), [p.hero], null)), prey = preyAt(state, content, placeId);
 	const foe = own(state.foes, placeId), ours = !foe && parties[0]?.hero.ownerId === state.playerFactionId;
 	/** 이 성들 가운데 센 성들이 병력을 보탠다 */
 	const lend = (ids, ratio, max) => {
@@ -12655,12 +12781,12 @@ function sides(state, content, parties, placeId, raider, at = state.tick) {
 	if (ours && prey?.boss && prey.minHeroes < 2 && state.league) lend(allied(state), content.rules.leagueAid, content.rules.leagueAidMax);
 	if (ours && parties.length > 1 && (prey?.minHeroes ?? 0) < 2) lend(vassals(state), content.rules.vassalAid, content.rules.vassalAidMax);
 	if (foe) return [
-		content.units,
+		units,
 		attackers,
 		foeSide(foe)
 	];
 	if (prey) return [
-		[...content.units, {
+		[...units, {
 			id: prey.id,
 			row: "front",
 			attack: prey.attack,
@@ -12678,13 +12804,13 @@ function sides(state, content, parties, placeId, raider, at = state.tick) {
 	if (other) {
 		const level = realmLevel(state, other);
 		return [
-			content.units,
+			units,
 			attackers,
 			side(realmTroops(state, content, other), race(other.raceId), [], castleBonus(state, content, other.id), Array.from({ length: realmHeroes(level) }, () => realmHero(level)))
 		];
 	}
 	return [
-		content.units,
+		units,
 		attackers,
 		side(city.troops, nation(city.ownerId, city.raceId), keepers(state, content, placeId), castleBonus(state, content, placeId))
 	];
@@ -12755,8 +12881,8 @@ var FIND = 600;
 /** 상태의 난수를 쓰지 않는다. 한꺼번에 보내든 1초씩 보내든 같은 것을 찾아야 한다 */
 var luckAt = (id, mark) => nextRandom([...id].reduce((n, c) => Math.imul(n, 31) + c.charCodeAt(0) >>> 0, mark))[0];
 /** 지금부터 seconds초 동안의 생산. 그동안 건물과 영웅이 바뀌지 않아야 한다 */
-function produce(state, content, city, seconds) {
-	const stats = cityStats(state, content, city);
+function produce(state, content, city, seconds, seat, sites) {
+	const stats = cityStats(state, content, city, seat, sites);
 	const grow = (key, have, rate, cap) => {
 		if (have >= cap) {
 			delete city.accrued[key];
@@ -12785,6 +12911,7 @@ function startNext(state, content, cityId, lane) {
 }
 function baseTime(content, t) {
 	switch (t.kind) {
+		case "craft": return content.recipes.find((r) => r.id === t.recipeId).time * t.count;
 		case "build": return content.buildings.find((b) => b.id === t.buildingId).levels[t.level - 1].time;
 		case "train": return (t.from ? convertStep(content, t.from, t.unitId) : content.units.find((u) => u.id === t.unitId)).time * t.count;
 		case "heal": return healStep(content, t.troops).time;
@@ -12796,12 +12923,85 @@ function baseTime(content, t) {
 function add(to, more) {
 	for (const [id, n] of Object.entries(more)) if (n) to[id] = (to[id] ?? 0) + n;
 }
+/** 비용을 이 성에서 먼저 내므로, 여기서 남길 몫을 확인한 뒤 평소의 명령을 쓴다. */
+function govern(state, content, city) {
+	if (!working(state, city)) return;
+	const cityId = city.id, { work } = city.governor, store = cityStats(state, content, city).store ?? 0;
+	const spare = (cost) => Object.entries(cost).every(([id, n]) => {
+		const have = city.resources[id] ?? 0;
+		return have - n >= (id === "gold" ? have : store) * content.rules.governorKeep / 100;
+	});
+	const tryOrder = (cmd, cost) => spare(cost) && execute(state, content, city.ownerId, cmd).ok;
+	let empty = work.includes("build") ? lanesOf(state, content, city, "build") - cityTasks(state, cityId, "build").length : 0;
+	if (empty > 0) {
+		const choices = [];
+		for (const [at, b] of Object.entries(city.buildings)) {
+			const step = buildingDef(content, b.defId).levels[b.level];
+			if (step) choices.push({
+				cmd: {
+					type: "upgrade",
+					cityId,
+					at
+				},
+				step
+			});
+		}
+		for (const b of content.buildings) for (const plot of openPlots(content, city, b.id)) choices.push({
+			cmd: {
+				type: "build",
+				cityId,
+				buildingId: b.id,
+				plot
+			},
+			step: b.levels[0]
+		});
+		for (const { cmd, step } of choices.sort((a, b) => a.step.time - b.step.time)) {
+			if (!empty) break;
+			if (tryOrder(cmd, step.cost)) empty--;
+		}
+	}
+	if (work.includes("research")) {
+		for (const t of [...content.techs].sort((a, b) => a.time - b.time)) if (tryOrder({
+			type: "research",
+			cityId,
+			techId: t.id
+		}, t.cost)) break;
+	}
+	if (work.includes("heal") && headcount(city.wounded)) tryOrder({
+		type: "heal",
+		cityId,
+		troops: city.wounded
+	}, healStep(content, city.wounded).cost);
+	if (!work.includes("train")) return;
+	const queue = cityTasks(state, cityId, "train"), busy = new Set(queue.map((t) => laneOf(content, t)));
+	let room = cityHeroes(state, cityId).reduce((n, h) => n + troopCap(state, content, h), 100) - headcount(city.troops) - queue.reduce((n, t) => n + t.count, 0);
+	for (const u of [...content.units].reverse()) {
+		const lane = "train:" + u.buildingId;
+		if (busy.has(lane) || !levelOf(city, u.buildingId) || Object.keys(u.cost).some((id) => !city.resources[id]) || !meets(state, content, city, {
+			type: "age",
+			id: u.ageId
+		})) continue;
+		busy.add(lane);
+		for (let count = Math.min(room, 20, Math.floor(city.population / u.population)); count > 0; count--) if (tryOrder({
+			type: "train",
+			cityId,
+			unitId: u.id,
+			count
+		}, times(u.cost, count))) {
+			room -= count;
+			break;
+		}
+	}
+}
 function finishTasks(state, content) {
 	for (const t of Object.values(state.tasks)) {
 		if (t.finishAt === null || t.finishAt > state.tick) continue;
 		delete state.tasks[t.id];
 		const city = state.cities[t.cityId];
 		switch (t.kind) {
+			case "craft":
+				add(city.resources, { [t.recipeId]: t.count });
+				break;
 			case "build":
 				city.buildings[t.at].level = t.level;
 				break;
@@ -12821,6 +13021,7 @@ function finishTasks(state, content) {
 			case "age": city.ageId = t.ageId;
 		}
 		startNext(state, content, t.cityId, laneOf(content, t));
+		if (city.governor) govern(state, content, city);
 	}
 }
 /** 지금 회군할 수 없는 이유. 할 수 있으면 null */
@@ -12894,6 +13095,8 @@ function arrive(state, content, army) {
 		delete state.armies[army.id];
 		add(city.troops, army.troops);
 		bring(state, content, city, army.loot);
+		const home = state.cities[army.homeId];
+		if (city !== home && home.governor?.heroId === hero.id) home.governor = null;
 		hero.cityId = city.id;
 		return;
 	}
@@ -13024,27 +13227,44 @@ function sally(state, content) {
 		state.rng = rng;
 		return v;
 	}, pick = (list) => list[Math.floor(random() * list.length)];
-	if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds) || Object.values(state.foes).filter((f) => f.goneAt === null && !breed(state, content, f.toId)).length >= rules.foeMax || random() * 100 >= rules.foeChance) return;
+	if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds)) return;
+	const out = Object.values(state.foes), room = rules.foeMax - out.filter((f) => f.goneAt === null && !breed(state, content, f.toId)).length;
+	if (room <= 0 || random() * 100 >= rules.foeChance) return;
 	const town = pick(Object.values(state.cities).filter((c) => c.ownerId === state.playerFactionId));
-	const around = near(state, content, town.id, neutral(state, content)).slice(0, 12);
-	const def = pick(around.filter((r) => !friendly(state, r.id) && !Object.values(state.foes).some((f) => f.realmId === r.id))), others = around.filter((r) => r !== def);
+	const close = around(state, content, town.id).slice(0, 12);
+	const free = (r) => !friendly(state, r.id) && !out.some((f) => f.realmId === r.id);
+	const def = pick(close.filter(free)), others = close.filter((r) => r !== def);
 	if (!def || !others.length) return;
-	const { name, sex, classId, level } = lord(state, content, def), bold = levelOf(town, "town") >= rules.foeTown, raid = bold && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
-	const troops = Object.fromEntries(Object.entries(realmTroops(state, content, def)).map(([u, n]) => [u, Math.ceil(n * rules.foeShare)]).filter(([, n]) => n));
+	const bold = levelOf(town, "town") >= rules.foeTown, raid = bold && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
+	const group = [def];
+	if (raid && rules.bandChance && rules.bandShare && rules.bandMax > 1 && levelOf(town, "town") >= rules.bandTown && random() * 100 < rules.bandChance) {
+		const allies = bloc(state, def.id).flatMap((id) => realm(state, content, id) ?? []);
+		for (const r of [...allies, ...others]) {
+			if (group.length >= Math.min(rules.bandMax, room)) break;
+			if (free(r) && !group.includes(r) && headcount(realmTroops(state, content, r))) group.push(r);
+		}
+	}
+	const bandId = group.length > 1 ? id : null, ratio = rules.foeShare * (bandId ? rules.bandShare : 1);
 	const held = bold && !raid ? Object.values(state.sites).filter((x) => ownerOf(state, x.id) === state.playerFactionId && x.until > state.tick + rules.foeSeconds) : [], claim = held.length && random() * 100 < rules.foeSite ? pick(held).id : null;
-	if (headcount(troops)) state.foes[id] = {
-		id,
-		realmId: def.id,
-		name,
-		sex,
-		classId,
-		level,
-		troops,
-		toId: raid ? town.id : claim ?? pick(others).id,
-		departAt: state.tick,
-		arriveAt: state.tick + rules.foeSeconds,
-		goneAt: null
-	};
+	for (const r of group) {
+		const troops = Object.fromEntries(Object.entries(realmTroops(state, content, r)).map(([u, n]) => [u, Math.ceil(n * ratio)]).filter(([, n]) => n));
+		if (!headcount(troops)) return;
+		const key = r === def ? id : `f${state.nextId++}`, { name, sex, classId, level } = lord(state, content, r);
+		state.foes[key] = {
+			name,
+			sex,
+			classId,
+			level,
+			id: key,
+			bandId,
+			realmId: r.id,
+			troops,
+			toId: raid ? town.id : claim ?? pick(others).id,
+			departAt: state.tick,
+			arriveAt: state.tick + rules.foeSeconds,
+			goneAt: null
+		};
+	}
 }
 /** 사냥 부대가 닿는 때와 그들이 잡은 몬스터가 나타나는 때를 이만큼의 시각(초)에 맞춘다. 앱을 꺼 둔 시간을 적은 걸음으로 계산하려는 것이다 */
 var HUNT_STEP = 1800;
@@ -13059,7 +13279,7 @@ function forage(state, content) {
 	const mine = Object.values(state.cities).filter((c) => c.ownerId === state.playerFactionId), { world: w } = scenario(state, content);
 	const all = monsters(state, content).filter((m) => !m.boss && !respawnIn(state, m.id) && !(w && inside(w, position(state, content, m.id), state.origin)));
 	for (let i = 0; i < rules.hunterSend && Object.values(state.foes).filter((f) => f.goneAt === null && breed(state, content, f.toId)).length < rules.hunterMax; i++) {
-		const def = pick(near(state, content, pick(mine).id, neutral(state, content)).slice(0, 24).filter((r) => !friendly(state, r.id) && !Object.values(state.foes).some((f) => f.realmId === r.id)));
+		const def = pick(around(state, content, pick(mine).id).slice(0, 24).filter((r) => !friendly(state, r.id) && !Object.values(state.foes).some((f) => f.realmId === r.id)));
 		if (!def) return;
 		const { name, sex, classId, level } = lord(state, content, def), id = `f${state.nextId}`, troops = Object.fromEntries(Object.entries(realmTroops(state, content, def)).filter(([, n]) => n));
 		const party = (toId) => ({
@@ -13073,13 +13293,15 @@ function forage(state, content) {
 			toId,
 			departAt: state.tick,
 			arriveAt: state.tick + Math.ceil(rules.foeSeconds * (.5 + random() / 2) / HUNT_STEP) * HUNT_STEP,
-			goneAt: null
+			goneAt: null,
+			bandId: null
 		});
 		const wins = (toId) => {
-			const [units, a, d] = sides(state, content, [], toId, party(toId));
+			const [units, a, d] = sides(state, content, [], toId, [party(toId)]);
 			return force(units, a) > force(units, [d]) * 1.2;
 		};
-		const prey = pick(near(state, content, def.id, all.filter((m) => m.level <= level && ![...Object.values(state.foes), ...Object.values(state.armies)].some((x) => x.toId === m.id))).slice(0, 12).filter((m) => wins(m.id)));
+		const sought = new Set([...Object.values(state.foes), ...Object.values(state.armies)].map((x) => x.toId));
+		const prey = pick(near(state, content, def.id, all.filter((m) => m.level <= level && !sought.has(m.id))).slice(0, 12).filter((m) => wins(m.id)));
 		if (prey) {
 			state.nextId++;
 			state.foes[id] = party(prey.id);
@@ -13102,19 +13324,27 @@ function rise(state, content) {
 			const [v, rng] = nextRandom(state.rng);
 			state.rng = rng;
 			return v;
-		}, pick = (list) => list[Math.floor(random() * list.length)], key = (p) => `${p.x},${p.y}`, far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+		}, pick = (list) => list[Math.floor(random() * list.length)], key = (p) => p.x * 1e4 + p.y, far = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 		const spots = [
 			...cities,
 			...realms,
 			...sites,
 			...all
 		].filter((d) => d.id !== id).map((d) => position(state, content, d.id)), used = new Set(spots.map(key)), old = position(state, content, id);
-		const def = breed(state, content, id);
-		const free = (def.water ? w.waters.filter((p) => p.kind === def.water && !inside(w, p, state.origin, w.shore)) : w.cells).filter((p) => !used.has(key(p)) && key(p) !== key(old) && !(inside(w, p, state.origin) && spots.some((q) => far(p, q) < w.margin * 1.5))).sort((a, b) => far(a, old) - far(b, old)).slice(0, rules.wildCells), to = free.length ? pick(free) : old;
-		const still = {
-			...state,
-			wilds: {}
-		}, common = all.filter((m) => !m.boss && m.water === def.water);
+		const def = breed(state, content, id), pool = def.water ? w.waters.filter((p) => p.kind === def.water && !inside(w, p, state.origin, w.shore)) : w.cells;
+		const free = [], most = rules.wildCells;
+		for (const p of pool) {
+			const d = far(p, old);
+			if (free.length === most && d >= free[most - 1].d || used.has(key(p)) || key(p) === key(old) || inside(w, p, state.origin) && spots.some((q) => far(p, q) < (w.margin * 1.5) ** 2)) continue;
+			const i = free.findLastIndex((x) => x.d <= d) + 1;
+			free.splice(i, 0, {
+				d,
+				p
+			});
+			free.splice(most);
+		}
+		const to = free.length ? pick(free).p : old;
+		const base = layouts.get(scenario(state, content)).spots, common = all.filter((m) => !m.boss && m.water === def.water);
 		if (def.boss) {
 			state.wilds[id] = {
 				x: to.x,
@@ -13123,7 +13353,7 @@ function rise(state, content) {
 			};
 			continue;
 		}
-		const here = common.map((m) => [far(to, position(still, content, m.id)), m.level]).reduce((a, b) => b[0] < a[0] ? b : a)[1], top = Math.max(...common.map((m) => m.level)), level = 1 + Math.floor(random() ** 2 * Math.min(top, here + rules.wildLevels));
+		const here = common.map((m) => [far(to, base.get(m.id)), m.level]).reduce((a, b) => b[0] < a[0] ? b : a)[1], top = Math.max(...common.map((m) => m.level)), level = 1 + Math.floor(random() ** 2 * Math.min(top, here + rules.wildLevels));
 		const off = Math.min(...common.map((m) => Math.abs(m.level - level)));
 		state.wilds[id] = {
 			x: to.x,
@@ -13206,7 +13436,11 @@ function seize(state, content, foe, site) {
 }
 /** 들판을 지난 부대가 목적지에 닿았다. 몬스터면 사냥하고 성이면 공격한다. 이긴 성에서는 자원의 일부를 빼앗고 내구도를 깎는다 */
 function raid(state, content, foe) {
-	foe.goneAt = state.tick;
+	const arrived = foe.bandId ? Object.values(state.foes).filter((f) => f.bandId === foe.bandId && f.goneAt === null) : [foe];
+	for (const f of arrived) f.goneAt = state.tick;
+	const group = foe.bandId ? arrived.filter((f) => !own(state.cities, f.realmId) && !friendly(state, f.realmId)) : arrived;
+	if (!group.length) return;
+	foe = group[0];
 	const city = own(state.cities, foe.toId), prey = monster(state, content, foe.toId), other = realm(state, content, foe.toId), from = foeHome(state, content, foe);
 	if (resting(state, content) || own(state.cities, foe.realmId)) return;
 	const site = own(state.sites, foe.toId);
@@ -13215,9 +13449,13 @@ function raid(state, content, foe) {
 		return;
 	}
 	if (prey ? respawnIn(state, prey.id) : other ? !hostile(state, content, from, other) : city?.ownerId !== state.playerFactionId || friendly(state, foe.realmId) || siege(state, content, foe.toId).shield) return;
-	const guards = city ? keepers(state, content, city.id) : [], guard = guards[0], sent = { ...city?.troops }, b = fight$1(state, content, sides(state, content, [], foe.toId, foe));
+	const guards = city ? keepers(state, content, city.id) : [], guard = guards[0], sent = { ...city?.troops }, b = fight$1(state, content, sides(state, content, [], foe.toId, group));
 	if (other) return clash(state, content, from, other, foe.troops, b.attacker, b.defender, b.won);
-	bleed(state, content, from, foe.troops, b.attacker);
+	const enemy = {};
+	group.forEach((f, i) => {
+		add(enemy, f.troops);
+		bleed(state, content, foeHome(state, content, f), f.troops, b.parties[i]);
+	});
 	if (prey) {
 		if (b.won) {
 			state.slain[prey.id] = Math.ceil((state.tick + prey.respawn) / HUNT_STEP) * HUNT_STEP;
@@ -13225,7 +13463,7 @@ function raid(state, content, foe) {
 		}
 		return;
 	}
-	const mine = city, xp = headcount(foe.troops) - headcount(b.attacker), levels = guards.reduce((n, h) => n + gainXp(state, content, h, xp), 0), title = mine.name;
+	const mine = city, xp = headcount(enemy) - headcount(b.attacker), levels = guards.reduce((n, h) => n + gainXp(state, content, h, xp), 0), title = group.length > 1 ? `${placeName(state, content, from.id)} 외 ${group.length - 1}곳 연합군` : mine.name;
 	if (!b.won) revive(state, content, mine.ownerId, mine.raceId, sent, b.defender, guard);
 	mine.troops = { ...b.defender };
 	const loot = b.won ? share$1(content, mine.resources) : {}, wall = b.won ? strike(state, content, mine.id) : null;
@@ -13252,18 +13490,18 @@ function raid(state, content, foe) {
 		}),
 		sent,
 		left: { ...b.defender },
-		enemy: foe.troops,
+		enemy,
 		enemyLeft: { ...b.attacker },
 		rounds: b.rounds.map(([a, d]) => [d, a]),
 		xp,
 		levels,
 		loot,
-		health: Math.ceil(headcount(b.attacker) / headcount(foe.troops) * 100),
+		health: Math.ceil(headcount(b.attacker) / headcount(enemy) * 100),
 		items: [],
 		wounded: fallen ? 0 : admit(state, content, mine, sent, b.defender),
 		wall
 	});
-	if (fallen) lose(state, content, mine, foe, b.attacker);
+	if (fallen) lose(state, content, mine, foe, b.parties[0]);
 }
 /** 내 성이 함락됐다. 머물던 영웅과 밖에 나간 영웅은 자리가 있는 내 다른 성으로 옮기고, 자리가 없으면 떠난다. 장비는 보관함에 남는다 */
 function lose(state, content, city, foe, troops) {
@@ -13278,6 +13516,7 @@ function lose(state, content, city, foe, troops) {
 	}
 	for (const site of citySites(state, city.id)) release(state, content, site);
 	for (const a of Object.values(state.armies)) if (a.toId === city.id && a.homeId !== city.id) goBack(state, content, a);
+	city.governor = null;
 	const homeless = [...cityHeroes(state, city.id), ...Object.values(state.armies).filter((a) => a.homeId === city.id).map((a) => state.heroes[a.heroId])];
 	for (const h of homeless) {
 		const a = Object.values(state.armies).find((a) => a.heroId === h.id), to = rest.find((c) => housed(state, c.id) - Number(a?.toId === c.id) < content.rules.heroesPerCity);
@@ -13398,7 +13637,7 @@ function hunt(state, content, group, prey, foe) {
 			};
 			else gold += sellPrice(content, item);
 		}
-		const nation = state.factions[group[0].ownerId], known = content.resources.filter((r) => !r.unlimited && ageOf(content, r.ageId).order <= ageOf(content, nation.ageId).order);
+		const nation = state.factions[group[0].ownerId], known = content.resources.filter((r) => r.realm && !r.unlimited && ageOf(content, r.ageId).order <= ageOf(content, nation.ageId).order);
 		for (let i = 0; i < (prey.boss ? 2 : 1) && known.length; i++) {
 			const r = known.splice(Math.floor(random() * known.length), 1)[0], share = Math.max(1, Math.round(prey.spoils * (.7 + random() * .6) / group.length));
 			for (const c of homes) {
@@ -13535,6 +13774,7 @@ function capture(state, content, army) {
 	}
 	for (const site of citySites(state, city.id)) release(state, content, site);
 	for (const [id, n] of Object.entries(city.resources)) city.resources[id] = Math.floor(n * content.rules.captureKeep);
+	city.governor = null;
 	city.ownerId = army.ownerId;
 	city.shop = [];
 	city.tavern = null;
@@ -13567,8 +13807,11 @@ function found(state, content, army, def) {
 		raceId: def.raceId,
 		ageId: realmAge(content, level),
 		slots: startSlots(content),
+		jobs: {},
+		feastUntil: 0,
+		governor: null,
 		buildings: settle(content, has),
-		resources: Object.fromEntries(content.resources.map((r) => [r.id, r.unlimited || r.ageId !== content.ages[0].id ? 0 : Math.floor(400 * level * content.rules.captureKeep)])),
+		resources: Object.fromEntries(content.resources.map((r) => [r.id, !r.realm || r.unlimited || r.ageId !== content.ages[0].id ? 0 : Math.floor(400 * level * content.rules.captureKeep)])),
 		accrued: {},
 		population: content.rules.startPopulation,
 		troops: {},
@@ -13706,7 +13949,7 @@ function plead(state, content) {
 	}, pick = (list) => list[Math.floor(random() * list.length)];
 	if (resting(state, content) || random() * 100 >= rules.pleaChance) return;
 	const home = Object.values(state.cities).find((c) => c.ownerId === state.playerFactionId), best = Math.max(...Object.values(state.heroes).filter((h) => h.ownerId === state.playerFactionId).map((h) => h.level));
-	const def = pick(near(state, content, home.id, neutral(state, content)).slice(0, 12).filter((r) => !own(state.world.lords, r.id) && !realmState(state, r.id).word && !open.some((p) => p.realmId === r.id || p.targetId === r.id) && !state.reports.some((x) => x.placeId === r.id)));
+	const def = pick(around(state, content, home.id).slice(0, 12).filter((r) => !own(state.world.lords, r.id) && !realmState(state, r.id).word && !open.some((p) => p.realmId === r.id || p.targetId === r.id) && !state.reports.some((x) => x.placeId === r.id)));
 	if (!def) return;
 	const goods = Object.keys(tradeGoods(state, content, home, def));
 	const swap = pick(goods.flatMap((give) => goods.filter((take) => !tradeBlock(state, content, home, def, give, take)).map((take) => ({
@@ -13840,14 +14083,8 @@ function rivalry(state, content) {
 		return v;
 	}, pick = (list) => list[Math.floor(random() * list.length)];
 	if (resting(state, content)) return;
-	const free = scenario(state, content).realms.filter((r) => !own(state.cities, r.id)), at = (id) => position(state, content, id);
-	const around = (r) => {
-		const p = at(r.id), far = (x) => {
-			const q = at(x.id);
-			return Math.hypot(p.x - q.x, p.y - q.y);
-		};
-		return free.filter((x) => x !== r).sort((a, b) => far(a) - far(b)).slice(0, 6);
-	};
+	const free = scenario(state, content).realms.filter((r) => !own(state.cities, r.id));
+	const beside = (r) => around(state, content, r.id).filter((x) => x !== r).slice(0, 6);
 	/** 이웃을 한 번 친다. 싸우고 남은 병력이 많은 쪽이 이기기 쉽다 */
 	const attack = (a, b) => {
 		const have = realmTroops(state, content, a), held = realmTroops(state, content, b), x = headcount(have) ** 2, y = headcount(held) ** 2, won = random() * (x + y) < x, rate = toll(content, 1, Math.min(x, y) / Math.max(x, y, 1));
@@ -13858,7 +14095,7 @@ function rivalry(state, content) {
 		const { left, max, shield } = siege(state, content, id), b = realm(state, content, id);
 		if (left === max && !shield) delete state.sieges[id];
 		else if (b && !shield && rules.realmWars && !state.reports.some((r) => r.placeId === id && r.wall)) {
-			const a = around(b).filter((r) => hostile(state, content, r, b)).sort((p, q) => headcount(realmTroops(state, content, q)) - headcount(realmTroops(state, content, p)))[0];
+			const a = beside(b).filter((r) => hostile(state, content, r, b)).sort((p, q) => headcount(realmTroops(state, content, q)) - headcount(realmTroops(state, content, p)))[0];
 			if (a) attack(a, b);
 		}
 	}
@@ -13866,12 +14103,12 @@ function rivalry(state, content) {
 		if (random() * 100 >= rules.realmWarChance) continue;
 		const a = pick(free.filter((r) => !own(w.lords, r.id)));
 		if (!a) break;
-		const b = pick(around(a).filter((r) => hostile(state, content, a, r)));
+		const b = pick(beside(a).filter((r) => hostile(state, content, a, r)));
 		if (b) attack(a, b);
 	}
 	if (random() * 100 < rules.realmPactChance) {
 		const known = free.filter((r) => w.pacts.some((p) => p.includes(r.id))), a = pick(known.length && random() < .6 ? known : free.filter((r) => !own(w.lords, r.id)));
-		const friends = a ? bloc(state, a.id) : [], b = a && pick(around(a).filter((r) => !own(w.lords, r.id) && !friends.includes(r.id)));
+		const friends = a ? bloc(state, a.id) : [], b = a && pick(beside(a).filter((r) => !own(w.lords, r.id) && !friends.includes(r.id)));
 		if (a && b) {
 			w.pacts.push([a.id, b.id]);
 			w.pacts.splice(0, w.pacts.length - rules.realmPactMax);
@@ -13881,9 +14118,18 @@ function rivalry(state, content) {
 }
 /** 게임 시간을 보낸다. 그 사이(마지막 1초를 빼고)에는 아무 일도 끝나지 않아야 한다 */
 function advance(state, content, seconds) {
-	for (const city of Object.values(state.cities)) produce(state, content, city, seconds);
+	const sites = {};
+	for (const x of Object.values(state.sites)) if (x.cityId) (sites[x.cityId] ??= []).push(x);
+	const seats = /* @__PURE__ */ new Map();
+	for (const city of Object.values(state.cities)) {
+		if (!seats.has(city.ownerId)) seats.set(city.ownerId, seatOf(state, city.ownerId));
+		produce(state, content, city, seconds, seats.get(city.ownerId), sites[city.id] ?? []);
+	}
 	state.tick += seconds;
 	finishTasks(state, content);
+	if (state.tick % HOUR$1 === 0) {
+		for (const c of Object.values(state.cities)) if (c.governor) govern(state, content, c);
+	}
 	exhaust(state, content);
 	visit(state, content);
 	if (state.tick % HOUR$1 === 0) {
@@ -13910,6 +14156,9 @@ var tick = (state, content) => advance(state, content, 1);
 function runClosed(state, content, seconds) {
 	for (let left = seconds; left > 0;) {
 		const events = [
+			state.tick + untilWeather(state, content),
+			...Object.values(state.cities).map((c) => c.feastUntil > state.tick ? c.feastUntil : 1e400),
+			...Object.values(state.sieges).map((x) => x.shield > state.tick ? x.shield : 1e400),
 			...Object.values(state.tasks).map((t) => t.finishAt ?? 1e400),
 			...Object.values(state.armies).filter((a) => !a.camped).map((a) => a.fightAt),
 			...Object.values(state.cities).filter((c) => c.ownerId !== null && levelOf(c, "tavern")).map((c) => c.tavern?.until ?? 0),
@@ -13924,6 +14173,37 @@ function runClosed(state, content, seconds) {
 		advance(state, content, step);
 		left -= step;
 	}
+}
+var validJobs = (content, jobs) => !!jobs && typeof jobs === "object" && !Array.isArray(jobs) && Object.entries(jobs).every(([id, n]) => content.jobs.some((j) => j.id === id) && Number.isSafeInteger(n) && n > 0 && n <= 10) && headcount(jobs) <= 10;
+var validWork = (work) => Array.isArray(work) && new Set(work).size === work.length && work.every((x) => [
+	"build",
+	"research",
+	"train",
+	"heal"
+].includes(x));
+var feastCost = (content, city) => times(content.rules.feast.cost, levelOf(city, "town"));
+var feastBlock = (state, content, city) => !content.rules.feast.seconds || city.feastUntil > state.tick ? "이미 잔치 중입니다" : shortage(state, content, city, feastCost(content, city));
+function craftBlock(state, content, city, recipeId, count) {
+	const r = content.recipes.find((x) => x.id === recipeId), missing = r?.requires.find((q) => !meets(state, content, city, q));
+	if (!r) return "만들 수 없습니다";
+	if (levelOf(city, "mill") < r.level) return `가공소 레벨 ${r.level}이 필요합니다`;
+	if (missing) return `${missing.type === "age" ? ageOf(content, missing.id).name : ""} 시대가 필요합니다`;
+	const stats = cityStats(state, content, city), queue = cityTasks(state, city.id, "craft");
+	if (!Number.isSafeInteger(count) || count < 1) return "만들 수를 골라 주세요";
+	if (count > (stats.craftMax ?? 0)) return "한 번에 만들 수 있는 수를 넘었습니다";
+	if (queue.length >= content.rules.trainQueue) return "가공 대기열이 가득 찼습니다";
+	const pending = queue.reduce((n, t) => n + (t.recipeId === recipeId ? t.count : 0), 0);
+	if ((city.resources[recipeId] ?? 0) + pending + count > (stats.store ?? 0)) return "창고가 부족합니다";
+	return shortage(state, content, city, times(r.cost, count));
+}
+var rushBlock = (state, content, task) => task.kind !== "build" || task.rushed || task.finishAt === null ? "자재를 투입할 수 없습니다" : shortage(state, content, state.cities[task.cityId], rushCost(content, task));
+function rushCost(content, task) {
+	const { wood = 0, stone = 0 } = buildingDef(content, task.buildingId).levels[task.level - 1].cost;
+	const n = Math.max(5, Math.ceil((wood + stone) / 50));
+	return {
+		plank: n,
+		brick: n
+	};
 }
 /** 명령 하나를 실행한다. 실패하면 상태를 전혀 바꾸지 않고 이유를 돌려준다. 플레이어와 AI가 함께 쓴다 */
 function execute(state, content, actorId, cmd) {
@@ -13961,9 +14241,9 @@ function execute(state, content, actorId, cmd) {
 		delete state.pleas[p.id];
 		return { ok: true };
 	}
-	const task = cmd.type === "cancelTask" ? own(state.tasks, cmd.taskId) : void 0;
-	if (cmd.type === "cancelTask" && !task) return fail("이미 끝났거나 없는 작업입니다");
-	const city = own(state.cities, cmd.type === "cancelTask" ? task.cityId : cmd.type === "march" ? cmd.fromCityId : cmd.type === "rally" ? cmd.marches[0]?.fromCityId ?? "" : "realmId" in cmd && !("cityId" in cmd) ? Object.values(state.cities).find((c) => c.ownerId === actorId)?.id ?? "" : cmd.cityId);
+	const task = cmd.type === "cancelTask" || cmd.type === "rush" ? own(state.tasks, cmd.taskId) : void 0;
+	if ((cmd.type === "cancelTask" || cmd.type === "rush") && !task) return fail("이미 끝났거나 없는 작업입니다");
+	const city = own(state.cities, cmd.type === "cancelTask" || cmd.type === "rush" ? task.cityId : cmd.type === "march" ? cmd.fromCityId : cmd.type === "rally" ? cmd.marches[0]?.fromCityId ?? "" : "realmId" in cmd && !("cityId" in cmd) ? Object.values(state.cities).find((c) => c.ownerId === actorId)?.id ?? "" : cmd.cityId);
 	if (!city) return fail("없는 도시입니다");
 	if (city.ownerId !== actorId) return fail("내 도시가 아닙니다");
 	const other = "realmId" in cmd ? realm(state, content, cmd.realmId) : void 0;
@@ -14030,6 +14310,40 @@ function execute(state, content, actorId, cmd) {
 	const mine = (id) => actorId === state.playerFactionId ? own(state.items, id) : void 0;
 	const away = (x) => x.heroId !== null && state.heroes[x.heroId].cityId === null;
 	switch (cmd.type) {
+		case "jobs":
+			if (!validJobs(content, cmd.jobs)) return fail("주민은 열 몫까지 나눌 수 있습니다");
+			city.jobs = { ...cmd.jobs };
+			return { ok: true };
+		case "governor":
+			if (!validWork(cmd.work) || cmd.heroId !== null && own(state.heroes, cmd.heroId)?.cityId !== city.id) return fail("태수와 할 일을 확인해 주세요");
+			city.governor = cmd.heroId === null ? null : {
+				heroId: cmd.heroId,
+				work: [...cmd.work]
+			};
+			return { ok: true };
+		case "feast": {
+			const block = feastBlock(state, content, city);
+			if (block) return fail(block);
+			pay(state, city, feastCost(content, city));
+			city.feastUntil = state.tick + content.rules.feast.seconds;
+			return { ok: true };
+		}
+		case "rush": {
+			const block = rushBlock(state, content, task);
+			if (block || task?.kind !== "build") return fail(block ?? "자재를 투입할 수 없습니다");
+			pay(state, city, rushCost(content, task));
+			task.rushed = true;
+			task.finishAt -= Math.floor((task.finishAt - state.tick) / 4);
+			return { ok: true };
+		}
+		case "craft": {
+			const { recipeId, count } = cmd, block = craftBlock(state, content, city, recipeId, count);
+			return block ? fail(block) : order({
+				kind: "craft",
+				recipeId,
+				count
+			}, times(content.recipes.find((r) => r.id === recipeId).cost, count));
+		}
 		case "league": {
 			const name = cmd.name.trim();
 			if (!name) return fail("이름을 입력해 주세요");
@@ -14313,6 +14627,7 @@ function execute(state, content, actorId, cmd) {
 			if (!hero || hero.cityId !== city.id) return fail("이 성에 있는 영웅이 아닙니다");
 			if (Object.values(state.heroes).filter((h) => h.ownerId === actorId).length < 2) return fail("마지막 영웅은 내보낼 수 없습니다");
 			for (const x of heroItems(state, hero.id)) x.heroId = null;
+			if (city.governor?.heroId === hero.id) city.governor = null;
 			delete state.heroes[hero.id];
 			return { ok: true };
 		}
@@ -14720,7 +15035,27 @@ var MIGRATIONS = {
 				...Object.fromEntries(pushed.map((m) => [m.id, s.tick]))
 			}
 		};
-	}
+	},
+	17: (s) => ({
+		...s,
+		cities: Object.fromEntries(Object.entries(s.cities).map(([id, c]) => [id, {
+			...c,
+			jobs: {},
+			feastUntil: 0,
+			governor: null,
+			resources: {
+				bread: 0,
+				plank: 0,
+				brick: 0,
+				steel: 0,
+				...c.resources
+			}
+		}])),
+		foes: Object.fromEntries(Object.entries(s.foes).map(([id, f]) => [id, {
+			...f,
+			bandId: null
+		}]))
+	})
 };
 var faced = (content, h) => ({
 	face: Math.floor(luckAt(h.id + h.name, 5) * content.rules.faces),
@@ -14768,7 +15103,7 @@ function lonely(s, content) {
 	};
 }
 var encode = (file) => JSON.stringify(file);
-function decode(raw, content, migrations = MIGRATIONS, target = 17) {
+function decode(raw, content, migrations = MIGRATIONS, target = 18) {
 	let file;
 	try {
 		file = JSON.parse(raw);
@@ -14880,6 +15215,9 @@ function checkState(s, content) {
 		return b.level !== 0 || isObj(s.tasks) && Object.values(s.tasks).some((t) => t?.kind === "build" && t.cityId === c.id && t.at === id);
 	};
 	for (const c of Object.values(cities)) {
+		if (!validJobs(content, c.jobs) || !isInt(c.feastUntil)) errors.push("주민 배치나 잔치 시각이 잘못됐습니다");
+		const g = c.governor, h = g && s.heroes?.[g.heroId];
+		if (g !== null && (!isObj(g) || Object.keys(g).length !== 2 || typeof g.heroId !== "string" || !validWork(g.work) || !h || h.ownerId !== c.ownerId || !(h.cityId === c.id || h.cityId === null && Object.values(s.armies ?? {}).some((a) => a?.heroId === g.heroId && a.homeId === c.id)))) errors.push("태수가 잘못됐습니다");
 		if (!amounts(c.resources, isResource)) errors.push(`도시 "${c.id}"의 자원이 잘못됐습니다`);
 		if (!amounts(c.accrued, (id) => id === "population" || isResource(id))) errors.push(`도시 "${c.id}"의 생산량이 잘못됐습니다`);
 		if (!content.races.some((r) => r.id === c.raceId)) errors.push(`도시 "${c.id}"의 종족이 잘못됐습니다`);
@@ -14907,12 +15245,24 @@ function checkState(s, content) {
 		const b = Object.hasOwn(cities[t.cityId].buildings, t.at) ? cities[t.cityId].buildings[t.at] : null;
 		return b?.defId === t.buildingId ? b.level : void 0;
 	};
+	const crafting = /* @__PURE__ */ new Map();
 	for (const [id, t] of Object.entries(s.tasks)) {
 		const city = isObj(t) && typeof t.cityId === "string" && Object.hasOwn(cities, t.cityId) ? cities[t.cityId] : null;
 		const line = `${t?.cityId}:${isObj(t) && laneOf(content, t)}`, active = !seen.has(line);
 		const faction = city?.ownerId ? factions[city.ownerId] : null;
 		const only = t?.kind === "build" ? `${t.cityId}/${t.at}` : t?.kind === "research" ? `${faction?.id}/${t.techId}` : t?.kind === "nation" ? `${faction?.id}/나라` : t?.kind === "age" ? `${t.cityId}/시대` : id;
-		if (!(faction && !seen.has(only) && (t.kind === "build" ? t.level <= maxLevel(t.buildingId) && t.level === (levelAt(t) ?? NaN) + 1 : t.kind === "train" ? isUnit(t.unitId) && isInt(t.count) && t.count > 0 && isInt(t.population) && (t.from === void 0 || olderUnits(content, t.unitId).some((u) => u.id === t.from)) : t.kind === "heal" ? amounts(t.troops, isUnit) && Object.values(t.troops).some((n) => n > 0) : t.kind === "research" ? isTech(t.techId) && !faction.techs.includes(t.techId) : t.kind === "nation" ? order(t.ageId) > order(faction.ageId) : t.kind === "age" && order(t.ageId) > order(city.ageId) && order(t.ageId) <= order(faction.ageId))) || t.id !== id || !numbered("t", id) || !amounts(t.paid, isResource) || (active ? !isInt(t.startedAt) || !isInt(t.finishAt) || t.finishAt < t.startedAt : t.startedAt !== null || t.finishAt !== null)) {
+		const recipe = t?.kind === "craft" ? content.recipes.find((r) => r.id === t.recipeId) : void 0;
+		if (recipe && city) crafting.set(city.id, (crafting.get(city.id) ?? 0) + 1);
+		if (!(faction && (t.rushed === void 0 || t.kind === "build" && t.rushed === true) && !seen.has(only) && (t.kind === "build" ? t.level <= maxLevel(t.buildingId) && t.level === (levelAt(t) ?? NaN) + 1 : t.kind === "craft" ? recipe && isInt(t.count) && t.count > 0 && isObj(t.paid) && crafting.get(city.id) <= content.rules.trainQueue && levelOf(city, "mill") >= recipe.level && recipe.requires.every((r) => meets(s, content, city, r)) && t.count <= (content.buildings.find((b) => b.id === "mill")?.levels[levelOf(city, "mill") - 1]?.effects.find((e) => e.stat === "craftMax")?.value ?? 0) && Object.keys(t.paid).length === Object.keys(recipe.cost).length && Object.entries(recipe.cost).every(([k, n]) => t.paid[k] === n * t.count) && Object.keys(t).every((k) => [
+			"kind",
+			"recipeId",
+			"count",
+			"id",
+			"cityId",
+			"paid",
+			"startedAt",
+			"finishAt"
+		].includes(k)) : t.kind === "train" ? isUnit(t.unitId) && isInt(t.count) && t.count > 0 && isInt(t.population) && (t.from === void 0 || olderUnits(content, t.unitId).some((u) => u.id === t.from)) : t.kind === "heal" ? amounts(t.troops, isUnit) && Object.values(t.troops).some((n) => n > 0) : t.kind === "research" ? isTech(t.techId) && !faction.techs.includes(t.techId) : t.kind === "nation" ? order(t.ageId) > order(faction.ageId) : t.kind === "age" && order(t.ageId) > order(city.ageId) && order(t.ageId) <= order(faction.ageId))) || t.id !== id || !numbered("t", id) || !amounts(t.paid, isResource) || (active ? !isInt(t.startedAt) || !isInt(t.finishAt) || t.finishAt < t.startedAt : t.startedAt !== null || t.finishAt !== null)) {
 			errors.push(`작업 "${id}"의 내용이 잘못됐습니다`);
 			continue;
 		}
@@ -14929,7 +15279,11 @@ function checkState(s, content) {
 	if (s.league !== null && !(lead?.ownerId === s.playerFactionId && typeof s.league.name === "string" && s.league.name)) errors.push("연합의 내용이 잘못됐습니다");
 	const isMonster = (id) => scenario.monsters.some((m) => m.id === id);
 	const isLook = (x) => isObj(x) && typeof x.name === "string" && !!x.name && (x.sex === "m" || x.sex === "f") && content.classes.some((c) => c.id === x.classId) && isInt(x.level) && x.level > 0 && (x.face === void 0 || isInt(x.face) && x.face < content.rules.faces) && (x.arms === void 0 || content.classes.some((c) => c.id === x.arms));
-	if (!isObj(s.foes) || !Object.entries(s.foes).every(([id, f]) => isLook(f) && f.id === id && numbered("f", id) && isRealm(f.realmId) && (isRealm(f.toId) || isMonster(f.toId) || Object.hasOwn(cities, f.toId) || Object.hasOwn(sites, f.toId)) && f.toId !== f.realmId && amounts(f.troops, isUnit) && isInt(f.departAt) && isInt(f.arriveAt) && f.arriveAt > f.departAt && (f.goneAt === null || isInt(f.goneAt) && f.goneAt >= f.departAt))) return [...errors, "들판의 부대가 잘못됐습니다"];
+	if (!isObj(s.foes) || !Object.entries(s.foes).every(([id, f]) => isLook(f) && f.id === id && numbered("f", id) && isRealm(f.realmId) && (isRealm(f.toId) || isMonster(f.toId) || Object.hasOwn(cities, f.toId) || Object.hasOwn(sites, f.toId)) && f.toId !== f.realmId && amounts(f.troops, isUnit) && (f.bandId === null || typeof f.bandId === "string" && /^f[1-9]\d*$/.test(f.bandId) && numbered("f", f.bandId) && Number(f.bandId.slice(1)) <= Number(id.slice(1))) && isInt(f.departAt) && isInt(f.arriveAt) && f.arriveAt > f.departAt && (f.goneAt === null || isInt(f.goneAt) && f.goneAt >= f.departAt))) return [...errors, "들판의 부대가 잘못됐습니다"];
+	for (const f of Object.values(s.foes)) if (f.bandId !== null) {
+		const band = Object.values(s.foes).filter((x) => x.bandId === f.bandId);
+		if (s.foes[f.bandId] && s.foes[f.bandId].bandId !== f.bandId || band.length > content.rules.bandMax || band.some((x) => x.toId !== f.toId || x.departAt !== f.departAt || x.arriveAt !== f.arriveAt || x !== f && x.realmId === f.realmId)) errors.push("연합 부대가 잘못됐습니다");
+	}
 	if (!isObj(s.pleas) || !Object.entries(s.pleas).every(([id, p]) => isObj(p) && p.id === id && numbered("p", id) && isRealm(p.realmId) && isInt(p.until) && [
 		"asked",
 		"taken",
@@ -16143,7 +16497,9 @@ var LAYOUTS = {
 		hospital: "20,3",
 		archery: "27,25",
 		stable: "29,34",
-		workshop: "32,31"
+		workshop: "32,31",
+		mill: "10,25",
+		aerie: "32,23"
 	},
 	elf: {
 		town: "18,18",
@@ -16161,7 +16517,9 @@ var LAYOUTS = {
 		hospital: "2,8",
 		archery: "31,11",
 		stable: "32,5",
-		workshop: "26,6"
+		workshop: "26,6",
+		mill: "9,23",
+		aerie: "23,6"
 	},
 	darkelf: {
 		town: "20,20",
@@ -16179,7 +16537,9 @@ var LAYOUTS = {
 		hospital: "6,6",
 		archery: "14,32",
 		stable: "8,33",
-		workshop: "23,37"
+		workshop: "23,37",
+		mill: "10,25",
+		aerie: "13,29"
 	},
 	dwarf: {
 		town: "7,7",
@@ -16197,7 +16557,9 @@ var LAYOUTS = {
 		hospital: "8,33",
 		archery: "14,18",
 		stable: "17,15",
-		workshop: "21,12"
+		workshop: "21,12",
+		mill: "3,17",
+		aerie: "21,6"
 	},
 	orc: {
 		town: "11,11",
@@ -16215,7 +16577,9 @@ var LAYOUTS = {
 		hospital: "4,4",
 		archery: "24,13",
 		stable: "21,29",
-		workshop: "29,21"
+		workshop: "29,21",
+		mill: "14,2",
+		aerie: "28,17"
 	},
 	beast: {
 		town: "17,13",
@@ -16233,7 +16597,9 @@ var LAYOUTS = {
 		hospital: "4,33",
 		archery: "26,32",
 		stable: "33,31",
-		workshop: "28,25"
+		workshop: "28,25",
+		mill: "4,8",
+		aerie: "31,22"
 	},
 	dragon: {
 		town: "9,9",
@@ -16251,7 +16617,9 @@ var LAYOUTS = {
 		hospital: "5,1",
 		archery: "7,24",
 		stable: "7,31",
-		workshop: "15,28"
+		workshop: "15,28",
+		mill: "1,10",
+		aerie: "6,28"
 	},
 	angel: {
 		town: "14,14",
@@ -16269,7 +16637,9 @@ var LAYOUTS = {
 		hospital: "18,8",
 		archery: "20,34",
 		stable: "28,35",
-		workshop: "15,36"
+		workshop: "15,36",
+		mill: "1,12",
+		aerie: "12,36"
 	},
 	demon: {
 		town: "18,18",
@@ -16287,7 +16657,9 @@ var LAYOUTS = {
 		hospital: "15,2",
 		archery: "24,4",
 		stable: "30,3",
-		workshop: "30,10"
+		workshop: "30,10",
+		mill: "4,21",
+		aerie: "27,2"
 	},
 	undead: {
 		town: "25,25",
@@ -16305,7 +16677,9 @@ var LAYOUTS = {
 		hospital: "18,14",
 		archery: "13,32",
 		stable: "7,34",
-		workshop: "24,35"
+		workshop: "24,35",
+		mill: "5,13",
+		aerie: "14,29"
 	}
 };
 /** 여러 채를 짓는 건물의 자리가 하나씩 열리는 중앙성 레벨 */
@@ -16348,7 +16722,8 @@ var QUARTERS = [
 		"barracks",
 		"archery",
 		"stable",
-		"workshop"
+		"workshop",
+		"aerie"
 	],
 	[
 		"market",
@@ -16356,7 +16731,11 @@ var QUARTERS = [
 		"tavern",
 		"warehouse"
 	],
-	["smithy", "mine"],
+	[
+		"smithy",
+		"mine",
+		"mill"
+	],
 	["lab", "hospital"]
 ];
 var made = /* @__PURE__ */ new Map();
@@ -16584,7 +16963,22 @@ var buildings = [
 		wood: 400,
 		stone: 400,
 		metal: 100
-	}, 120, drill("workshop"), hall(5))
+	}, 120, drill("workshop"), hall(5)),
+	building$1("mill", "가공소", "⚙️", 0, "빵과 건설 자재, 강철을 만듭니다.", {
+		wood: 240,
+		stone: 180
+	}, 75, (n) => ({
+		...n > 1 && { craftSpeed: 8 * (n - 1) },
+		craftMax: curve(200, 1.4, n)
+	}), (n) => need("town", Math.max(3, n - 1))),
+	building$1("aerie", "비행장", "🪽", 0, "공군을 훈련하고 정찰 속도를 높입니다.", {
+		wood: 400,
+		stone: 400,
+		metal: 200
+	}, 240, (n) => ({
+		...drill("aerie")(n),
+		scoutSpeed: n * 15
+	}), (n) => [inAge("empire"), ...need("town", Math.max(11, n - 1))])
 ], HOUR = 3600;
 var ages = [
 	{
@@ -16863,16 +17257,16 @@ techs.push(...lore("human", "인간의 규율", "📐", "일을 나누고 순서
 /** 종족마다의 병종 이름(UNIT_IDS의 순서)과, 시대마다 하나씩 있는 대표 병종. 병종의 능력치는 모든 종족이 같고 대표 병종만 STAR%만큼 세다 */
 var STAR = 10;
 var TROOPS = {
-	human: ["곤봉 민병, 투석 민병, 왕국 창병, 왕국 궁병, 왕국 전차, 공성추, 왕국 검사, 장궁병, 왕국 기사, 투석기, 제국 군단병, 제국 궁병, 철갑 기사, 제국 발리스타", "clubman bronze-spearman light-cavalry heavy-cavalry"],
-	elf: ["숲 파수병, 숲 투석꾼, 잎새 창병, 숲 궁수, 사슴 전차, 고목 공성추, 달빛 검사, 은빛 명궁, 사슴 기병, 뿌리 투석기, 은엽 수호병, 은빛 정예 궁수, 은뿔 사슴 기병, 달빛 발리스타", "slinger bronze-archer longbowman elite-archer"],
-	darkelf: ["동굴 파수병, 독돌 투척병, 그림자 창병, 밤의 궁수, 거미 전차, 흑요석 공성추, 그림자 검객, 독화살 저격수, 밤그늘 기병, 독안개 투석기, 흑요석 군단병, 그림자 정예 사수, 흑표 중기병, 맹독 발리스타", "slinger bronze-archer light-cavalry heavy-cavalry"],
-	dwarf: ["망치 광부, 돌팔매 광부, 방패 창병, 산악 사수, 산양 전차, 굴착 공성추, 강철 방패병, 강철 쇠뇌병, 산양 기병, 룬 투석기, 화강암 군단병, 룬 정예 사수, 철갑 산양 기병, 룬 발리스타", "clubman ram catapult ballista"],
-	orc: ["뼈몽둥이 전사, 바위 투척꾼, 붉은 창 전사, 큰활 사냥꾼, 멧돼지 전차, 해골 공성추, 대도 광전사, 거궁 전사, 멧돼지 기병, 바위 투석기, 철가죽 군단병, 피의 정예 궁병, 철갑 멧돼지 기병, 엄니 발리스타", "clubman chariot iron-swordsman legionary"],
-	beast: ["발톱 전사, 돌팔매 사냥꾼, 송곳니 창병, 매눈 사냥꾼, 늑대 전차, 코뿔소 공성추, 사자 검사, 매깃 명궁, 늑대 기병, 코끼리 투석기, 황금갈기 군단병, 독수리눈 정예 궁병, 철갑 늑대 기병, 상아 발리스타", "clubman chariot light-cavalry heavy-cavalry"],
-	dragon: ["비늘 전사, 불돌 투척병, 용아 창병, 화염 궁수, 도마뱀 전차, 용머리 공성추, 용비늘 검사, 용염 명궁, 비룡 기병, 용암 투석기, 용린 군단병, 화염 정예 궁수, 철갑 비룡 기병, 용염 발리스타", "slinger bronze-spearman catapult ballista"],
-	angel: ["빛의 수호병, 빛돌 투척병, 은총의 창병, 깃털 궁수, 천마 전차, 빛의 공성추, 성광 검사, 심판의 명궁, 천마 기병, 별빛 투석기, 성전 군단병, 빛날개 정예 궁수, 성광 천마 기병, 심판의 발리스타", "clubman bronze-spearman longbowman elite-archer"],
-	demon: ["뿔몽둥이 전사, 불씨 투척병, 지옥 창병, 저주 궁수, 지옥마 전차, 지옥문 공성추, 마검사, 업화 명궁, 악몽 기병, 업화 투석기, 지옥 군단병, 업화 정예 궁수, 철갑 악몽 기병, 심연 발리스타", "slinger ram iron-swordsman legionary"],
-	undead: ["해골 몽둥이병, 해골 투척병, 해골 창병, 망령 궁수, 해골마 전차, 관짝 공성추, 죽음의 기사, 망자 명궁, 유령 기병, 역병 투석기, 망자 군단병, 원혼 정예 궁수, 철갑 유령 기병, 저주 발리스타", "clubman bronze-archer iron-swordsman legionary"]
+	human: ["곤봉 민병, 투석 민병, 왕국 창병, 왕국 궁병, 왕국 전차, 공성추, 왕국 검사, 장궁병, 왕국 기사, 투석기, 제국 군단병, 제국 궁병, 철갑 기사, 제국 발리스타, 그리폰 기사, 태엽 매", "clubman bronze-spearman light-cavalry heavy-cavalry"],
+	elf: ["숲 파수병, 숲 투석꾼, 잎새 창병, 숲 궁수, 사슴 전차, 고목 공성추, 달빛 검사, 은빛 명궁, 사슴 기병, 뿌리 투석기, 은엽 수호병, 은빛 정예 궁수, 은뿔 사슴 기병, 달빛 발리스타, 페가수스 기사, 수정 나비", "slinger bronze-archer longbowman elite-archer"],
+	darkelf: ["동굴 파수병, 독돌 투척병, 그림자 창병, 밤의 궁수, 거미 전차, 흑요석 공성추, 그림자 검객, 독화살 저격수, 밤그늘 기병, 독안개 투석기, 흑요석 군단병, 그림자 정예 사수, 흑표 중기병, 맹독 발리스타, 박쥐 기사, 흑요석 나방", "slinger bronze-archer light-cavalry heavy-cavalry"],
+	dwarf: ["망치 광부, 돌팔매 광부, 방패 창병, 산악 사수, 산양 전차, 굴착 공성추, 강철 방패병, 강철 쇠뇌병, 산양 기병, 룬 투석기, 화강암 군단병, 룬 정예 사수, 철갑 산양 기병, 룬 발리스타, 증기 비행병, 룬 벌새", "clubman ram catapult ballista"],
+	orc: ["뼈몽둥이 전사, 바위 투척꾼, 붉은 창 전사, 큰활 사냥꾼, 멧돼지 전차, 해골 공성추, 대도 광전사, 거궁 전사, 멧돼지 기병, 바위 투석기, 철가죽 군단병, 피의 정예 궁병, 철갑 멧돼지 기병, 엄니 발리스타, 와이번 약탈자, 톱날 독수리", "clubman chariot iron-swordsman legionary"],
+	beast: ["발톱 전사, 돌팔매 사냥꾼, 송곳니 창병, 매눈 사냥꾼, 늑대 전차, 코뿔소 공성추, 사자 검사, 매깃 명궁, 늑대 기병, 코끼리 투석기, 황금갈기 군단병, 독수리눈 정예 궁병, 철갑 늑대 기병, 상아 발리스타, 큰수리 기수, 상아 솔개", "clubman chariot light-cavalry heavy-cavalry"],
+	dragon: ["비늘 전사, 불돌 투척병, 용아 창병, 화염 궁수, 도마뱀 전차, 용머리 공성추, 용비늘 검사, 용염 명궁, 비룡 기병, 용암 투석기, 용린 군단병, 화염 정예 궁수, 철갑 비룡 기병, 용염 발리스타, 폭룡 기사, 용염 잠자리", "slinger bronze-spearman catapult ballista"],
+	angel: ["빛의 수호병, 빛돌 투척병, 은총의 창병, 깃털 궁수, 천마 전차, 빛의 공성추, 성광 검사, 심판의 명궁, 천마 기병, 별빛 투석기, 성전 군단병, 빛날개 정예 궁수, 성광 천마 기병, 심판의 발리스타, 천공 성기사, 별빛 비둘기", "clubman bronze-spearman longbowman elite-archer"],
+	demon: ["뿔몽둥이 전사, 불씨 투척병, 지옥 창병, 저주 궁수, 지옥마 전차, 지옥문 공성추, 마검사, 업화 명궁, 악몽 기병, 업화 투석기, 지옥 군단병, 업화 정예 궁수, 철갑 악몽 기병, 심연 발리스타, 지옥 날개병, 불꽃 말벌", "slinger ram iron-swordsman legionary"],
+	undead: ["해골 몽둥이병, 해골 투척병, 해골 창병, 망령 궁수, 해골마 전차, 관짝 공성추, 죽음의 기사, 망자 명궁, 유령 기병, 역병 투석기, 망자 군단병, 원혼 정예 궁수, 철갑 유령 기병, 저주 발리스타, 해골룡 기사, 망령 까마귀", "clubman bronze-archer iron-swordsman legionary"]
 };
 var UNIT_IDS = [
 	"clubman",
@@ -16888,7 +17282,9 @@ var UNIT_IDS = [
 	"legionary",
 	"elite-archer",
 	"heavy-cavalry",
-	"ballista"
+	"ballista",
+	"sky-knight",
+	"gear-hawk"
 ];
 var effects = (list) => Object.entries(list).map(([stat, value]) => ({
 	stat,
@@ -17337,8 +17733,191 @@ var reserves = (base) => Array.from({ length: 20 }, (_, i) => {
 	};
 });
 var CONTENT = {
-	version: "17",
+	version: "18",
+	jobs: [
+		{
+			id: "farm",
+			name: "농사",
+			icon: "🌾",
+			about: "식량 생산 +3%",
+			effects: effects({ "boost:food": 3 })
+		},
+		{
+			id: "wood",
+			name: "벌목",
+			icon: "🪓",
+			about: "목재 생산 +3%",
+			effects: effects({ "boost:wood": 3 })
+		},
+		{
+			id: "dig",
+			name: "채굴",
+			icon: "⛏️",
+			about: "석재와 금속 생산 +3%",
+			effects: effects({
+				"boost:stone": 3,
+				"boost:metal": 3
+			})
+		},
+		{
+			id: "trade",
+			name: "장사",
+			icon: "🪙",
+			about: "금화 생산 +3%",
+			effects: effects({ "boost:gold": 3 })
+		},
+		{
+			id: "build",
+			name: "공사",
+			icon: "🔨",
+			about: "건설 속도 +2%",
+			effects: effects({ buildSpeed: 2 })
+		},
+		{
+			id: "study",
+			name: "연구",
+			icon: "📚",
+			about: "연구 속도 +2%",
+			effects: effects({ researchSpeed: 2 })
+		},
+		{
+			id: "rest",
+			name: "휴식",
+			icon: "💤",
+			about: "행복도 +3",
+			effects: effects({ happy: 3 })
+		}
+	],
+	weathers: [
+		{
+			id: "clear",
+			name: "맑음",
+			icon: "☀️",
+			about: "평온한 날입니다.",
+			weight: 50,
+			effects: []
+		},
+		{
+			id: "rain",
+			name: "비",
+			icon: "🌧️",
+			about: "곡식이 자라고 활시위가 젖습니다.",
+			weight: 20,
+			effects: effects({
+				"boost:food": 10,
+				marchSpeed: -5
+			}),
+			battle: { back: -5 }
+		},
+		{
+			id: "storm",
+			name: "폭풍",
+			icon: "⛈️",
+			about: "행군과 비행이 어렵습니다.",
+			weight: 8,
+			effects: effects({
+				"boost:food": -5,
+				marchSpeed: -15,
+				happy: -4
+			}),
+			battle: {
+				back: -8,
+				fly: -8
+			}
+		},
+		{
+			id: "fog",
+			name: "안개",
+			icon: "🌫️",
+			about: "멀리 보이지 않습니다.",
+			weight: 12,
+			effects: effects({ marchSpeed: -10 }),
+			battle: { back: -5 }
+		},
+		{
+			id: "snow",
+			name: "눈",
+			icon: "❄️",
+			about: "길과 밭이 얼어붙습니다.",
+			lands: [
+				"ice",
+				"snow",
+				"meadow",
+				"forest"
+			],
+			weight: 15,
+			effects: effects({
+				"boost:food": -10,
+				marchSpeed: -10,
+				happy: -2
+			})
+		},
+		{
+			id: "sand",
+			name: "모래바람",
+			icon: "🌪️",
+			about: "모래가 시야를 가립니다.",
+			lands: ["desert", "canyon"],
+			weight: 15,
+			effects: effects({ marchSpeed: -10 }),
+			battle: { back: -5 }
+		},
+		{
+			id: "rainbow",
+			name: "무지개",
+			icon: "🌈",
+			about: "주민들이 기뻐합니다.",
+			weight: 3,
+			effects: effects({ happy: 6 })
+		}
+	],
+	recipes: [
+		{
+			id: "bread",
+			cost: { food: 5 },
+			time: 1,
+			level: 1,
+			requires: []
+		},
+		{
+			id: "plank",
+			cost: { wood: 4 },
+			time: 1,
+			level: 2,
+			requires: [inAge("bronze")]
+		},
+		{
+			id: "brick",
+			cost: { stone: 4 },
+			time: 1,
+			level: 2,
+			requires: [inAge("bronze")]
+		},
+		{
+			id: "steel",
+			cost: {
+				metal: 4,
+				wood: 1
+			},
+			time: 3,
+			level: 3,
+			requires: [inAge("iron")]
+		}
+	],
 	rules: {
+		weatherSeconds: 10800,
+		governorKeep: 20,
+		feast: {
+			cost: {
+				bread: 200,
+				gold: 500
+			},
+			seconds: 28800
+		},
+		bandChance: 40,
+		bandMax: 3,
+		bandTown: 6,
+		bandShare: .7,
 		buildQueue: 3,
 		buildPerAge: 2,
 		refundStarted: .5,
@@ -17519,6 +18098,34 @@ var CONTENT = {
 			ageId: "primitive",
 			start: 0,
 			unlimited: true
+		},
+		{
+			id: "bread",
+			name: "빵",
+			icon: "🍞",
+			ageId: "primitive",
+			start: 0
+		},
+		{
+			id: "plank",
+			name: "판자",
+			icon: "🪚",
+			ageId: "bronze",
+			start: 0
+		},
+		{
+			id: "brick",
+			name: "벽돌",
+			icon: "🧱",
+			ageId: "bronze",
+			start: 0
+		},
+		{
+			id: "steel",
+			name: "강철",
+			icon: "🔩",
+			ageId: "iron",
+			start: 0
 		}
 	],
 	buildings,
@@ -17813,6 +18420,46 @@ var CONTENT = {
 				wood: 220,
 				stone: 150,
 				metal: 95
+			},
+			time: 45,
+			population: 1
+		},
+		{
+			id: "sky-knight",
+			name: "하늘 기사",
+			icon: "🦅",
+			ageId: "empire",
+			buildingId: "aerie",
+			row: "front",
+			fly: true,
+			attack: 12,
+			defense: 40,
+			hp: 35,
+			speed: 90,
+			cost: {
+				food: 150,
+				wood: 35,
+				steel: 28
+			},
+			time: 32,
+			population: 1
+		},
+		{
+			id: "gear-hawk",
+			name: "태엽 매",
+			icon: "🛸",
+			ageId: "empire",
+			buildingId: "aerie",
+			row: "back",
+			fly: true,
+			attack: 25,
+			defense: 0,
+			hp: 13,
+			speed: 75,
+			cost: {
+				wood: 220,
+				stone: 150,
+				steel: 24
 			},
 			time: 45,
 			population: 1
@@ -18125,7 +18772,8 @@ function oath(id, name, city) {
 // src/ui/art.ts
 /** 건물의 그림. 종족과 시대마다 모양이 다르다. 종족이 없으면 숲과 광산이다. 철기의 그림에만 시대가 붙지 않는다. 파일은 public에 있다 */
 function art(id, raceId, ageId) {
-	const early = ageId === "primitive" && CONTENT.buildings.find((b) => b.id === id)?.levels[0].requires.some((r) => r.type === "age") ? "bronze" : ageId;
+	const order = (x) => CONTENT.ages.find((a) => a.id === x)?.order ?? 0, first = CONTENT.buildings.find((b) => b.id === id)?.levels[0].requires.find((r) => r.type === "age")?.id;
+	const early = first && ageId && order(ageId) < order(first) ? first : ageId;
 	return `${id === "town" ? `c-${raceId}` : `b-${raceId && `${raceId}-`}${id}`}${!early || early === "iron" ? "" : `-${early}`}.webp`;
 }
 // node_modules/react/cjs/react-jsx-runtime.production.js
@@ -18250,6 +18898,10 @@ var STATS = {
 	shopLuck: ["높은 등급이 나올 운", ""],
 	enhanceMax: ["강화할 수 있는 단계", ""],
 	beds: ["부상병 자리", "명"],
+	happy: ["행복도", ""],
+	craftSpeed: ["가공 속도", "%"],
+	craftMax: ["한 번에 만드는 수", "개"],
+	scoutSpeed: ["정찰병의 빠르기", "%"],
 	buildSpeed: ["건설 속도", "%"],
 	researchSpeed: ["연구 속도", "%"],
 	trainSpeed: ["훈련 속도", "%"],
@@ -18355,6 +19007,10 @@ var Icon = ({ of }) => of.id === "gold" ? /* @__PURE__ */ import_jsx_runtime.jsx
 	className: "coin",
 	src: "coin.svg",
 	alt: ""
+}) : CONTENT.recipes.some((r) => r.id === of.id) ? /* @__PURE__ */ import_jsx_runtime.jsx("img", {
+	className: "coin",
+	src: `i-${of.id}.webp`,
+	alt: ""
 }) : of.icon;
 var Pic = ({ src }) => /* @__PURE__ */ import_jsx_runtime.jsx("img", {
 	className: "pic",
@@ -18435,6 +19091,11 @@ function Tasks({ state, tasks, game, where }) {
 					});
 				}
 			}),
+			active && t.kind === "build" && !t.rushed && /* @__PURE__ */ import_jsx_runtime.jsx(Rush, {
+				state,
+				task: t,
+				game
+			}),
 			active && /* @__PURE__ */ import_jsx_runtime.jsx("progress", {
 				max: total,
 				value: total - left,
@@ -18442,6 +19103,27 @@ function Tasks({ state, tasks, game, where }) {
 			})
 		] }, t.id);
 	}) });
+}
+/** 자재 투입: 판자와 벽돌을 내고 남은 건설 시간을 줄인다. 가공소가 있을 때만 보인다 */
+function Rush({ state, task, game }) {
+	const city = state.cities[task.cityId], cost = rushCost(CONTENT, task), held = stock(state, city), block = rushBlock(state, CONTENT, task);
+	if (!levelOf(city, "mill")) return null;
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+		className: "rush",
+		disabled: !!block,
+		onClick: () => game.command({
+			type: "rush",
+			taskId: task.id
+		}),
+		children: ["자재 투입 ", /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: ["남은 시간 -25% · ", CONTENT.resources.filter((r) => cost[r.id]).map((r) => /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+			className: (held[r.id] ?? 0) < cost[r.id] ? "short" : "",
+			children: [
+				/* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: r }),
+				num(cost[r.id]),
+				" "
+			]
+		}, r.id))] })]
+	});
 }
 /** 동시에 할 수 있는 건설이나 연구의 수와, 칸을 늘리는 단추 */
 function Slots({ state, city, game, kind, used }) {
@@ -27538,7 +28220,7 @@ vec3 dusk(vec3 c) { float l = dot(c, vec3(.3, .59, .11)); return mix(c, mix(vec3
 `;
 var QUAD = `${COMMON}
 out vec2 p; void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1); p = from + q * span; gl_Position = vec4(q.x * 2. - 1., 1. - q.y * 2., 0, 1); }`;
-var LAND$1 = `${COMMON}
+var LAND = `${COMMON}
 in vec2 p; out vec4 color;
 uniform sampler2DArray ground; uniform sampler2D field, landA, landB; uniform vec2 world, eye, look;
 vec2 dx, dy;
@@ -27789,7 +28471,7 @@ function painter() {
 	const start = async () => {
 		me.ready = false;
 		names.clear();
-		land = program(QUAD, LAND$1);
+		land = program(QUAD, LAND);
 		wood = program(TREES, LEAF);
 		blank = gl.createVertexArray();
 		rows = gl.createVertexArray();
@@ -27964,29 +28646,108 @@ function Land(now) {
 		className: "terrain"
 	});
 }
-// src/ui/World.tsx
-var X = 18, Y = 27, TILE = 100;
-var EDGE = 60;
-/** 땅의 모양. 한 글자가 땅 한 칸(TILE)이다. 월드맵을 넓히면 줄과 칸을 더한다 */
-var LAND = [
-	"iiissffff",
-	"iissmmfww",
-	"ssmmmffww",
-	"smmmmmcdd",
-	"fffmmccdd",
-	"fwwmmcdll",
-	"wwwfmclll"
-];
-var GROUND = {
-	s: "snow",
-	i: "ice",
-	f: "forest",
-	m: "meadow",
-	c: "canyon",
-	d: "desert",
-	w: "swamp",
-	l: "lava"
+// src/ui/Sky.tsx
+/** count: 한 번에 떠 있는 알갱이. vx, vy: 1초에 가는 거리(px). long: 꼬리의 길이(초). size: 굵기나 반지름. sway: 좌우로 흔들리는 폭 */
+var DROPS = {
+	rain: {
+		count: 170,
+		vx: -90,
+		vy: 820,
+		long: .03,
+		size: 1.4,
+		sway: 0,
+		color: "#cfe2f5"
+	},
+	storm: {
+		count: 240,
+		vx: -330,
+		vy: 980,
+		long: .026,
+		size: 1.3,
+		sway: 0,
+		color: "#c4d6ea"
+	},
+	snow: {
+		count: 180,
+		vx: -14,
+		vy: 62,
+		long: 0,
+		size: 2.9,
+		sway: 16,
+		color: "#ffffff"
+	},
+	sand: {
+		count: 110,
+		vx: 620,
+		vy: 46,
+		long: .05,
+		size: 1,
+		sway: 0,
+		color: "#e8c488"
+	}
 };
+function Sky$1({ kind }) {
+	const ref = import_react.useRef(null), drop = DROPS[kind];
+	import_react.useEffect(() => {
+		const c = ref.current;
+		if (!c || !drop) return;
+		const g = c.getContext("2d"), dots = Array.from({ length: drop.count }, () => ({
+			x: Math.random(),
+			y: Math.random(),
+			near: .45 + Math.random() * .55,
+			phase: Math.random() * 7
+		}));
+		let frame = 0, last = 0, flash = 2 + Math.random() * 5;
+		const draw = (now) => {
+			frame = requestAnimationFrame(draw);
+			if (now - last < 30) return;
+			const dt = Math.min(.1, (now - last) / 1e3), dpr = Math.min(2, devicePixelRatio), w = c.clientWidth, h = c.clientHeight;
+			last = now;
+			if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+				c.width = Math.round(w * dpr);
+				c.height = Math.round(h * dpr);
+			}
+			g.setTransform(dpr, 0, 0, dpr, 0, 0);
+			g.clearRect(0, 0, w, h);
+			g.strokeStyle = g.fillStyle = drop.color;
+			g.lineCap = "round";
+			for (const d of dots) {
+				d.x = (d.x + drop.vx * d.near * dt / w + 1) % 1;
+				d.y = (d.y + drop.vy * d.near * dt / h) % 1;
+				const x = d.x * w + Math.sin(now / 900 + d.phase) * drop.sway * d.near, y = d.y * h;
+				g.globalAlpha = .15 + .5 * d.near ** 2;
+				g.beginPath();
+				if (drop.long) {
+					g.lineWidth = drop.size * d.near;
+					g.moveTo(x, y);
+					g.lineTo(x - drop.vx * d.near * drop.long, y - drop.vy * d.near * drop.long);
+					g.stroke();
+				} else {
+					g.arc(x, y, drop.size * d.near, 0, 7);
+					g.fill();
+				}
+			}
+			if (kind !== "storm") return;
+			flash -= dt;
+			if (flash < .25) {
+				g.globalAlpha = Math.max(0, flash) * (flash > .12 && flash < .17 ? .3 : 1.5);
+				g.fillStyle = "#e6efff";
+				g.fillRect(0, 0, w, h);
+			}
+			if (flash < 0) flash = 5 + Math.random() * 9;
+		};
+		frame = requestAnimationFrame(draw);
+		return () => cancelAnimationFrame(frame);
+	}, [kind]);
+	return kind === "clear" ? null : /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+		className: `sky ${kind}`,
+		"aria-hidden": "true",
+		children: drop && /* @__PURE__ */ import_jsx_runtime.jsx("canvas", { ref })
+	});
+}
+// src/ui/World.tsx
+var X = 18, Y = 27;
+var EDGE = 60;
 var LANDS = {
 	snow: "설원",
 	ice: "빙하 지대",
@@ -27997,8 +28758,6 @@ var LANDS = {
 	swamp: "늪지대",
 	lava: "용암 지대"
 };
-/** 이 자리의 땅. 시작하는 땅은 늘 초원이다 */
-var landOf = (state, p) => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? "meadow" : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? "m"];
 var landAt = (state, id) => {
 	const water = breed(state, CONTENT, id)?.water;
 	return water ? water === "sea" ? "sea" : "lake" : landOf(state, position(state, CONTENT, id));
@@ -28122,7 +28881,10 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 	const [flash, setFlash] = import_react.useState({});
 	const me = state.playerFactionId, { realms, sites, world } = scenario(state, CONTENT), monsters$2 = monsters(state, CONTENT), size = world;
 	const ax = X * zoom, ay = Y * zoom, left = (x) => EDGE + x * ax, top = (y) => EDGE + y * ay;
-	const night = isNight(state, CONTENT);
+	const night = isNight(state, CONTENT), middle = {
+		x: (view.left + view.width / 2 - EDGE) / ax,
+		y: (view.top + view.height / 2 - EDGE) / ay
+	}, sky = skyOver(state, CONTENT, middle);
 	const heroes = Object.values(state.heroes).filter((h) => h.ownerId === me);
 	const look = () => {
 		const b = box.current;
@@ -28452,6 +29214,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 					]
 				})
 			}),
+			/* @__PURE__ */ import_jsx_runtime.jsx(Sky$1, { kind: sky.id }),
 			/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 				className: `zone${night ? " night" : ""}`,
 				children: [
@@ -28462,10 +29225,13 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 						"분 뒤 ",
 						night ? "낮" : "밤"
 					] }),
-					/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: LANDS[landOf(state, {
-						x: (view.left + view.width / 2 - EDGE) / ax,
-						y: (view.top + view.height / 2 - EDGE) / ay
-					})] }),
+					/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+						LANDS[landOf(state, middle)],
+						" · ",
+						sky.icon,
+						" ",
+						sky.name
+					] }),
 					resting(state, CONTENT) && /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "다른 성들이 쉬는 시간" })
 				]
 			}),
@@ -28693,7 +29459,7 @@ var STAT = {
 	vit: "체력",
 	ene: "마력"
 };
-var WORK = {
+var WORK$1 = {
 	attack: "영웅 공격",
 	defense: "영웅 방어",
 	produce: "머무는 성의 생산",
@@ -28716,7 +29482,7 @@ function Perks({ state, hero }) {
 		] }),
 		role.name,
 		": ",
-		Object.keys(role.effects).map((k) => `${WORK[k]} +${roleStat(CONTENT, hero, k)}%`).join(" · "),
+		Object.keys(role.effects).map((k) => `${WORK$1[k]} +${roleStat(CONTENT, hero, k)}%`).join(" · "),
 		"ownerId" in hero && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
 			/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
 			hero.level >= CONTENT.rules.heroMaxLevel ? "최고 레벨" : `경험치 ${num(hero.xp)}/${num(xpNeeded(CONTENT, hero.level))}`,
@@ -29186,6 +29952,198 @@ function Prisoners({ state, game, busy }) {
 	}, city.id) : /* @__PURE__ */ import_jsx_runtime.jsx(Fallen, {
 		state,
 		game
+	});
+}
+// src/ui/Care.tsx
+var SHARES = 10;
+var signed = (n) => `${n > 0 ? "+" : ""}${n}`;
+function Mood({ state, city, game }) {
+	const mood = happiness(state, CONTENT, city), sky = weatherAt(state, CONTENT, city.id), gain = Math.round((mood.value - 50) / 5 * 10) / 10;
+	const used = Object.values(city.jobs).reduce((n, x) => n + x, 0), block = feastBlock(state, CONTENT, city), cost = feastCost(CONTENT, city), held = stock(state, city);
+	const give = (id, n) => {
+		const { [id]: old = 0, ...rest } = city.jobs;
+		game.command({
+			type: "jobs",
+			cityId: city.id,
+			jobs: old + n ? {
+				...rest,
+				[id]: old + n
+			} : rest
+		});
+	};
+	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("section", {
+		className: "care",
+		children: [
+			/* @__PURE__ */ import_jsx_runtime.jsxs("h3", { children: [
+				mood.value >= 60 ? "😄" : mood.value >= 40 ? "🙂" : "😟",
+				" 행복도 ",
+				mood.value,
+				/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: " / 100" })
+			] }),
+			/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+				className: `bar mood${mood.value < 40 ? " sad" : ""}`,
+				role: "img",
+				"aria-label": `행복도 ${mood.value}`,
+				children: /* @__PURE__ */ import_jsx_runtime.jsx("i", { style: { width: `${mood.value}%` } })
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
+				"모든 생산과 인구 증가 ",
+				/* @__PURE__ */ import_jsx_runtime.jsxs("b", {
+					className: gain < 0 ? "short" : "ready",
+					children: [signed(gain), "%"]
+				}),
+				/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
+				/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: mood.why.map((w) => `${w.name} ${w.name === "기본" ? w.value : signed(w.value)}`).join(" · ") })
+			] }),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
+				sky.icon,
+				" ",
+				/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: sky.name }),
+				" · ",
+				duration(untilWeather(state, CONTENT)),
+				" 뒤 바뀜",
+				/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
+				/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [sky.about, sky.effects.length > 0 && ` ${effectText(sky.effects)}`] })
+			] }),
+			city.feastUntil > state.tick ? /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+				className: "can",
+				children: [
+					"🎉 잔치 중 · ",
+					duration(city.feastUntil - state.tick),
+					" 남음"
+				]
+			}) : /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+				disabled: !!block,
+				onClick: () => game.command({
+					type: "feast",
+					cityId: city.id
+				}),
+				children: [
+					"🎉 잔치 열기 · ",
+					duration(CONTENT.rules.feast.seconds),
+					" 동안 행복도 +20"
+				]
+			}), /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [CONTENT.resources.filter((r) => cost[r.id]).map((r) => /* @__PURE__ */ import_jsx_runtime.jsxs("span", {
+				className: (held[r.id] ?? 0) < cost[r.id] ? "short" : "",
+				children: [
+					/* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: r }),
+					" ",
+					r.name,
+					" ",
+					num(cost[r.id]),
+					" "
+				]
+			}, r.id)), block && ` ${block}`] }) })] })
+		]
+	}), /* @__PURE__ */ import_jsx_runtime.jsxs("section", {
+		className: "care",
+		children: [
+			/* @__PURE__ */ import_jsx_runtime.jsxs("h3", { children: ["주민 배치 ", /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+				"남은 몫 ",
+				SHARES - used,
+				"/",
+				SHARES
+			] })] }),
+			/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "주민을 열 몫으로 나누어 일을 맡깁니다. 언제든 바꿀 수 있습니다." }) }),
+			/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
+				className: "jobs",
+				children: CONTENT.jobs.map((j) => {
+					const n = city.jobs[j.id] ?? 0;
+					return /* @__PURE__ */ import_jsx_runtime.jsxs("li", { children: [
+						/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
+							j.icon,
+							" ",
+							j.name,
+							/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [effectText(j.effects.map((e) => ({
+								...e,
+								value: e.value * Math.max(1, n)
+							}))), !n && " (한 몫)"] })
+						] }),
+						/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							"aria-label": `${j.name} 줄이기`,
+							disabled: !n,
+							onClick: () => give(j.id, -1),
+							children: "−"
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: n }),
+						/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							"aria-label": `${j.name} 늘리기`,
+							disabled: used >= SHARES,
+							onClick: () => give(j.id, 1),
+							children: "+"
+						})
+					] }, j.id);
+				})
+			})
+		]
+	})] });
+}
+var WORK = [
+	["build", "🔨 건설"],
+	["research", "📜 연구"],
+	["train", "⚔️ 훈련"],
+	["heal", "🏥 치료"]
+];
+/** 태수: 성에 머무는 영웅이 건설, 연구, 훈련, 치료를 알아서 한다 */
+function Governor({ state, city, game }) {
+	const now = city.governor, staying = Object.values(state.heroes).filter((h) => h.ownerId === city.ownerId && h.cityId === city.id), hero = now && state.heroes[now.heroId];
+	const [error, setError] = import_react.useState(""), work = now?.work ?? WORK.map(([id]) => id);
+	const set = (heroId, work) => {
+		const r = game.command({
+			type: "governor",
+			cityId: city.id,
+			heroId,
+			work
+		});
+		setError(r.ok ? "" : r.reason);
+	};
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("section", {
+		className: "care",
+		children: [
+			/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "태수" }),
+			/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+				"성에 머무는 영웅에게 성을 맡기면 시간마다 알아서 일을 시킵니다. 이 성의 자원만 쓰고 창고의 ",
+				CONTENT.rules.governorKeep,
+				"%는 남겨 둡니다. 태수가 일하는 동안 행복도 +8. 출정하면 돌아올 때까지 일이 멈춥니다."
+			] }) }),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("label", { children: ["맡길 영웅 ", /* @__PURE__ */ import_jsx_runtime.jsxs("select", {
+				value: now?.heroId ?? "",
+				onChange: (e) => set(e.target.value || null, e.target.value ? work : []),
+				children: [
+					/* @__PURE__ */ import_jsx_runtime.jsx("option", {
+						value: "",
+						children: "없음(직접 하기)"
+					}),
+					hero && !staying.includes(hero) && /* @__PURE__ */ import_jsx_runtime.jsxs("option", {
+						value: hero.id,
+						children: [hero.name, " (출정 중)"]
+					}),
+					staying.map((h) => /* @__PURE__ */ import_jsx_runtime.jsxs("option", {
+						value: h.id,
+						children: [
+							h.name,
+							" Lv.",
+							h.level
+						]
+					}, h.id))
+				]
+			})] }),
+			now && /* @__PURE__ */ import_jsx_runtime.jsx("div", {
+				className: "pick",
+				role: "group",
+				"aria-label": "태수에게 맡길 일",
+				children: WORK.map(([id, name]) => /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+					"aria-pressed": work.includes(id),
+					onClick: () => set(now.heroId, work.includes(id) ? work.filter((x) => x !== id) : [...work, id]),
+					children: name
+				}, id))
+			}),
+			error && /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+				className: "short",
+				role: "alert",
+				children: error
+			})
+		]
 	});
 }
 // src/ui/Progress.tsx
@@ -30016,6 +30974,100 @@ function Market({ state, city, game }) {
 			children: message || (amount ? block : "")
 		})
 	] });
+}
+// src/ui/Mill.tsx
+function Mill({ state, city, game }) {
+	const [id, setId] = import_react.useState(CONTENT.recipes[0].id), [wanted, setWanted] = import_react.useState(50);
+	const recipe = CONTENT.recipes.find((r) => r.id === id), made = CONTENT.resources.find((r) => r.id === id), held = stock(state, city), stats = cityStats(state, CONTENT, city);
+	const room = (stats.store ?? 0) - (city.resources[id] ?? 0), max = Math.max(0, Math.floor(Math.min(stats.craftMax ?? 0, room, ...Object.entries(recipe.cost).map(([r, n]) => (held[r] ?? 0) / n))));
+	const count = Math.min(wanted, max), block = craftBlock(state, CONTENT, city, id, count), tasks = cityTasks(state, city.id, "craft");
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+		className: "queue",
+		children: [
+			/* @__PURE__ */ import_jsx_runtime.jsxs("h3", { children: [
+				"가공 ",
+				tasks.length,
+				"/",
+				CONTENT.rules.trainQueue
+			] }),
+			/* @__PURE__ */ import_jsx_runtime.jsx(Tasks, {
+				state,
+				tasks,
+				game
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+				className: "pick",
+				role: "group",
+				"aria-label": "만들 것",
+				children: CONTENT.recipes.map((r) => {
+					const x = CONTENT.resources.find((y) => y.id === r.id);
+					return /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+						"aria-pressed": r.id === id,
+						onClick: () => setId(r.id),
+						children: [
+							/* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: x }),
+							" ",
+							x.name,
+							" ",
+							/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: num(city.resources[r.id] ?? 0) })
+						]
+					}, r.id);
+				})
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "빵은 잔치에, 판자와 벽돌은 건설을 앞당기는 자재 투입에, 강철은 비행장의 공군에 씁니다." }) }),
+			/* @__PURE__ */ import_jsx_runtime.jsx(Amount, {
+				label: made.name,
+				value: count,
+				max,
+				onChange: setWanted
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("ul", {
+				className: "needs",
+				children: [CONTENT.resources.filter((r) => recipe.cost[r.id]).map((r) => {
+					const n = recipe.cost[r.id], ok = (held[r.id] ?? 0) >= n * Math.max(1, count);
+					return /* @__PURE__ */ import_jsx_runtime.jsxs("li", {
+						className: ok ? "" : "short",
+						children: [
+							ok ? "✓" : "✗",
+							" ",
+							r.name,
+							" ",
+							num(n * count),
+							" ",
+							/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+								"(1개에 ",
+								n,
+								", 보유 ",
+								num(held[r.id] ?? 0),
+								")"
+							] })
+						]
+					}, r.id);
+				}), /* @__PURE__ */ import_jsx_runtime.jsxs("li", { children: ["⏱ ", count ? duration(taskTime(state, CONTENT, city, "craft", recipe.time * count)) : "-"] })]
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+				className: "primary",
+				disabled: !!block,
+				onClick: () => game.command({
+					type: "craft",
+					cityId: city.id,
+					recipeId: id,
+					count
+				}),
+				children: [
+					made.name,
+					" ",
+					num(count),
+					"개 만들기"
+				]
+			}),
+			block && /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+				className: "short",
+				role: "status",
+				children: block
+			})
+		]
+	});
 }
 // src/ui/model.ts
 var UP = 24;
@@ -31087,6 +32139,7 @@ function Village({ state, city, game, focus }) {
 						]
 					})
 				}),
+				/* @__PURE__ */ import_jsx_runtime.jsx(Sky$1, { kind: weatherAt(state, CONTENT, city.id).id }),
 				/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 					className: "tools",
 					children: [/* @__PURE__ */ import_jsx_runtime.jsx("button", {
@@ -31153,6 +32206,11 @@ function Village({ state, city, game, focus }) {
 						game,
 						buildingId: def.id
 					}), /* @__PURE__ */ import_jsx_runtime.jsxs("h3", { children: [def.name, " 키우기"] })] }),
+					def.id === "mill" && b.level > 0 && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(Mill, {
+						state,
+						city,
+						game
+					}), /* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "가공소 키우기" })] }),
 					def.id === "shop" && b.level > 0 && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx(Shop, {
 						state,
 						city,
@@ -31280,10 +32338,22 @@ function City({ state, city, game }) {
 			game,
 			focus
 		}),
-		tab === "money" && page("재정", true, /* @__PURE__ */ import_jsx_runtime.jsx(Money, {
-			state,
-			city
-		})),
+		tab === "money" && page("재정", true, /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
+			/* @__PURE__ */ import_jsx_runtime.jsx(Money, {
+				state,
+				city
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsx(Mood, {
+				state,
+				city,
+				game
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsx(Governor, {
+				state,
+				city,
+				game
+			})
+		] })),
 		tab === "build" && page("건설", false, /* @__PURE__ */ import_jsx_runtime.jsx(Build, {
 			state,
 			city,
@@ -31325,6 +32395,7 @@ function City({ state, city, game }) {
 /** 자원마다 창고 최대량, 가진 양, 시간당 수급량. 막대의 전체 길이가 최대량이다 */
 function Money({ state, city }) {
 	const stats = cityStats(state, CONTENT, city), cap = stats.store ?? 0, all = stock(state, city), many = Object.values(state.cities).filter((c) => c.ownerId === city.ownerId).length > 1;
+	const made = (id) => CONTENT.recipes.some((r) => r.id === id);
 	const cost = upkeep(state, CONTENT, city), people = city.population, room = stats.popCap ?? 0;
 	const fields = (id) => citySites(state, city.id).filter((x) => siteKind(state, CONTENT, x.id).resourceId === id);
 	const row = (id, icon, name, have, max, rate, note = "") => /* @__PURE__ */ import_jsx_runtime.jsxs("li", { children: [
@@ -31354,10 +32425,10 @@ function Money({ state, city }) {
 	] }, id);
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("ul", {
 		className: "money",
-		children: [CONTENT.resources.filter((r) => meets(state, CONTENT, city, {
+		children: [CONTENT.resources.filter((r) => (!made(r.id) || levelOf(city, "mill") > 0) && meets(state, CONTENT, city, {
 			type: "age",
 			id: r.ageId
-		}) || (all[r.id] ?? 0) > 0).map((r) => row(r.id, /* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: r }), r.name, city.resources[r.id] ?? 0, r.unlimited ? null : cap, r.id === "ore" ? `약 ${(stats["find:ore"] ?? 0).toFixed(1)}/시간` : `+${num(stats[`produce:${r.id}`] ?? 0)}/시간`, [
+		}) || (all[r.id] ?? 0) > 0).map((r) => row(r.id, /* @__PURE__ */ import_jsx_runtime.jsx(Icon, { of: r }), r.name, city.resources[r.id] ?? 0, r.unlimited ? null : cap, made(r.id) ? "가공소" : r.id === "ore" ? `약 ${(stats["find:ore"] ?? 0).toFixed(1)}/시간` : `+${num(stats[`produce:${r.id}`] ?? 0)}/시간`, [
 			many && `모든 성을 합쳐 ${num(all[r.id] ?? 0)}`,
 			fields(r.id).length > 0 && `월드맵의 ${siteKind(state, CONTENT, fields(r.id)[0].id).name} ${fields(r.id).length}곳에서 캐는 양 포함`,
 			r.id === "gold" && cost > 0 && `유지비로 생산 -${cost}%(성이 많고 첫 성에서 멀수록 늘고, 가진 금화는 줄지 않음)`
@@ -34655,11 +35726,12 @@ function App({ game }) {
 	const mine = Object.values(s.cities).filter((c) => c.ownerId === s.playerFactionId);
 	const last = s.reports[0]?.id;
 	const taken = s.reports[0] && !s.reports[0].rounds.length && s.sites[s.reports[0].placeId] && seen !== last ? s.reports[0] : void 0, [enemy, ...more] = threats(s);
+	const band = enemy?.bandId ? 1 + more.filter((f) => f.bandId === enemy.bandId).length : 1;
 	if (played !== last) {
 		setPlayed(last);
 		if (last && s.tick - s.reports[0].tick < 5 && !scene && !taken) setScene(s.reports[0]);
 	}
-	const city = mine.find((c) => c.id === cityId) ?? mine[0];
+	const city = mine.find((c) => c.id === cityId) ?? mine[0], sky = weatherAt(s, CONTENT, city.id);
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("main", {
 		className: "game",
 		children: [
@@ -34699,7 +35771,15 @@ function App({ game }) {
 								children: c.name
 							}, c.id))
 						}) : /* @__PURE__ */ import_jsx_runtime.jsx("h1", { children: city.name }),
-						/* @__PURE__ */ import_jsx_runtime.jsx("span", { children: ageName(cityAge(s, CONTENT, city).id) }),
+						/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
+							ageName(cityAge(s, CONTENT, city).id),
+							" ",
+							/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+								role: "img",
+								"aria-label": `날씨 ${sky.name}`,
+								children: sky.icon
+							})
+						] }),
 						/* @__PURE__ */ import_jsx_runtime.jsx("button", {
 							onClick: () => setInside(false),
 							children: "🗺️ 월드"
@@ -34722,18 +35802,16 @@ function App({ game }) {
 					className: "alert raid",
 					role: "alert",
 					children: [
-						"⚠️ 적 ",
-						enemy.name,
-						" Lv.",
-						enemy.level,
-						"의 부대가 ",
+						"⚠️ ",
+						band > 1 ? `적 ${band}개 성의 연합군이` : `적 ${enemy.name} Lv.${enemy.level}의 부대가`,
+						" ",
 						josa(`${placeName(s, CONTENT, enemy.toId)}을(를)`),
 						" ",
 						s.sites[enemy.toId] ? "차지하러" : "공격하러",
 						" 옵니다 · ",
 						duration(enemy.arriveAt - s.tick),
 						" 뒤",
-						more.length > 0 && ` (그 밖에 ${more.length}부대)`,
+						more.length >= band && ` (그 밖에 ${more.length + 1 - band}부대)`,
 						" ",
 						/* @__PURE__ */ import_jsx_runtime.jsx("button", {
 							onClick: () => {
@@ -34824,7 +35902,7 @@ function Resources({ state, city, inside }) {
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("ul", {
 		className: "resources",
 		"aria-label": "가진 자원",
-		children: [CONTENT.resources.filter((r) => meets(state, CONTENT, city, {
+		children: [CONTENT.resources.filter((r) => !CONTENT.recipes.some((x) => x.id === r.id)).filter((r) => meets(state, CONTENT, city, {
 			type: "age",
 			id: r.ageId
 		}) || (all[r.id] ?? 0) > 0).map((r) => /* @__PURE__ */ import_jsx_runtime.jsxs("li", {
