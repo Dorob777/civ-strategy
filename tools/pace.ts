@@ -1,11 +1,11 @@
-/* 성장 속도 측정: node tools/pace.ts [종족 ID] [noforest: 월드맵의 숲을 차지하지 않는다]
+/* 성장 속도 측정: node tools/pace.ts [종족 ID] [noforest: 월드맵의 숲을 차지하지 않는다] [nomarket: 시장을 쓰지 않는다]
    하루 5번 한 시간씩, 모두 5시간 하는 플레이어를 흉내 낸다. 하는 동안에는 1분마다(첫 15분은 5초마다) 할 일을 찾는다. 시대 발전이 되면 먼저 하고,
    지을 수 있는 것 중 가장 낮은 레벨부터(같으면 중앙성 먼저), 연구는 다음 시대를 여는 것부터 순서대로 한다.
    한 도시에 머물며, 병력을 영웅의 한도까지 채우고 가까운 광산 둘과 숲 셋, 그다음 금속 광산 둘까지 이길 만하면 차지한다. 여러 채 짓는 건물은 다섯 채까지 짓는다 */
 import { CONTENT } from '../src/content/index.ts';
 import { checkContent } from '../src/core/content.ts';
 import { realmAge, realmLevel } from '../src/core/realm.ts';
-import { advanceBlock, buildBlock, cityTasks, execute, levelOf, lossRate, newGame, nextAge, openPlots, position, researchBlock, runClosed, siteGone, siteKind, trainBlock, troopCap, upgradeBlock, winChance, type Command, type March } from '../src/core/sim.ts';
+import { advanceBlock, buildBlock, cityStats, cityTasks, execute, levelOf, lossRate, marketRate, newGame, nextAge, openPlots, position, researchBlock, runClosed, siteGone, siteKind, trainBlock, troopCap, upgradeBlock, winChance, type Command, type March } from '../src/core/sim.ts';
 
 const problems = checkContent(CONTENT);
 if (problems.length) { console.log(problems.join('\n')); process.exit(1); }
@@ -39,6 +39,13 @@ function act() {
   // 다음 시대의 조건(나라, 없으면 도시)을 모두 채웠으면 비용이 모일 때까지 쓰지 않는다
   const next = nextAge(CONTENT, me.ageId), saving = next && !cityTasks(s, city.id, 'nation').length && advanceBlock(s, CONTENT, city, 'nation')?.startsWith('자원') && me.ageId === city.ageId;
   if (saving) return;
+  // 시장: 창고의 반도 안 찬 자원은 가장 넉넉한 것을 바꿔 채운다. 금화는 창고 한도만큼은 남긴다
+  const store = cityStats(s, CONTENT, city).store ?? 0, have = (r: string) => city.resources[r] ?? 0;
+  if (process.argv[4] !== 'nomarket' && levelOf(city, 'market')) for (const take of ['wood', 'stone', 'metal', 'food']) {
+    const give = ['gold', 'food', 'stone', 'metal'].filter(r => r !== take).sort((a, b) => have(b) - have(a))[0]!, spare = Math.floor(give === 'gold' ? have(give) - store : have(give) - store * 0.8);
+    const need = Math.floor((store * 0.5 - have(take)) * 100 / marketRate(s, CONTENT, give, take));
+    if (need > 0 && spare > 0) go({ type: 'exchange', cityId: city.id, give, take, amount: Math.min(need, spare) });
+  }
   const open: { level: number; town: boolean; cmd: Command }[] = [
     ...Object.entries(city.buildings).map(([id, b]) => ({ id, level: b.level, defId: b.defId }))
       .filter(b => !upgradeBlock(s, CONTENT, city, b.id)).map(b => ({ level: b.level * (CONTENT.buildings.find(d => d.id === b.defId)!.plots.length > 1 ? 0.6 : 1), town: b.defId === 'town', cmd: { type: 'upgrade' as const, cityId: city.id, at: b.id } })),
@@ -85,7 +92,7 @@ function rivals(day: number) {
 session(15 * 60, 5);
 const firstIdle = idle;
 session(45 * 60, 60);
-for (let day = 0; day < 70; day++) for (const gap of [2.5, 2.5, 2.5, 2.5, 9]) { runClosed(s, CONTENT, gap * 3600); note(); session(3600, 60); if (gap === 9 && [1, 2, 3, 5, 7, 10, 14, 18, 22, 30, 38, 52, 60, 68, 45].includes(day + 1)) rivals(day + 1); }
+for (let day = 0; day < 140; day++) for (const gap of [2.5, 2.5, 2.5, 2.5, 9]) { runClosed(s, CONTENT, gap * 3600); note(); session(3600, 60); if (gap === 9 && [1, 2, 3, 5, 7, 10, 14, 18, 22, 30, 38, 52, 60, 68, 45, 90, 115, 138].includes(day + 1)) rivals(day + 1); }
 
 for (const b of CONTENT.buildings) console.log(b.name.padEnd(6), (seen.get(b.id) ?? []).map((t, i) => `${i + 1}:${t}`).join('  '));
 console.log(`연구   ${learned.join('  ')}`);

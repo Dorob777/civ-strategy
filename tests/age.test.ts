@@ -26,6 +26,7 @@ Object.assign(C.ages[1]!, { nation: step(60, { type: 'building', id: 'town', lev
 Object.assign(C.ages[2]!, { nation: step(60, tech('smelting')), city: step(30) });
 Object.assign(C.ages[3]!, { nation: step(60, { type: 'age', id: 'iron' }), city: step(30) });
 Object.assign(C.ages[4]!, { nation: step(80, { type: 'age', id: 'empire' }), city: step(40) });
+Object.assign(C.ages[5]!, { nation: step(80, { type: 'age', id: 'medieval' }), city: step(40) });
 
 const fresh = (built = true) => {
   const s = newGame(C, 'first', 1), c = s.cities.home!;
@@ -112,7 +113,7 @@ test('조건이 모자라면 발전할 수 없고, 나라가 연 다음 도시�
 
 test('마지막 시대에서는 더 발전하지 않는다', () => {
   const s = fresh();
-  s.factions.player!.ageId = s.cities.home!.ageId = 'medieval';
+  s.factions.player!.ageId = s.cities.home!.ageId = 'renaissance';
   assert(!advance(s, 'nation').ok && !advance(s, 'age').ok);
 });
 
@@ -215,7 +216,7 @@ test('연구와 시대가 어긋난 저장을 거절한다', () => {
 
 test('시대와 병종을 자료로만 더해도 진행 중이던 저장에서 그 시대까지 간다', () => {
   const more = structuredClone(C);
-  more.ages.push({ id: 'star', order: 60, name: '별', nation: step(10, { type: 'age', id: 'medieval' }), city: step(10) });
+  more.ages.push({ id: 'star', order: 70, name: '별', nation: step(10, { type: 'age', id: 'renaissance' }), city: step(10) });
   more.ages.push({ id: 'copper', order: 15, name: '구리', nation: step(10), city: step(10) }); // 이미 있는 시대 사이에 끼운다
   more.units.push({ ...more.units[0]!, id: 'star-guard', ageId: 'star', next: undefined });
   assert.deepEqual(checkContent(more), []);
@@ -227,7 +228,7 @@ test('시대와 병종을 자료로만 더해도 진행 중이던 저장에서 �
   const s = r.file.state, c = s.cities.home!;
   run(s, 60, more);
   assert.equal(s.factions.player!.ageId, 'bronze');
-  for (let i = 0; i < 30 && c.ageId !== 'star'; i++) { advance(s, 'nation', 'home', more); advance(s, 'age', 'home', more); run(s, 60, more); }
+  for (let i = 0; i < 40 && c.ageId !== 'star'; i++) { advance(s, 'nation', 'home', more); advance(s, 'age', 'home', more); run(s, 60, more); }
   assert.equal(c.ageId, 'star');
   assert.equal(nextAge(more, 'primitive')!.id, 'copper');
   assert(go(s, { type: 'train', cityId: 'home', unitId: 'star-guard', count: 1 }, 'player', more).ok);
@@ -258,7 +259,7 @@ test('무작위로 연구하고 발전하고 취소해도 자원이 음수가 �
     }
     reached.add(s.factions.player!.ageId);
   }
-  assert(reached.has('medieval'), '시험이 끝 시대까지 가 보아야 한다');
+  assert(reached.has('renaissance'), '시험이 끝 시대까지 가 보아야 한다');
 });
 
 test('건물은 레벨을 올릴 때마다 좋아지는 것이 있다', () => {

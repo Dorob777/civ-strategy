@@ -134,7 +134,7 @@ test('최종 보스는 최고 등급, 최고 레벨의 영웅 열 명이 병력�
     const s = fresh(), units = ['iron-swordsman', 'longbowman'];
     s.heroes = {};
     s.cities.home!.troops = Object.fromEntries(units.map(u => [u, 1e6]));
-    s.factions.player!.techs = C.techs.filter(x => x.series && x.ageId !== 'medieval').map(x => x.id); // 보스는 고대 제국까지의 강화에 맞춰 두었다
+    s.factions.player!.techs = C.techs.filter(x => x.series && !['medieval', 'renaissance'].includes(x.ageId)).map(x => x.id); // 보스는 고대 제국까지의 강화에 맞춰 두었다
     const marches = Array.from({ length: count }, (_, i): March => {
       const c = C.classes[i % C.classes.length]!, id = `h${i + 1}`, points = C.grades[grade - 1]!.points;
       const base = Object.fromEntries(Object.entries(c.stats).map(([k, n]) => [k, Math.round(points * n / 100)])) as any;

@@ -57,7 +57,7 @@ test('민가 자리는 중앙성의 레벨에 따라 하나씩 열리고, 다 �
   assert.deepEqual(checkState(s, C), []);
 });
 
-test('민가와 농장은 여러 채를 따로 레벨 27까지 올리고 효과를 더한다', () => {
+test('민가와 농장은 여러 채를 따로 레벨 33까지 올리고 효과를 더한다', () => {
   const s = fresh(), c = s.cities.home!, food = () => cityStats(s, C, c)['produce:food']!, one = food();
   c.buildings.town!.level = 2;
   assert(build(s, 'farm', 1).ok && build(s, 'farm', 2).ok);
@@ -68,9 +68,9 @@ test('민가와 농장은 여러 채를 따로 레벨 27까지 올리고 효과�
   put(C, c, { town: 16 });
   c.buildings.farm!.level = 26;
   assert(go(s, { type: 'upgrade', cityId: 'home', at: 'farm' }).ok);
-  c.buildings.house!.level = 27;
+  c.buildings.house!.level = 33;
   assert.equal(upgradeBlock(s, C, c, 'house'), '최고 레벨입니다');
-  assert.equal(C.buildings.filter(b => b.plots.length > 1).map(b => `${b.id}${b.levels.length}`).join(), 'house27,farm27,lumber27');
+  assert.equal(C.buildings.filter(b => b.plots.length > 1).map(b => `${b.id}${b.levels.length}`).join(), 'house33,farm33,lumber33');
 });
 
 test('처음 짓다가 취소하면 자리가 비고, 올리다가 취소하면 건물은 남는다', () => {
@@ -100,10 +100,10 @@ test('타일이 있던 버전 11의 저장은 건물이 저마다의 자리로 �
   assert(!('land' in home));
 });
 
-test('제재소는 도시에 다섯 채까지 레벨 27까지 짓고, 같은 레벨의 숲이 더 많이 낸다', () => {
+test('제재소는 도시에 다섯 채까지 레벨 33까지 짓고, 같은 레벨의 숲이 더 많이 낸다', () => {
   const s = fresh(REAL), c = s.cities.home!, def = REAL.buildings.find(b => b.id === 'lumber')!;
   assert.deepEqual(Object.values(c.buildings).map(b => [b.defId, b.level]), [['town', 1], ['house', 1], ['farm', 1], ['lumber', 1], ['tavern', 1]], '처음에는 성과 민가, 농장, 제재소, 선술집 한 채씩이다');
-  assert.deepEqual([def.plots.length, def.levels.length], [5, 27]);
+  assert.deepEqual([def.plots.length, def.levels.length], [5, 33]);
   c.buildings.town!.level = 12;
   for (let plot = 1; plot < 5; plot++) { assert(build(s, 'lumber', plot).ok); run(s, 200); }
   assert(!build(s, 'lumber', 4).ok);
