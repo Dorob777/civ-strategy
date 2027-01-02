@@ -11414,6 +11414,8 @@ function checkContent(c) {
 			if (!resources.has(id)) errors.push(`${u.id}: 없는 자원 "${id}"`);
 			if (!integer(amount, 1)) errors.push(`${u.id}: 잘못된 비용 "${id}"`);
 		}
+		const next = c.units.find((x) => x.id === u.next), age = (id) => c.ages.find((a) => a.id === id)?.order ?? 0;
+		if (u.next && !(next && next.row === u.row && next.time > u.time && age(next.ageId) > age(u.ageId) && c.units.filter((x) => x.next === u.next).length === 1)) errors.push(`${u.id}: 잘못된 다음 병종 "${u.next}"`);
 	}
 	const roles = ids("영웅 유형", c.roles), races = ids("종족", c.races), classes = ids("직업", c.classes);
 	const mixed = (where, effects) => {
@@ -12170,7 +12172,10 @@ function taskName(state, content, t) {
 	const age = (id) => `${content.ages.find((a) => a.id === id).name} 시대`;
 	switch (t.kind) {
 		case "build": return `${content.buildings.find((b) => b.id === t.buildingId).name} Lv.${t.level}`;
-		case "train": return `${unitName(content, state.cities[t.cityId].raceId, t.unitId)} ${t.count}명`;
+		case "train": {
+			const name = (id) => unitName(content, state.cities[t.cityId].raceId, id);
+			return `${t.from ? `${name(t.from)} → ` : ""}${name(t.unitId)} ${t.count}명`;
+		}
 		case "heal": return `부상병 ${headcount(t.troops)}명 치료`;
 		case "research": return `${content.techs.find((x) => x.id === t.techId).name} 연구`;
 		case "nation": return `나라의 ${age(t.ageId)}`;
@@ -12269,10 +12274,12 @@ var times = (cost, n) => Object.fromEntries(Object.entries(cost).map(([id, v]) =
 /** 지금 동시에 할 수 있는 건설이나 연구의 수. 건설은 도시의 시대가 오를 때마다 늘고, 금화로 늘린 칸(slots)은 그대로 더해진다 */
 var lanesOf = (state, content, city, kind) => city.slots[kind] + (kind === "build" ? content.rules.buildPerAge * content.ages.filter((a) => a.order < cityAge(state, content, city).order).length : 0);
 /** 지금 훈련할 수 없는 이유. 할 수 있으면 null */
-function trainBlock(state, content, city, unitId, count) {
+function trainBlock(state, content, city, unitId, count, from) {
 	const def = content.units.find((u) => u.id === unitId);
 	if (!def) return "없는 병종입니다";
-	if (!Number.isSafeInteger(count) || count < 1) return "훈련할 수를 정해 주세요";
+	if (from !== void 0 && !olderUnits(content, unitId).some((u) => u.id === from)) return "이 병종으로 바꿀 수 없습니다";
+	if (!Number.isSafeInteger(count) || count < 1) return `${from ? "바꿀" : "훈련할"} 수를 정해 주세요`;
+	if (from !== void 0 && count > (own(city.troops, from) ?? 0)) return "병력이 부족합니다";
 	if (!meets(state, content, city, {
 		type: "age",
 		id: def.ageId
@@ -12280,8 +12287,21 @@ function trainBlock(state, content, city, unitId, count) {
 	const hall = buildingDef(content, def.buildingId);
 	if (!levelOf(city, hall.id)) return `${hall.name}을(를) 먼저 지어 주세요`;
 	if (cityTasks(state, city.id, "train").filter((t) => laneOf(content, t) === `train:${hall.id}`).length >= content.rules.trainQueue) return "이 훈련소의 훈련 대기열이 가득 찼습니다";
-	if (city.population < def.population * count) return "인구가 부족합니다";
-	return shortage(state, content, city, times(def.cost, count));
+	if (from === void 0 && city.population < def.population * count) return "인구가 부족합니다";
+	return shortage(state, content, city, times(from ? convertStep(content, from, unitId).cost : def.cost, count));
+}
+/** 이 병종으로 바꿀 수 있는 지난 시대의 병종들. 오래된 것부터 */
+function olderUnits(content, unitId) {
+	const before = content.units.find((u) => u.next === unitId);
+	return before ? [...olderUnits(content, before.id), before] : [];
+}
+/** 옛 병종 1명을 바꾸는 값과 시간: 새로 훈련할 때와의 차이. 새 병종에 덜 드는 자원은 돌려받지 않는다 */
+function convertStep(content, from, to) {
+	const a = content.units.find((u) => u.id === from), b = content.units.find((u) => u.id === to);
+	return {
+		cost: Object.fromEntries(Object.entries(b.cost).map(([id, n]) => [id, n - (a.cost[id] ?? 0)]).filter(([, n]) => n > 0)),
+		time: b.time - a.time
+	};
 }
 /** 병원에 남은 자리. 치료 중인 병사도 자리를 쓴다 */
 var freeBeds = (state, content, city) => Math.max(0, (cityStats(state, content, city).beds ?? 0) - headcount(city.wounded) - cityTasks(state, city.id, "heal").reduce((n, t) => n + headcount(t.troops), 0));
@@ -12766,7 +12786,7 @@ function startNext(state, content, cityId, lane) {
 function baseTime(content, t) {
 	switch (t.kind) {
 		case "build": return content.buildings.find((b) => b.id === t.buildingId).levels[t.level - 1].time;
-		case "train": return content.units.find((u) => u.id === t.unitId).time * t.count;
+		case "train": return (t.from ? convertStep(content, t.from, t.unitId) : content.units.find((u) => u.id === t.unitId)).time * t.count;
 		case "heal": return healStep(content, t.troops).time;
 		case "research": return content.techs.find((x) => x.id === t.techId).time;
 		case "nation": return ageOf(content, t.ageId).nation.time;
@@ -14090,6 +14110,19 @@ function execute(state, content, actorId, cmd) {
 				population
 			}, times(def.cost, cmd.count));
 		}
+		case "convert": {
+			const block = trainBlock(state, content, city, cmd.unitId, cmd.count, cmd.from);
+			if (block) return fail(block);
+			city.troops[cmd.from] -= cmd.count;
+			if (!city.troops[cmd.from]) delete city.troops[cmd.from];
+			return order({
+				kind: "train",
+				unitId: cmd.unitId,
+				count: cmd.count,
+				population: 0,
+				from: cmd.from
+			}, times(convertStep(content, cmd.from, cmd.unitId).cost, cmd.count));
+		}
 		case "heal": {
 			const block = healBlock(state, content, city, cmd.troops);
 			if (block) return fail(block);
@@ -14287,8 +14320,10 @@ function execute(state, content, actorId, cmd) {
 			const t = task;
 			const ratio = t.finishAt === null ? 1 : content.rules.refundStarted;
 			for (const [id, n] of Object.entries(t.paid)) city.resources[id] = (city.resources[id] ?? 0) + Math.floor(n * ratio);
-			if (t.kind === "train") city.population += t.population;
-			else if (t.kind === "heal") add(city.wounded, t.troops);
+			if (t.kind === "train") {
+				city.population += t.population;
+				if (t.from) add(city.troops, { [t.from]: t.count });
+			} else if (t.kind === "heal") add(city.wounded, t.troops);
 			else if (t.kind === "build") clear(city, t);
 			delete state.tasks[t.id];
 			startNext(state, content, city.id, laneOf(content, t));
@@ -14877,7 +14912,7 @@ function checkState(s, content) {
 		const line = `${t?.cityId}:${isObj(t) && laneOf(content, t)}`, active = !seen.has(line);
 		const faction = city?.ownerId ? factions[city.ownerId] : null;
 		const only = t?.kind === "build" ? `${t.cityId}/${t.at}` : t?.kind === "research" ? `${faction?.id}/${t.techId}` : t?.kind === "nation" ? `${faction?.id}/나라` : t?.kind === "age" ? `${t.cityId}/시대` : id;
-		if (!(faction && !seen.has(only) && (t.kind === "build" ? t.level <= maxLevel(t.buildingId) && t.level === (levelAt(t) ?? NaN) + 1 : t.kind === "train" ? isUnit(t.unitId) && isInt(t.count) && t.count > 0 && isInt(t.population) : t.kind === "heal" ? amounts(t.troops, isUnit) && Object.values(t.troops).some((n) => n > 0) : t.kind === "research" ? isTech(t.techId) && !faction.techs.includes(t.techId) : t.kind === "nation" ? order(t.ageId) > order(faction.ageId) : t.kind === "age" && order(t.ageId) > order(city.ageId) && order(t.ageId) <= order(faction.ageId))) || t.id !== id || !numbered("t", id) || !amounts(t.paid, isResource) || (active ? !isInt(t.startedAt) || !isInt(t.finishAt) || t.finishAt < t.startedAt : t.startedAt !== null || t.finishAt !== null)) {
+		if (!(faction && !seen.has(only) && (t.kind === "build" ? t.level <= maxLevel(t.buildingId) && t.level === (levelAt(t) ?? NaN) + 1 : t.kind === "train" ? isUnit(t.unitId) && isInt(t.count) && t.count > 0 && isInt(t.population) && (t.from === void 0 || olderUnits(content, t.unitId).some((u) => u.id === t.from)) : t.kind === "heal" ? amounts(t.troops, isUnit) && Object.values(t.troops).some((n) => n > 0) : t.kind === "research" ? isTech(t.techId) && !faction.techs.includes(t.techId) : t.kind === "nation" ? order(t.ageId) > order(faction.ageId) : t.kind === "age" && order(t.ageId) > order(city.ageId) && order(t.ageId) <= order(faction.ageId))) || t.id !== id || !numbered("t", id) || !amounts(t.paid, isResource) || (active ? !isInt(t.startedAt) || !isInt(t.finishAt) || t.finishAt < t.startedAt : t.startedAt !== null || t.finishAt !== null)) {
 			errors.push(`작업 "${id}"의 내용이 잘못됐습니다`);
 			continue;
 		}
@@ -15259,6 +15294,36 @@ var HEROES = {
 	demon: ["하데스 티폰 프로메테우스 히페리온 크로노스 아틀라스 이아페토스 탄탈로스 익시온 살모네우스 프로크루스테스 에레보스 타르타로스 아펩 로키 수르트 발로르 라바나 네르갈 우마왕", "메데이아 키르케 헤카테 메두사 네메시스 라미아 칼립소 판도라 알렉토 메가이라 티시포네 파시파에 클리템네스트라 암무트 모리안 에레슈키갈 릴리트 바바야가"],
 	undead: ["아킬레우스 헥토르 아가멤논 파트로클로스 오르페우스 프리아모스 아이네이아스 시시포스 미노스 라다만티스 사르페돈 타나토스 카론 오시리스 강림 반고 엔릴 다그다", "페르세포네 카산드라 안티고네 에우리디케 엘렉트라 헤쿠바 이피게네이아 니오베 알케스티스 멜리노에 폴릭세네 이스메네 파이드라 스틱스 이자나미 우르드 스쿨드"]
 };
+/** 영웅의 나라. 신화 속 인물은 그 신화의 나라에 넣는다. GPT가 나누고 클로드가 검수했다 */
+var NATIONS = Object.fromEntries(`
+한국: 이순신 강감찬 을지문덕 김유신 계백 온조 혁거세 근초고 연개소문 양만춘 김춘추 관창 서희 윤관 양규 정몽주 김종서 권율 곽재우 유성룡 정약용 이황 이이 정조 선덕 소서노 평강 허황옥 알영 김만덕 논개 장금 인수대비 기황후 주몽 이성계 최영 장보고 단군 해모수 담징 우륵 솔거 이규보 김홍도 신윤복 허난설헌 신사임당 황진이 유화 선화공주 낙랑공주 이방원 이사부 거칠부 안용복 을파소 계월향 천추태후 장영실 최무선 허준 김정호 정도전 문익점 황희 홍대용 박지원 장계향 빙허각 임윤지당 마고 척준경 온달 위만 우거 흑치상지 검모잠 김방경 김시민 배중손 임경업 환웅 명림답부 사다함 김윤후 남이 웅녀 자청비 광개토 대조영 부루 장수왕 진흥왕 무령왕 김수로 광종 공민왕 진덕 노국공주 세종 왕건 문무 최치원 원효 의상 왕인 박제상 김부식 일연 사명 바리 명성황후 강림
+중국: 관우 조운 악비 측천무후 목란 양유기 후예 이청조 항아 형가 예양 손무 범려 한신 사마의 서시 노반 묵자 신농 복희 항우 여포 장비 치우 손오공 제갈량 진시황 여와 서왕모 우마왕 반고
+일본: 토모에 카구야 무사시 한조 스사노오 히미코 아마테라스 야마토타케루 이자나미
+몽골·중앙아시아: 아틸라 테무친 티무르 토미리스 쿠툴룬 쿠빌라이 만투하이
+베트남: 트룽짝 트룽니 트리에우
+인도: 카르나 비마 드라우파디 아쇼카 아르주나 시타 라바나
+중동: 살라딘 제노비아 살로메 인안나 이슈타르 바이바르스 길가메시 엔키두 마르두크 티아마트 네르갈 에레슈키갈 릴리트 엔릴
+페르시아: 키루스 다리우스
+이집트: 클레오파트라 콘수 세트 네페르티티 세샤트 셀케트 네프티스 임호텝 프타 크눔 네이트 세크메트 아누비스 호루스 소베크 바스테트 하토르 와제트 네크베트 타와레트 람세스 투트모세 아툼 하트셉수트 베레니케 아르시노에 안케세나멘 메리타텐 누트 테프누트 토트 이시스 마아트 아펩 암무트 오시리스
+아프리카: 한니발 은징가 샤카
+그리스: 아르테미시아 아폴론 오리온 필록테테스 아도니스 나르키소스 파리스 히아킨토스 암피온 악타이온 아르테미스 다프네 사포 코린나 프시케 칼리오페 시링크스 에우로페 클로리스 오디세우스 모르페우스 아리아드네 닉스 에리스 스킬라 헬레네 아르키메데스 헤론 에우클레이데스 다이달로스 헤파이스토스 히파티아 헤스티아 갈라테이아 아이아스 디오메데스 아레스 펜테실레이아 히폴리테 안티오페 멜라니페 오레이티아 데이아네이라 에키드나 헤라클레스 레오니다스 테세우스 이아손 멜레아그로스 카스토르 케이론 리카온 아탈란테 칼리스토 안드로마케 폴리도라 키레네 에우리알레 알렉산드로스 페르세우스 벨레로폰 카드모스 올림피아스 아테나이스 안드로메다 테티스 스테노 헤르메스 이카로스 아테나 니케 이리스 셀레네 에오스 테미스 히게이아 아스트라이아 하데스 티폰 프로메테우스 히페리온 크로노스 아틀라스 이아페토스 탄탈로스 익시온 살모네우스 프로크루스테스 에레보스 타르타로스 메데이아 키르케 헤카테 메두사 네메시스 라미아 칼립소 판도라 알렉토 메가이라 티시포네 파시파에 클리템네스트라 아킬레우스 헥토르 아가멤논 파트로클로스 오르페우스 프리아모스 아이네이아스 시시포스 미노스 라다만티스 사르페돈 타나토스 카론 페르세포네 카산드라 안티고네 에우리디케 엘렉트라 헤쿠바 이피게네이아 니오베 알케스티스 멜리노에 폴릭세네 이스메네 파이드라 스틱스
+로마: 카이사르 스키피오 테오도라 아그리피나 리비아 스파르타쿠스 아우렐리우스 아우구스투스 트라야누스 콘스탄티누스 유스티니아누스 헬레나
+이탈리아: 다빈치 카타리나 클라라 베아트리체
+프랑스: 나폴레옹 잔다르크 블랑카 엘레오노르 퀴리 프레데군트 샤를마뉴 롤랑 고드프리
+영국: 리처드 엘리자베스 마틸다 아서 랜슬롯 퍼시벌 트리스탄 기네비어 이졸데 비비안 멀린 모르가나 부디카 니무에 갤러해드 가웨인 나이팅게일
+아일랜드: 누아다 스카하크 브리지드 메이브 쿠훌린 핀마쿨 발로르 모리안 다그다
+독일: 마리아테레지아 아르미니우스 구텐베르크 힐데가르트 알라리크 겐세리크 크림힐트
+스페인: 이사벨 비리아투스
+북유럽: 발드르 프레이 프레이야 이둔 웨일랜드 마르그레테 크리스티나 프리그 베오울프 토르 티르 브륀힐드 시그룬 스카디 시구르드 오딘 헤임달 베르단디 로키 수르트 우르드 스쿨드
+러시아: 예카테리나 소피아 올가 바바야가
+동유럽: 테우타
+아메리카: 사카가위아 케찰코아틀
+`.trim().split("\n").map((l) => {
+	const [nation, names] = l.split(": ");
+	return [nation, names.split(" ")];
+}));
+/** 옛 저장에만 있는 이름은 '그 밖의 나라' */
+var nationOf = (name) => Object.keys(NATIONS).find((n) => NATIONS[n].includes(name)) ?? "그 밖의 나라";
 // src/content/waters.ts
 var at$1 = (kind, list) => list.map(([x, y]) => ({
 	x,
@@ -17272,7 +17337,7 @@ var reserves = (base) => Array.from({ length: 20 }, (_, i) => {
 	};
 });
 var CONTENT = {
-	version: "16",
+	version: "17",
 	rules: {
 		buildQueue: 3,
 		buildPerAge: 2,
@@ -17300,7 +17365,7 @@ var CONTENT = {
 		heroXp: 20,
 		heroMaxLevel: 30,
 		heroRatio: 1.5,
-		faces: 6,
+		faces: 9,
 		heroesPerCity: 5,
 		tavernOffers: 5,
 		tavernSeconds: 14400,
@@ -17493,7 +17558,8 @@ var CONTENT = {
 				wood: 5
 			},
 			time: 4,
-			population: 1
+			population: 1,
+			next: "bronze-spearman"
 		},
 		{
 			id: "slinger",
@@ -17512,7 +17578,8 @@ var CONTENT = {
 				stone: 10
 			},
 			time: 5,
-			population: 1
+			population: 1,
+			next: "bronze-archer"
 		},
 		{
 			id: "bronze-spearman",
@@ -17531,7 +17598,8 @@ var CONTENT = {
 				metal: 12
 			},
 			time: 7,
-			population: 1
+			population: 1,
+			next: "iron-swordsman"
 		},
 		{
 			id: "bronze-archer",
@@ -17550,7 +17618,8 @@ var CONTENT = {
 				metal: 6
 			},
 			time: 8,
-			population: 1
+			population: 1,
+			next: "longbowman"
 		},
 		{
 			id: "chariot",
@@ -17569,7 +17638,8 @@ var CONTENT = {
 				metal: 15
 			},
 			time: 12,
-			population: 1
+			population: 1,
+			next: "light-cavalry"
 		},
 		{
 			id: "ram",
@@ -17588,7 +17658,8 @@ var CONTENT = {
 				metal: 20
 			},
 			time: 18,
-			population: 1
+			population: 1,
+			next: "catapult"
 		},
 		{
 			id: "iron-swordsman",
@@ -17607,7 +17678,8 @@ var CONTENT = {
 				metal: 35
 			},
 			time: 12,
-			population: 1
+			population: 1,
+			next: "legionary"
 		},
 		{
 			id: "longbowman",
@@ -17626,7 +17698,8 @@ var CONTENT = {
 				metal: 18
 			},
 			time: 13,
-			population: 1
+			population: 1,
+			next: "elite-archer"
 		},
 		{
 			id: "light-cavalry",
@@ -17645,7 +17718,8 @@ var CONTENT = {
 				metal: 50
 			},
 			time: 20,
-			population: 1
+			population: 1,
+			next: "heavy-cavalry"
 		},
 		{
 			id: "catapult",
@@ -17664,7 +17738,8 @@ var CONTENT = {
 				metal: 45
 			},
 			time: 28,
-			population: 1
+			population: 1,
+			next: "ballista"
 		},
 		{
 			id: "legionary",
@@ -18350,7 +18425,7 @@ function Tasks({ state, tasks, game, where }) {
 			/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [taskName(state, CONTENT, t), /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [where && `${state.cities[t.cityId].name} · `, active ? `${duration(left)} 남음` : "순서 대기"] })] }),
 			/* @__PURE__ */ import_jsx_runtime.jsx(Confirm, {
 				label: "취소",
-				text: `${back}${t.kind === "train" ? " 인구는 모두 돌아옵니다." : t.kind === "heal" ? " 부상병은 병원에 남습니다." : ""} 취소할까요?`,
+				text: `${back}${t.kind === "train" ? t.from ? " 병력은 옛 병종으로 돌아옵니다." : " 인구는 모두 돌아옵니다." : t.kind === "heal" ? " 부상병은 병원에 남습니다." : ""} 취소할까요?`,
 				yes: "취소하기",
 				no: "계속하기",
 				onYes: () => {
@@ -18459,7 +18534,7 @@ function ItemCard({ item, note, children }) {
 		]
 	});
 }
-/** 영웅의 장비 여섯 칸 */
+/** 영웅의 장비 여섯 칸. 누르면 그 자리에 입을 장비를 고르는 창이 뜬다 */
 function Gear({ state, hero, game }) {
 	const [slot, setSlot] = import_react.useState(null);
 	const [error, setError] = import_react.useState("");
@@ -18479,54 +18554,59 @@ function Gear({ state, hero, game }) {
 		return kindOf(CONTENT, x).slot === slot && fits(CONTENT, x, hero.classId);
 	}).sort((a, b) => b.grade - a.grade || b.plus - a.plus);
 	const now = worn.find((x) => kindOf(CONTENT, x).slot === slot);
-	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
-		/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "장비" }),
-		/* @__PURE__ */ import_jsx_runtime.jsx("div", {
-			className: "slots",
-			children: SLOTS$1.map(([id, name]) => {
-				const x = worn.find((x) => kindOf(CONTENT, x).slot === id);
-				return /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
-					className: x ? `g${x.grade} filled` : "",
-					"aria-pressed": slot === id,
-					onClick: () => setSlot(slot === id ? null : id),
-					children: [x ? /* @__PURE__ */ import_jsx_runtime.jsx("img", {
-						src: itemArt(x),
-						alt: ""
-					}) : /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "＋" }), /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [name, x?.plus ? ` +${x.plus}` : ""] })]
-				}, id);
-			})
-		}),
-		away && /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "행군 중에는 장비를 바꿀 수 없습니다." }) }),
-		slot && /* @__PURE__ */ import_jsx_runtime.jsxs("ul", {
-			className: "items",
-			children: [
-				now && /* @__PURE__ */ import_jsx_runtime.jsx(ItemCard, {
-					item: now,
-					note: "입고 있음",
-					children: /* @__PURE__ */ import_jsx_runtime.jsx("button", {
-						disabled: away,
-						onClick: () => equip(now.id, null),
-						children: "벗기"
-					})
-				}),
-				list.map((x) => /* @__PURE__ */ import_jsx_runtime.jsx(ItemCard, {
-					item: x,
-					children: /* @__PURE__ */ import_jsx_runtime.jsx("button", {
-						className: "primary",
-						disabled: away,
-						onClick: () => equip(x.id, hero.id),
-						children: now ? "바꿔 입기" : "입기"
-					})
-				}, x.id)),
-				!list.length && /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "보관함에 이 자리에 맞는 장비가 없습니다. 몬스터를 사냥하거나 상점에서 구하세요." }) })
-			]
-		}),
-		/* @__PURE__ */ import_jsx_runtime.jsx("p", {
-			className: "short",
-			role: "status",
-			children: error
+	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx("div", {
+		className: "slots",
+		children: SLOTS$1.map(([id, name]) => {
+			const x = worn.find((x) => kindOf(CONTENT, x).slot === id);
+			return /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+				className: x ? `g${x.grade} filled` : "",
+				"aria-pressed": slot === id,
+				onClick: () => {
+					setError("");
+					setSlot(id);
+				},
+				children: [x ? /* @__PURE__ */ import_jsx_runtime.jsx("img", {
+					src: itemArt(x),
+					alt: ""
+				}) : /* @__PURE__ */ import_jsx_runtime.jsx("span", { children: "＋" }), /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [name, x?.plus ? ` +${x.plus}` : ""] })]
+			}, id);
 		})
-	] });
+	}), slot && /* @__PURE__ */ import_jsx_runtime.jsxs(Sheet, {
+		title: `${hero.name}의 ${SLOTS$1.find(([id]) => id === slot)[1]}`,
+		onClose: () => setSlot(null),
+		children: [
+			away && /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "행군 중에는 장비를 바꿀 수 없습니다." }) }),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("ul", {
+				className: "items",
+				children: [
+					now && /* @__PURE__ */ import_jsx_runtime.jsx(ItemCard, {
+						item: now,
+						note: "입고 있음",
+						children: /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							disabled: away,
+							onClick: () => equip(now.id, null),
+							children: "벗기"
+						})
+					}),
+					list.map((x) => /* @__PURE__ */ import_jsx_runtime.jsx(ItemCard, {
+						item: x,
+						children: /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							className: "primary",
+							disabled: away,
+							onClick: () => equip(x.id, hero.id),
+							children: now ? "바꿔 입기" : "입기"
+						})
+					}, x.id)),
+					!list.length && /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "보관함에 이 자리에 맞는 장비가 없습니다. 몬스터를 사냥하거나 상점에서 구하세요." }) })
+				]
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsx("p", {
+				className: "short",
+				role: "status",
+				children: error
+			})
+		]
+	})] });
 }
 function Shop({ state, city, game }) {
 	const [buying, setBuying] = import_react.useState(null);
@@ -18893,6 +18973,7472 @@ function Annals({ state }) {
 			/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: day(x.tick) })
 		] }) }, i)), /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: ["🏰 나라를 세움", /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: day(0) })] }) })] })]
 	});
+}
+// src/ui/bones.ts
+var BONES = {
+	"human-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.286, .378],
+					[.167, .462]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .734],
+					[.317, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .385],
+					[.823, .464]
+				],
+				leg: [
+					[.535, .52],
+					[.623, .734],
+					[.664, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.285, .37],
+					[.165, .459]
+				],
+				leg: [
+					[.455, .52],
+					[.375, .734],
+					[.317, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .379],
+					[.821, .463]
+				],
+				leg: [
+					[.535, .52],
+					[.626, .734],
+					[.666, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.284, .369],
+					[.163, .459]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .734],
+					[.32, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .381],
+					[.821, .463]
+				],
+				leg: [
+					[.535, .52],
+					[.626, .734],
+					[.666, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.286, .368],
+					[.167, .46]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .734],
+					[.317, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .378],
+					[.821, .463]
+				],
+				leg: [
+					[.535, .52],
+					[.627, .734],
+					[.665, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.286, .366],
+					[.167, .46]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .736],
+					[.318, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .378],
+					[.821, .463]
+				],
+				leg: [
+					[.535, .52],
+					[.628, .736],
+					[.666, .921]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.286, .368],
+					[.167, .46]
+				],
+				leg: [
+					[.455, .52],
+					[.373, .736],
+					[.321, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .38],
+					[.823, .462]
+				],
+				leg: [
+					[.535, .52],
+					[.626, .736],
+					[.665, .921]
+				]
+			}
+		}
+	],
+	"human-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.312, .362],
+					[.216, .454]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .73],
+					[.315, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.685, .366],
+					[.782, .452]
+				],
+				leg: [
+					[.535, .52],
+					[.654, .73],
+					[.699, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.31, .362],
+					[.212, .452]
+				],
+				leg: [
+					[.455, .52],
+					[.365, .73],
+					[.313, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.684, .373],
+					[.78, .454]
+				],
+				leg: [
+					[.535, .52],
+					[.649, .73],
+					[.697, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.307, .362],
+					[.206, .452]
+				],
+				leg: [
+					[.455, .52],
+					[.355, .73],
+					[.304, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.68, .378],
+					[.772, .46]
+				],
+				leg: [
+					[.535, .52],
+					[.644, .73],
+					[.694, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.314, .367],
+					[.22, .454]
+				],
+				leg: [
+					[.455, .52],
+					[.368, .732],
+					[.316, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.686, .373],
+					[.784, .453]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .732],
+					[.7, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.31, .366],
+					[.212, .454]
+				],
+				leg: [
+					[.455, .52],
+					[.366, .732],
+					[.312, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.685, .375],
+					[.782, .457]
+				],
+				leg: [
+					[.535, .52],
+					[.654, .732],
+					[.699, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.309, .361],
+					[.21, .454]
+				],
+				leg: [
+					[.455, .52],
+					[.36, .732],
+					[.312, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.68, .381],
+					[.772, .459]
+				],
+				leg: [
+					[.535, .52],
+					[.649, .732],
+					[.697, .917]
+				]
+			}
+		}
+	],
+	"human-x": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.288, .375],
+					[.171, .462]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .734],
+					[.317, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .382],
+					[.823, .463]
+				],
+				leg: [
+					[.535, .52],
+					[.622, .734],
+					[.664, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.287, .369],
+					[.169, .46]
+				],
+				leg: [
+					[.455, .52],
+					[.372, .734],
+					[.316, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .38],
+					[.821, .462]
+				],
+				leg: [
+					[.535, .52],
+					[.624, .734],
+					[.665, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.288, .357],
+					[.171, .461]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .734],
+					[.317, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .382],
+					[.823, .462]
+				],
+				leg: [
+					[.535, .52],
+					[.625, .734],
+					[.666, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.288, .374],
+					[.171, .462]
+				],
+				leg: [
+					[.455, .52],
+					[.37, .736],
+					[.315, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .38],
+					[.821, .461]
+				],
+				leg: [
+					[.535, .52],
+					[.624, .736],
+					[.665, .921]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.288, .372],
+					[.171, .463]
+				],
+				leg: [
+					[.455, .52],
+					[.371, .736],
+					[.316, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .38],
+					[.821, .461]
+				],
+				leg: [
+					[.535, .52],
+					[.625, .736],
+					[.666, .921]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.288, .373],
+					[.171, .463]
+				],
+				leg: [
+					[.455, .52],
+					[.372, .736],
+					[.317, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .382],
+					[.823, .462]
+				],
+				leg: [
+					[.535, .52],
+					[.625, .736],
+					[.665, .921]
+				]
+			}
+		}
+	],
+	"elf-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .352],
+					[.194, .437]
+				],
+				leg: [
+					[.455, .52],
+					[.395, .732],
+					[.349, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .358],
+					[.808, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.625, .732],
+					[.657, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .348],
+					[.194, .434]
+				],
+				leg: [
+					[.455, .52],
+					[.395, .732],
+					[.349, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .355],
+					[.808, .435]
+				],
+				leg: [
+					[.535, .52],
+					[.623, .732],
+					[.658, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .35],
+					[.194, .435]
+				],
+				leg: [
+					[.455, .52],
+					[.397, .732],
+					[.35, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .356],
+					[.808, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.624, .732],
+					[.657, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .353],
+					[.194, .437]
+				],
+				leg: [
+					[.455, .52],
+					[.395, .732],
+					[.349, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .36],
+					[.808, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.623, .732],
+					[.658, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .351],
+					[.194, .437]
+				],
+				leg: [
+					[.455, .52],
+					[.397, .732],
+					[.35, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .356],
+					[.808, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.627, .732],
+					[.656, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .353],
+					[.194, .438]
+				],
+				leg: [
+					[.455, .52],
+					[.397, .732],
+					[.352, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .358],
+					[.808, .437]
+				],
+				leg: [
+					[.535, .52],
+					[.628, .732],
+					[.656, .917]
+				]
+			}
+		}
+	],
+	"elf-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.309, .41],
+					[.21, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.375, .747],
+					[.313, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.718, .4],
+					[.845, .516]
+				],
+				leg: [
+					[.535, .52],
+					[.679, .747],
+					[.711, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.294, .398],
+					[.183, .512]
+				],
+				leg: [
+					[.455, .52],
+					[.35, .747],
+					[.291, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .408],
+					[.819, .513]
+				],
+				leg: [
+					[.535, .52],
+					[.653, .747],
+					[.692, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.281, .385],
+					[.157, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.323, .747],
+					[.266, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.691, .414],
+					[.794, .514]
+				],
+				leg: [
+					[.535, .52],
+					[.629, .747],
+					[.67, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.309, .402],
+					[.21, .511]
+				],
+				leg: [
+					[.455, .52],
+					[.374, .747],
+					[.316, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.719, .395],
+					[.847, .509]
+				],
+				leg: [
+					[.535, .52],
+					[.682, .747],
+					[.723, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.293, .397],
+					[.181, .512]
+				],
+				leg: [
+					[.455, .52],
+					[.35, .747],
+					[.291, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .398],
+					[.819, .511]
+				],
+				leg: [
+					[.535, .52],
+					[.653, .747],
+					[.692, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.28, .393],
+					[.155, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.324, .747],
+					[.265, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.691, .405],
+					[.794, .511]
+				],
+				leg: [
+					[.535, .52],
+					[.63, .747],
+					[.67, .932]
+				]
+			}
+		}
+	],
+	"elf-x": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.299, .354],
+					[.192, .439]
+				],
+				leg: [
+					[.455, .52],
+					[.396, .734],
+					[.349, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.698, .363],
+					[.808, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.62, .734],
+					[.656, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.299, .35],
+					[.192, .437]
+				],
+				leg: [
+					[.455, .52],
+					[.394, .736],
+					[.348, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.697, .358],
+					[.806, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.622, .736],
+					[.657, .921]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.299, .345],
+					[.192, .439]
+				],
+				leg: [
+					[.455, .52],
+					[.395, .734],
+					[.349, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.697, .365],
+					[.806, .437]
+				],
+				leg: [
+					[.535, .52],
+					[.621, .734],
+					[.655, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.299, .357],
+					[.192, .441]
+				],
+				leg: [
+					[.455, .52],
+					[.396, .736],
+					[.349, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.697, .361],
+					[.806, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.621, .736],
+					[.657, .921]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .357],
+					[.194, .439]
+				],
+				leg: [
+					[.455, .52],
+					[.396, .736],
+					[.349, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.697, .361],
+					[.806, .436]
+				],
+				leg: [
+					[.535, .52],
+					[.621, .736],
+					[.657, .921]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.299, .358],
+					[.192, .44]
+				],
+				leg: [
+					[.455, .52],
+					[.397, .736],
+					[.349, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.697, .361],
+					[.806, .437]
+				],
+				leg: [
+					[.535, .52],
+					[.622, .736],
+					[.657, .921]
+				]
+			}
+		}
+	],
+	"darkelf-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.299, .381],
+					[.192, .483]
+				],
+				leg: [
+					[.455, .52],
+					[.404, .73],
+					[.344, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .381],
+					[.819, .483]
+				],
+				leg: [
+					[.535, .52],
+					[.642, .73],
+					[.676, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.295, .372],
+					[.185, .483]
+				],
+				leg: [
+					[.455, .52],
+					[.393, .73],
+					[.336, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.7, .381],
+					[.812, .483]
+				],
+				leg: [
+					[.535, .52],
+					[.635, .73],
+					[.666, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.29, .375],
+					[.175, .48]
+				],
+				leg: [
+					[.455, .52],
+					[.383, .73],
+					[.327, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .382],
+					[.802, .482]
+				],
+				leg: [
+					[.535, .52],
+					[.627, .73],
+					[.661, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.3, .382],
+					[.194, .484]
+				],
+				leg: [
+					[.455, .52],
+					[.407, .73],
+					[.344, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .376],
+					[.819, .482]
+				],
+				leg: [
+					[.535, .52],
+					[.644, .73],
+					[.677, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.296, .373],
+					[.187, .481]
+				],
+				leg: [
+					[.455, .52],
+					[.398, .73],
+					[.336, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.7, .381],
+					[.812, .481]
+				],
+				leg: [
+					[.535, .52],
+					[.639, .73],
+					[.669, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.29, .373],
+					[.175, .482]
+				],
+				leg: [
+					[.455, .52],
+					[.384, .73],
+					[.326, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .385],
+					[.802, .482]
+				],
+				leg: [
+					[.535, .52],
+					[.627, .73],
+					[.659, .915]
+				]
+			}
+		}
+	],
+	"darkelf-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .377],
+					[.2, .491]
+				],
+				leg: [
+					[.455, .52],
+					[.334, .742],
+					[.278, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.692, .403],
+					[.796, .494]
+				],
+				leg: [
+					[.535, .52],
+					[.66, .742],
+					[.718, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.298, .381],
+					[.19, .49]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .742],
+					[.28, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .406],
+					[.8, .498]
+				],
+				leg: [
+					[.535, .52],
+					[.661, .742],
+					[.717, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.301, .395],
+					[.196, .492]
+				],
+				leg: [
+					[.455, .52],
+					[.334, .742],
+					[.277, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .405],
+					[.8, .498]
+				],
+				leg: [
+					[.535, .52],
+					[.662, .742],
+					[.718, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .39],
+					[.2, .491]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .742],
+					[.279, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .406],
+					[.8, .501]
+				],
+				leg: [
+					[.535, .52],
+					[.662, .742],
+					[.717, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.302, .393],
+					[.198, .49]
+				],
+				leg: [
+					[.455, .52],
+					[.34, .742],
+					[.28, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .402],
+					[.8, .496]
+				],
+				leg: [
+					[.535, .52],
+					[.664, .742],
+					[.717, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .394],
+					[.2, .492]
+				],
+				leg: [
+					[.455, .52],
+					[.34, .742],
+					[.28, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .405],
+					[.8, .498]
+				],
+				leg: [
+					[.535, .52],
+					[.663, .742],
+					[.719, .927]
+				]
+			}
+		}
+	],
+	"darkelf-x": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.299, .376],
+					[.192, .483]
+				],
+				leg: [
+					[.455, .52],
+					[.397, .732],
+					[.338, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .383],
+					[.819, .485]
+				],
+				leg: [
+					[.535, .52],
+					[.637, .732],
+					[.671, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.298, .378],
+					[.19, .478]
+				],
+				leg: [
+					[.455, .52],
+					[.392, .732],
+					[.335, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.703, .383],
+					[.817, .484]
+				],
+				leg: [
+					[.535, .52],
+					[.634, .732],
+					[.669, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.297, .378],
+					[.188, .481]
+				],
+				leg: [
+					[.455, .52],
+					[.388, .732],
+					[.336, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.703, .385],
+					[.817, .484]
+				],
+				leg: [
+					[.535, .52],
+					[.636, .732],
+					[.67, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.299, .377],
+					[.192, .483]
+				],
+				leg: [
+					[.455, .52],
+					[.404, .732],
+					[.342, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .389],
+					[.819, .484]
+				],
+				leg: [
+					[.535, .52],
+					[.639, .732],
+					[.672, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.298, .375],
+					[.19, .482]
+				],
+				leg: [
+					[.455, .52],
+					[.402, .732],
+					[.34, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.703, .386],
+					[.817, .484]
+				],
+				leg: [
+					[.535, .52],
+					[.641, .732],
+					[.67, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.298, .378],
+					[.19, .48]
+				],
+				leg: [
+					[.455, .52],
+					[.398, .732],
+					[.336, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.703, .385],
+					[.817, .485]
+				],
+				leg: [
+					[.535, .52],
+					[.635, .732],
+					[.67, .917]
+				]
+			}
+		}
+	],
+	"dwarf-m": [
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .967,
+			near: {
+				arm: [
+					[.4, .3],
+					[.272, .433],
+					[.159, .543]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .732],
+					[.319, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .435],
+					[.86, .546]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .732],
+					[.722, .917]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .967,
+			near: {
+				arm: [
+					[.4, .3],
+					[.264, .431],
+					[.144, .54]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .732],
+					[.31, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.733, .444],
+					[.851, .546]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .732],
+					[.711, .917]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .967,
+			near: {
+				arm: [
+					[.4, .3],
+					[.261, .434],
+					[.138, .544]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .732],
+					[.296, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.727, .453],
+					[.839, .549]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .732],
+					[.707, .917]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .969,
+			near: {
+				arm: [
+					[.4, .3],
+					[.271, .433],
+					[.157, .543]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .734],
+					[.316, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.741, .433],
+					[.866, .544]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .734],
+					[.725, .919]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .969,
+			near: {
+				arm: [
+					[.4, .3],
+					[.263, .429],
+					[.142, .536]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .734],
+					[.306, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.734, .436],
+					[.853, .545]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .734],
+					[.716, .919]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .969,
+			near: {
+				arm: [
+					[.4, .3],
+					[.261, .434],
+					[.138, .544]
+				],
+				leg: [
+					[.43, .57],
+					[.396, .734],
+					[.3, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.728, .437],
+					[.841, .545]
+				],
+				leg: [
+					[.56, .57],
+					[.639, .734],
+					[.706, .919]
+				]
+			}
+		}
+	],
+	"dwarf-f": [
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.266, .454],
+					[.147, .54]
+				],
+				leg: [
+					[.43, .57],
+					[.398, .747],
+					[.33, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .456],
+					[.86, .538]
+				],
+				leg: [
+					[.56, .57],
+					[.666, .747],
+					[.722, .932]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.264, .446],
+					[.144, .54]
+				],
+				leg: [
+					[.43, .57],
+					[.38, .747],
+					[.322, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .457],
+					[.86, .537]
+				],
+				leg: [
+					[.56, .57],
+					[.65, .747],
+					[.712, .932]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.263, .448],
+					[.142, .541]
+				],
+				leg: [
+					[.43, .57],
+					[.377, .747],
+					[.315, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .462],
+					[.86, .538]
+				],
+				leg: [
+					[.56, .57],
+					[.639, .747],
+					[.71, .932]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.266, .453],
+					[.147, .54]
+				],
+				leg: [
+					[.43, .57],
+					[.403, .747],
+					[.329, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .439],
+					[.86, .536]
+				],
+				leg: [
+					[.56, .57],
+					[.65, .747],
+					[.722, .932]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.264, .43],
+					[.144, .538]
+				],
+				leg: [
+					[.43, .57],
+					[.393, .747],
+					[.321, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .458],
+					[.86, .537]
+				],
+				leg: [
+					[.56, .57],
+					[.659, .747],
+					[.712, .932]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .982,
+			near: {
+				arm: [
+					[.4, .3],
+					[.264, .434],
+					[.144, .54]
+				],
+				leg: [
+					[.43, .57],
+					[.398, .747],
+					[.33, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .459],
+					[.86, .538]
+				],
+				leg: [
+					[.56, .57],
+					[.661, .747],
+					[.716, .932]
+				]
+			}
+		}
+	],
+	"dwarf-x": [
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .969,
+			near: {
+				arm: [
+					[.4, .3],
+					[.27, .434],
+					[.155, .544]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .734],
+					[.328, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.739, .436],
+					[.862, .548]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .734],
+					[.714, .919]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .969,
+			near: {
+				arm: [
+					[.4, .3],
+					[.262, .43],
+					[.14, .538]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .734],
+					[.313, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.738, .458],
+					[.86, .551]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .734],
+					[.7, .919]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .971,
+			near: {
+				arm: [
+					[.4, .3],
+					[.257, .429],
+					[.13, .536]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .736],
+					[.295, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.726, .45],
+					[.837, .548]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .736],
+					[.696, .921]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .971,
+			near: {
+				arm: [
+					[.4, .3],
+					[.27, .452],
+					[.155, .54]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .736],
+					[.32, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.74, .456],
+					[.864, .544]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .736],
+					[.711, .921]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .971,
+			near: {
+				arm: [
+					[.4, .3],
+					[.263, .431],
+					[.142, .539]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .736],
+					[.309, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.734, .459],
+					[.853, .549]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .736],
+					[.706, .921]
+				]
+			}
+		},
+		{
+			top: [.5, .04],
+			neck: [.5, .235],
+			hip: [.5, .55],
+			foot: .971,
+			near: {
+				arm: [
+					[.4, .3],
+					[.26, .43],
+					[.136, .538]
+				],
+				leg: [
+					[.43, .57],
+					[.4, .736],
+					[.304, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.6, .3],
+					[.728, .455],
+					[.841, .547]
+				],
+				leg: [
+					[.56, .57],
+					[.6, .736],
+					[.703, .921]
+				]
+			}
+		}
+	],
+	"orc-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .412],
+					[.106, .522]
+				],
+				leg: [
+					[.455, .52],
+					[.393, .745],
+					[.351, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .426],
+					[.905, .527]
+				],
+				leg: [
+					[.535, .52],
+					[.639, .745],
+					[.662, .93]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .41],
+					[.106, .52]
+				],
+				leg: [
+					[.455, .52],
+					[.397, .745],
+					[.352, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .426],
+					[.905, .526]
+				],
+				leg: [
+					[.535, .52],
+					[.633, .745],
+					[.658, .93]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .401],
+					[.106, .518]
+				],
+				leg: [
+					[.455, .52],
+					[.391, .745],
+					[.349, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .429],
+					[.905, .529]
+				],
+				leg: [
+					[.535, .52],
+					[.623, .745],
+					[.657, .93]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .414],
+					[.106, .522]
+				],
+				leg: [
+					[.455, .52],
+					[.396, .747],
+					[.351, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .426],
+					[.905, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.638, .747],
+					[.662, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .39],
+					[.106, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.402, .747],
+					[.348, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .427],
+					[.905, .53]
+				],
+				leg: [
+					[.535, .52],
+					[.637, .747],
+					[.661, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .392],
+					[.106, .52]
+				],
+				leg: [
+					[.455, .52],
+					[.396, .747],
+					[.348, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .428],
+					[.905, .531]
+				],
+				leg: [
+					[.535, .52],
+					[.64, .747],
+					[.658, .932]
+				]
+			}
+		}
+	],
+	"orc-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .408],
+					[.136, .523]
+				],
+				leg: [
+					[.455, .52],
+					[.357, .747],
+					[.28, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .426],
+					[.862, .526]
+				],
+				leg: [
+					[.535, .52],
+					[.673, .747],
+					[.721, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .414],
+					[.136, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.358, .747],
+					[.279, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .427],
+					[.862, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.672, .747],
+					[.72, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .417],
+					[.136, .524]
+				],
+				leg: [
+					[.455, .52],
+					[.357, .747],
+					[.286, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .428],
+					[.862, .527]
+				],
+				leg: [
+					[.535, .52],
+					[.664, .747],
+					[.713, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .418],
+					[.136, .524]
+				],
+				leg: [
+					[.455, .52],
+					[.357, .747],
+					[.282, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .427],
+					[.862, .525]
+				],
+				leg: [
+					[.535, .52],
+					[.664, .747],
+					[.724, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .417],
+					[.136, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.357, .747],
+					[.284, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .427],
+					[.862, .526]
+				],
+				leg: [
+					[.535, .52],
+					[.673, .747],
+					[.717, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .416],
+					[.136, .521]
+				],
+				leg: [
+					[.455, .52],
+					[.361, .747],
+					[.285, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.727, .427],
+					[.862, .527]
+				],
+				leg: [
+					[.535, .52],
+					[.67, .747],
+					[.715, .932]
+				]
+			}
+		}
+	],
+	"orc-x": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.257, .416],
+					[.112, .524]
+				],
+				leg: [
+					[.455, .52],
+					[.398, .747],
+					[.347, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .427],
+					[.905, .529]
+				],
+				leg: [
+					[.535, .52],
+					[.637, .747],
+					[.658, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.249, .415],
+					[.097, .526]
+				],
+				leg: [
+					[.455, .52],
+					[.383, .747],
+					[.337, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.746, .428],
+					[.897, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.619, .747],
+					[.643, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.241, .393],
+					[.083, .525]
+				],
+				leg: [
+					[.455, .52],
+					[.364, .747],
+					[.314, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.737, .432],
+					[.88, .532]
+				],
+				leg: [
+					[.535, .52],
+					[.601, .747],
+					[.626, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.259, .407],
+					[.116, .515]
+				],
+				leg: [
+					[.455, .52],
+					[.391, .747],
+					[.344, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.75, .422],
+					[.905, .524]
+				],
+				leg: [
+					[.535, .52],
+					[.628, .747],
+					[.656, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.253, .391],
+					[.105, .518]
+				],
+				leg: [
+					[.455, .52],
+					[.375, .747],
+					[.331, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.747, .421],
+					[.899, .525]
+				],
+				leg: [
+					[.535, .52],
+					[.615, .747],
+					[.64, .932]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .982,
+			near: {
+				arm: [
+					[.42, .24],
+					[.243, .404],
+					[.087, .518]
+				],
+				leg: [
+					[.455, .52],
+					[.358, .747],
+					[.314, .932]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.738, .423],
+					[.882, .524]
+				],
+				leg: [
+					[.535, .52],
+					[.597, .747],
+					[.625, .932]
+				]
+			}
+		}
+	],
+	"beast-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .959,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .406],
+					[.106, .513]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .724],
+					[.313, .909]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .413],
+					[.886, .506]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .724],
+					[.684, .909]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .959,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .406],
+					[.106, .513]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .724],
+					[.313, .909]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .413],
+					[.886, .506]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .724],
+					[.683, .909]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .407],
+					[.106, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .726],
+					[.313, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .414],
+					[.886, .507]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .726],
+					[.686, .911]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .406],
+					[.106, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .726],
+					[.313, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .413],
+					[.886, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .726],
+					[.686, .911]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .407],
+					[.106, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .726],
+					[.313, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .413],
+					[.886, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .726],
+					[.686, .911]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.254, .407],
+					[.106, .514]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .726],
+					[.313, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.74, .414],
+					[.886, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .726],
+					[.686, .911]
+				]
+			}
+		}
+	],
+	"beast-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .424],
+					[.2, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.394, .738],
+					[.327, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.692, .428],
+					[.796, .517]
+				],
+				leg: [
+					[.535, .52],
+					[.642, .738],
+					[.675, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.305, .422],
+					[.202, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.393, .738],
+					[.328, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.693, .429],
+					[.798, .518]
+				],
+				leg: [
+					[.535, .52],
+					[.646, .738],
+					[.679, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .424],
+					[.2, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.394, .738],
+					[.327, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.693, .429],
+					[.798, .518]
+				],
+				leg: [
+					[.535, .52],
+					[.645, .738],
+					[.682, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .423],
+					[.2, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.395, .738],
+					[.327, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.692, .427],
+					[.796, .516]
+				],
+				leg: [
+					[.535, .52],
+					[.645, .738],
+					[.68, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .424],
+					[.2, .516]
+				],
+				leg: [
+					[.455, .52],
+					[.396, .738],
+					[.327, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.693, .429],
+					[.798, .518]
+				],
+				leg: [
+					[.535, .52],
+					[.645, .738],
+					[.682, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.305, .417],
+					[.202, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.395, .738],
+					[.327, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.693, .429],
+					[.798, .518]
+				],
+				leg: [
+					[.535, .52],
+					[.644, .738],
+					[.682, .923]
+				]
+			}
+		}
+	],
+	"beast-x": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .957,
+			near: {
+				arm: [
+					[.42, .24],
+					[.255, .403],
+					[.108, .512]
+				],
+				leg: [
+					[.455, .52],
+					[.379, .722],
+					[.316, .907]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.739, .419],
+					[.884, .507]
+				],
+				leg: [
+					[.535, .52],
+					[.651, .722],
+					[.679, .907]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .963,
+			near: {
+				arm: [
+					[.42, .24],
+					[.256, .396],
+					[.11, .512]
+				],
+				leg: [
+					[.455, .52],
+					[.377, .728],
+					[.315, .913]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.739, .419],
+					[.884, .507]
+				],
+				leg: [
+					[.535, .52],
+					[.652, .728],
+					[.685, .913]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .963,
+			near: {
+				arm: [
+					[.42, .24],
+					[.256, .402],
+					[.11, .512]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .728],
+					[.315, .913]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.739, .418],
+					[.884, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.652, .728],
+					[.685, .913]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .963,
+			near: {
+				arm: [
+					[.42, .24],
+					[.256, .394],
+					[.11, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.379, .728],
+					[.315, .913]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.739, .424],
+					[.884, .511]
+				],
+				leg: [
+					[.535, .52],
+					[.649, .728],
+					[.68, .913]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .963,
+			near: {
+				arm: [
+					[.42, .24],
+					[.257, .406],
+					[.112, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.379, .728],
+					[.315, .913]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.739, .423],
+					[.884, .51]
+				],
+				leg: [
+					[.535, .52],
+					[.652, .728],
+					[.682, .913]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.257, .392],
+					[.112, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.381, .726],
+					[.317, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.739, .424],
+					[.884, .511]
+				],
+				leg: [
+					[.535, .52],
+					[.652, .726],
+					[.681, .911]
+				]
+			}
+		}
+	],
+	"dragon-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .409],
+					[.161, .527]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.268, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .527]
+				],
+				leg: [
+					[.535, .52],
+					[.665, .744],
+					[.701, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .408],
+					[.161, .527]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.268, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.665, .744],
+					[.701, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .394],
+					[.161, .527]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.267, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .527]
+				],
+				leg: [
+					[.535, .52],
+					[.665, .744],
+					[.701, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .401],
+					[.161, .529]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.267, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.666, .744],
+					[.7, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .399],
+					[.161, .529]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.267, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.665, .744],
+					[.703, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .395],
+					[.161, .529]
+				],
+				leg: [
+					[.455, .52],
+					[.335, .744],
+					[.267, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .436],
+					[.8, .528]
+				],
+				leg: [
+					[.535, .52],
+					[.665, .744],
+					[.701, .929]
+				]
+			}
+		}
+	],
+	"dragon-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .959,
+			near: {
+				arm: [
+					[.42, .24],
+					[.32, .385],
+					[.231, .464]
+				],
+				leg: [
+					[.455, .52],
+					[.404, .724],
+					[.354, .909]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .38],
+					[.819, .464]
+				],
+				leg: [
+					[.535, .52],
+					[.654, .724],
+					[.702, .909]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .959,
+			near: {
+				arm: [
+					[.42, .24],
+					[.306, .375],
+					[.204, .464]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .724],
+					[.327, .909]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.691, .38],
+					[.794, .464]
+				],
+				leg: [
+					[.535, .52],
+					[.628, .724],
+					[.677, .909]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .955,
+			near: {
+				arm: [
+					[.42, .24],
+					[.292, .376],
+					[.179, .466]
+				],
+				leg: [
+					[.455, .52],
+					[.358, .72],
+					[.303, .905]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.68, .385],
+					[.772, .463]
+				],
+				leg: [
+					[.535, .52],
+					[.607, .72],
+					[.65, .905]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.319, .385],
+					[.23, .466]
+				],
+				leg: [
+					[.455, .52],
+					[.409, .726],
+					[.354, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.704, .383],
+					[.819, .466]
+				],
+				leg: [
+					[.535, .52],
+					[.653, .726],
+					[.699, .911]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.306, .377],
+					[.204, .465]
+				],
+				leg: [
+					[.455, .52],
+					[.377, .726],
+					[.327, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.691, .381],
+					[.794, .466]
+				],
+				leg: [
+					[.535, .52],
+					[.629, .726],
+					[.674, .911]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .961,
+			near: {
+				arm: [
+					[.42, .24],
+					[.293, .374],
+					[.181, .467]
+				],
+				leg: [
+					[.455, .52],
+					[.354, .726],
+					[.304, .911]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.681, .386],
+					[.774, .466]
+				],
+				leg: [
+					[.535, .52],
+					[.607, .726],
+					[.653, .911]
+				]
+			}
+		}
+	],
+	"dragon-x": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .412],
+					[.161, .528]
+				],
+				leg: [
+					[.455, .52],
+					[.329, .744],
+					[.265, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .433],
+					[.8, .532]
+				],
+				leg: [
+					[.535, .52],
+					[.651, .744],
+					[.696, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .412],
+					[.161, .527]
+				],
+				leg: [
+					[.455, .52],
+					[.332, .744],
+					[.267, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .433],
+					[.8, .533]
+				],
+				leg: [
+					[.535, .52],
+					[.65, .744],
+					[.697, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .409],
+					[.161, .528]
+				],
+				leg: [
+					[.455, .52],
+					[.332, .744],
+					[.267, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .433],
+					[.802, .532]
+				],
+				leg: [
+					[.535, .52],
+					[.652, .744],
+					[.699, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .416],
+					[.161, .53]
+				],
+				leg: [
+					[.455, .52],
+					[.332, .745],
+					[.265, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .435],
+					[.8, .534]
+				],
+				leg: [
+					[.535, .52],
+					[.65, .745],
+					[.696, .93]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .414],
+					[.161, .53]
+				],
+				leg: [
+					[.455, .52],
+					[.333, .745],
+					[.266, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .434],
+					[.8, .534]
+				],
+				leg: [
+					[.535, .52],
+					[.653, .745],
+					[.697, .93]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.284, .418],
+					[.163, .528]
+				],
+				leg: [
+					[.455, .52],
+					[.332, .745],
+					[.267, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .434],
+					[.8, .532]
+				],
+				leg: [
+					[.535, .52],
+					[.653, .745],
+					[.697, .93]
+				]
+			}
+		}
+	],
+	"angel-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .963,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .36],
+					[.161, .448]
+				],
+				leg: [
+					[.455, .52],
+					[.374, .728],
+					[.314, .913]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.722, .36],
+					[.853, .45]
+				],
+				leg: [
+					[.535, .52],
+					[.659, .728],
+					[.707, .913]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.278, .343],
+					[.151, .445]
+				],
+				leg: [
+					[.455, .52],
+					[.359, .73],
+					[.304, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.72, .362],
+					[.849, .45]
+				],
+				leg: [
+					[.535, .52],
+					[.658, .73],
+					[.707, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .963,
+			near: {
+				arm: [
+					[.42, .24],
+					[.272, .337],
+					[.142, .445]
+				],
+				leg: [
+					[.455, .52],
+					[.351, .728],
+					[.289, .913]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.713, .36],
+					[.835, .452]
+				],
+				leg: [
+					[.535, .52],
+					[.642, .728],
+					[.69, .913]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .367],
+					[.161, .453]
+				],
+				leg: [
+					[.455, .52],
+					[.373, .73],
+					[.313, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.724, .364],
+					[.856, .455]
+				],
+				leg: [
+					[.535, .52],
+					[.663, .73],
+					[.709, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.279, .342],
+					[.153, .449]
+				],
+				leg: [
+					[.455, .52],
+					[.362, .73],
+					[.306, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.72, .37],
+					[.849, .455]
+				],
+				leg: [
+					[.535, .52],
+					[.656, .73],
+					[.705, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.275, .341],
+					[.146, .448]
+				],
+				leg: [
+					[.455, .52],
+					[.354, .73],
+					[.297, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.715, .37],
+					[.839, .455]
+				],
+				leg: [
+					[.535, .52],
+					[.645, .73],
+					[.694, .915]
+				]
+			}
+		}
+	],
+	"angel-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .348],
+					[.2, .41]
+				],
+				leg: [
+					[.455, .52],
+					[.39, .718],
+					[.338, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.71, .342],
+					[.829, .409]
+				],
+				leg: [
+					[.535, .52],
+					[.641, .718],
+					[.672, .903]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.287, .33],
+					[.169, .408]
+				],
+				leg: [
+					[.455, .52],
+					[.354, .718],
+					[.313, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .346],
+					[.802, .407]
+				],
+				leg: [
+					[.535, .52],
+					[.607, .718],
+					[.644, .903]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.278, .336],
+					[.151, .41]
+				],
+				leg: [
+					[.455, .52],
+					[.337, .718],
+					[.291, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.686, .349],
+					[.784, .408]
+				],
+				leg: [
+					[.535, .52],
+					[.592, .718],
+					[.631, .903]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.309, .353],
+					[.21, .413]
+				],
+				leg: [
+					[.455, .52],
+					[.394, .718],
+					[.341, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.71, .347],
+					[.829, .409]
+				],
+				leg: [
+					[.535, .52],
+					[.638, .718],
+					[.671, .903]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.29, .341],
+					[.175, .411]
+				],
+				leg: [
+					[.455, .52],
+					[.368, .718],
+					[.317, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.696, .347],
+					[.804, .41]
+				],
+				leg: [
+					[.535, .52],
+					[.616, .718],
+					[.646, .903]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .953,
+			near: {
+				arm: [
+					[.42, .24],
+					[.28, .338],
+					[.155, .412]
+				],
+				leg: [
+					[.455, .52],
+					[.339, .718],
+					[.29, .903]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.686, .359],
+					[.784, .41]
+				],
+				leg: [
+					[.535, .52],
+					[.591, .718],
+					[.625, .903]
+				]
+			}
+		}
+	],
+	"angel-x": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .359],
+					[.161, .448]
+				],
+				leg: [
+					[.455, .52],
+					[.368, .73],
+					[.311, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.717, .364],
+					[.843, .455]
+				],
+				leg: [
+					[.535, .52],
+					[.647, .73],
+					[.697, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .349],
+					[.161, .447]
+				],
+				leg: [
+					[.455, .52],
+					[.363, .73],
+					[.311, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.718, .367],
+					[.845, .455]
+				],
+				leg: [
+					[.535, .52],
+					[.646, .73],
+					[.699, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .354],
+					[.161, .448]
+				],
+				leg: [
+					[.455, .52],
+					[.358, .732],
+					[.304, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.718, .363],
+					[.845, .456]
+				],
+				leg: [
+					[.535, .52],
+					[.641, .732],
+					[.695, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .363],
+					[.161, .448]
+				],
+				leg: [
+					[.455, .52],
+					[.367, .732],
+					[.313, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.718, .366],
+					[.845, .457]
+				],
+				leg: [
+					[.535, .52],
+					[.648, .732],
+					[.701, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .965,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .364],
+					[.161, .448]
+				],
+				leg: [
+					[.455, .52],
+					[.365, .73],
+					[.314, .915]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.718, .366],
+					[.845, .457]
+				],
+				leg: [
+					[.535, .52],
+					[.643, .73],
+					[.695, .915]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.283, .36],
+					[.161, .448]
+				],
+				leg: [
+					[.455, .52],
+					[.377, .732],
+					[.312, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.718, .365],
+					[.845, .457]
+				],
+				leg: [
+					[.535, .52],
+					[.647, .732],
+					[.698, .917]
+				]
+			}
+		}
+	],
+	"demon-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .376],
+					[.2, .455]
+				],
+				leg: [
+					[.455, .52],
+					[.41, .732],
+					[.359, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.719, .378],
+					[.847, .461]
+				],
+				leg: [
+					[.535, .52],
+					[.632, .732],
+					[.673, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.29, .365],
+					[.175, .451]
+				],
+				leg: [
+					[.455, .52],
+					[.385, .732],
+					[.335, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .382],
+					[.823, .458]
+				],
+				leg: [
+					[.535, .52],
+					[.611, .732],
+					[.65, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .967,
+			near: {
+				arm: [
+					[.42, .24],
+					[.277, .359],
+					[.149, .452]
+				],
+				leg: [
+					[.455, .52],
+					[.36, .732],
+					[.31, .917]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .384],
+					[.802, .458]
+				],
+				leg: [
+					[.535, .52],
+					[.586, .732],
+					[.628, .917]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .969,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .379],
+					[.2, .457]
+				],
+				leg: [
+					[.455, .52],
+					[.405, .734],
+					[.355, .919]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.719, .376],
+					[.847, .459]
+				],
+				leg: [
+					[.535, .52],
+					[.635, .734],
+					[.676, .919]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.29, .366],
+					[.175, .453]
+				],
+				leg: [
+					[.455, .52],
+					[.378, .736],
+					[.333, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .382],
+					[.823, .458]
+				],
+				leg: [
+					[.535, .52],
+					[.61, .736],
+					[.649, .921]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .971,
+			near: {
+				arm: [
+					[.42, .24],
+					[.277, .363],
+					[.149, .455]
+				],
+				leg: [
+					[.455, .52],
+					[.354, .736],
+					[.31, .921]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .385],
+					[.802, .459]
+				],
+				leg: [
+					[.535, .52],
+					[.588, .736],
+					[.631, .921]
+				]
+			}
+		}
+	],
+	"demon-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.339, .392],
+					[.267, .508]
+				],
+				leg: [
+					[.455, .52],
+					[.419, .742],
+					[.355, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.72, .402],
+					[.849, .509]
+				],
+				leg: [
+					[.535, .52],
+					[.712, .742],
+					[.76, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.312, .411],
+					[.216, .505]
+				],
+				leg: [
+					[.455, .52],
+					[.373, .744],
+					[.308, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .414],
+					[.8, .507]
+				],
+				leg: [
+					[.535, .52],
+					[.664, .744],
+					[.709, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.294, .402],
+					[.183, .509]
+				],
+				leg: [
+					[.455, .52],
+					[.341, .742],
+					[.278, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.682, .419],
+					[.776, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.641, .742],
+					[.686, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.34, .419],
+					[.269, .504]
+				],
+				leg: [
+					[.455, .52],
+					[.419, .742],
+					[.357, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.721, .379],
+					[.851, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.712, .742],
+					[.762, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.312, .405],
+					[.216, .504]
+				],
+				leg: [
+					[.455, .52],
+					[.369, .742],
+					[.308, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.695, .406],
+					[.802, .506]
+				],
+				leg: [
+					[.535, .52],
+					[.662, .742],
+					[.711, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.298, .402],
+					[.19, .507]
+				],
+				leg: [
+					[.455, .52],
+					[.347, .742],
+					[.28, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.686, .414],
+					[.784, .508]
+				],
+				leg: [
+					[.535, .52],
+					[.642, .742],
+					[.688, .927]
+				]
+			}
+		}
+	],
+	"demon-x": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.304, .384],
+					[.2, .465]
+				],
+				leg: [
+					[.455, .52],
+					[.412, .742],
+					[.369, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.722, .387],
+					[.853, .47]
+				],
+				leg: [
+					[.535, .52],
+					[.637, .742],
+					[.666, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.287, .377],
+					[.169, .465]
+				],
+				leg: [
+					[.455, .52],
+					[.394, .742],
+					[.348, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.716, .383],
+					[.841, .469]
+				],
+				leg: [
+					[.535, .52],
+					[.611, .742],
+					[.646, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.284, .369],
+					[.163, .465]
+				],
+				leg: [
+					[.455, .52],
+					[.379, .742],
+					[.33, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.711, .386],
+					[.831, .471]
+				],
+				leg: [
+					[.535, .52],
+					[.602, .742],
+					[.637, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .979,
+			near: {
+				arm: [
+					[.42, .24],
+					[.311, .393],
+					[.214, .473]
+				],
+				leg: [
+					[.455, .52],
+					[.422, .744],
+					[.379, .929]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.729, .388],
+					[.866, .478]
+				],
+				leg: [
+					[.535, .52],
+					[.647, .744],
+					[.685, .929]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.294, .386],
+					[.183, .472]
+				],
+				leg: [
+					[.455, .52],
+					[.404, .742],
+					[.359, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.72, .394],
+					[.849, .478]
+				],
+				leg: [
+					[.535, .52],
+					[.625, .742],
+					[.66, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.291, .384],
+					[.177, .473]
+				],
+				leg: [
+					[.455, .52],
+					[.4, .742],
+					[.35, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.706, .395],
+					[.821, .479]
+				],
+				leg: [
+					[.535, .52],
+					[.616, .742],
+					[.646, .927]
+				]
+			}
+		}
+	],
+	"undead-m": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.295, .417],
+					[.185, .526]
+				],
+				leg: [
+					[.455, .52],
+					[.409, .74],
+					[.359, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.707, .412],
+					[.823, .524]
+				],
+				leg: [
+					[.535, .52],
+					[.628, .74],
+					[.663, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.285, .391],
+					[.165, .524]
+				],
+				leg: [
+					[.455, .52],
+					[.392, .74],
+					[.336, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.693, .415],
+					[.798, .525]
+				],
+				leg: [
+					[.535, .52],
+					[.608, .74],
+					[.64, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .374],
+					[.136, .523]
+				],
+				leg: [
+					[.455, .52],
+					[.367, .74],
+					[.317, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.68, .427],
+					[.772, .526]
+				],
+				leg: [
+					[.535, .52],
+					[.588, .74],
+					[.617, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.297, .404],
+					[.188, .512]
+				],
+				leg: [
+					[.455, .52],
+					[.416, .738],
+					[.359, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.709, .404],
+					[.827, .518]
+				],
+				leg: [
+					[.535, .52],
+					[.633, .738],
+					[.661, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.281, .386],
+					[.157, .521]
+				],
+				leg: [
+					[.455, .52],
+					[.39, .738],
+					[.336, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.696, .413],
+					[.804, .523]
+				],
+				leg: [
+					[.535, .52],
+					[.607, .738],
+					[.63, .923]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .973,
+			near: {
+				arm: [
+					[.42, .24],
+					[.269, .381],
+					[.136, .517]
+				],
+				leg: [
+					[.455, .52],
+					[.369, .738],
+					[.314, .923]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.684, .419],
+					[.78, .514]
+				],
+				leg: [
+					[.535, .52],
+					[.598, .738],
+					[.622, .923]
+				]
+			}
+		}
+	],
+	"undead-f": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.313, .38],
+					[.218, .485]
+				],
+				leg: [
+					[.455, .52],
+					[.413, .74],
+					[.356, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.717, .392],
+					[.843, .48]
+				],
+				leg: [
+					[.535, .52],
+					[.646, .74],
+					[.681, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.285, .39],
+					[.165, .483]
+				],
+				leg: [
+					[.455, .52],
+					[.366, .74],
+					[.313, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.708, .395],
+					[.825, .483]
+				],
+				leg: [
+					[.535, .52],
+					[.599, .74],
+					[.635, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .975,
+			near: {
+				arm: [
+					[.42, .24],
+					[.282, .389],
+					[.159, .482]
+				],
+				leg: [
+					[.455, .52],
+					[.353, .74],
+					[.296, .925]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.685, .408],
+					[.782, .477]
+				],
+				leg: [
+					[.535, .52],
+					[.584, .74],
+					[.625, .925]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.313, .396],
+					[.218, .481]
+				],
+				leg: [
+					[.455, .52],
+					[.414, .742],
+					[.356, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.718, .392],
+					[.845, .476]
+				],
+				leg: [
+					[.535, .52],
+					[.643, .742],
+					[.68, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.288, .392],
+					[.171, .485]
+				],
+				leg: [
+					[.455, .52],
+					[.367, .742],
+					[.313, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.708, .391],
+					[.825, .48]
+				],
+				leg: [
+					[.535, .52],
+					[.604, .742],
+					[.636, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.28, .38],
+					[.155, .481]
+				],
+				leg: [
+					[.455, .52],
+					[.354, .742],
+					[.297, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.685, .4],
+					[.782, .477]
+				],
+				leg: [
+					[.535, .52],
+					[.583, .742],
+					[.62, .927]
+				]
+			}
+		}
+	],
+	"undead-x": [
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.298, .412],
+					[.19, .523]
+				],
+				leg: [
+					[.455, .52],
+					[.403, .742],
+					[.358, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.7, .421],
+					[.812, .526]
+				],
+				leg: [
+					[.535, .52],
+					[.613, .742],
+					[.644, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.286, .408],
+					[.167, .522]
+				],
+				leg: [
+					[.455, .52],
+					[.383, .742],
+					[.336, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .419],
+					[.8, .524]
+				],
+				leg: [
+					[.535, .52],
+					[.6, .742],
+					[.635, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .977,
+			near: {
+				arm: [
+					[.42, .24],
+					[.278, .4],
+					[.151, .522]
+				],
+				leg: [
+					[.455, .52],
+					[.368, .742],
+					[.321, .927]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.684, .422],
+					[.78, .525]
+				],
+				leg: [
+					[.535, .52],
+					[.586, .742],
+					[.618, .927]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.302, .404],
+					[.198, .52]
+				],
+				leg: [
+					[.455, .52],
+					[.408, .745],
+					[.361, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.703, .42],
+					[.817, .526]
+				],
+				leg: [
+					[.535, .52],
+					[.627, .745],
+					[.653, .93]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.296, .411],
+					[.187, .522]
+				],
+				leg: [
+					[.455, .52],
+					[.393, .745],
+					[.334, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .421],
+					[.8, .525]
+				],
+				leg: [
+					[.535, .52],
+					[.609, .745],
+					[.634, .93]
+				]
+			}
+		},
+		{
+			top: [.51, .05],
+			neck: [.5, .195],
+			hip: [.495, .505],
+			foot: .98,
+			near: {
+				arm: [
+					[.42, .24],
+					[.292, .414],
+					[.179, .522]
+				],
+				leg: [
+					[.455, .52],
+					[.387, .745],
+					[.33, .93]
+				]
+			},
+			far: {
+				arm: [
+					[.575, .24],
+					[.694, .426],
+					[.8, .526]
+				],
+				leg: [
+					[.535, .52],
+					[.605, .745],
+					[.628, .93]
+				]
+			}
+		}
+	]
+};
+// src/ui/rig.ts
+/** 몸짓 하나. 각도는 도(0 앞, 90 아래, -90 위)이고, 길이는 골반에서 땅까지를 1로 본다.
+x, y: 골반이 옮겨 간 거리, lean: 앞으로 숙인 정도, head: 고개, arm, reach: 오른 주먹의 방향과 뻗은 정도(0~1), aim: 무기의 방향, off, far: 왼 주먹의 방향과 뻗은 정도,
+grip: 왼손도 무기를 잡는지(0~1), slide: 왼손이 잡는 자리(오른손에서의 거리), n*, f*: 오른발과 왼발의 자리(골반 아래에서)와 들린 높이와 꺾인 각도, pull: 당긴 시위(0~1), glow: 모인 마력(0~1) */
+var KEYS = [
+	"x",
+	"y",
+	"lean",
+	"head",
+	"arm",
+	"reach",
+	"aim",
+	"off",
+	"far",
+	"grip",
+	"slide",
+	"nx",
+	"ny",
+	"nr",
+	"fx",
+	"fy",
+	"fr",
+	"pull",
+	"glow"
+];
+var STAND = {
+	x: 0,
+	y: .08,
+	lean: 4,
+	head: 0,
+	arm: 62,
+	reach: .62,
+	aim: -48,
+	off: 78,
+	far: .62,
+	grip: 0,
+	slide: 0,
+	nx: -.34,
+	ny: 0,
+	nr: 0,
+	fx: .34,
+	fy: 0,
+	fr: 0,
+	pull: 0,
+	glow: 0
+};
+var LUNGE = {
+	x: .2,
+	y: .17,
+	lean: 18,
+	nx: -.55,
+	nr: 14,
+	fx: .62
+}, BACK = {
+	x: -.12,
+	y: .07,
+	lean: -9,
+	nx: -.4,
+	fx: .3
+};
+var ARMS = {
+	sword: {
+		long: .66,
+		hold: .13,
+		guard: {},
+		hit: [
+			[.21, {
+				...BACK,
+				arm: -118,
+				reach: .75,
+				aim: -168,
+				off: 20,
+				far: .7,
+				head: 6
+			}],
+			[.31, {
+				x: .01,
+				y: .14,
+				lean: 3,
+				nx: -.4,
+				fx: .52,
+				arm: -94,
+				reach: .9,
+				aim: -158,
+				off: 20,
+				far: .75,
+				head: -3,
+				fy: .09
+			}],
+			[.42, {
+				...LUNGE,
+				arm: 1,
+				reach: .97,
+				aim: 3,
+				off: 140,
+				far: .7,
+				head: -8
+			}],
+			[.51, {
+				...LUNGE,
+				x: .24,
+				y: .22,
+				lean: 24,
+				arm: 54,
+				reach: .9,
+				aim: 63,
+				off: 160,
+				far: .75,
+				head: -7
+			}],
+			[.68, {
+				x: .1,
+				lean: 12,
+				arm: 85,
+				reach: .54,
+				aim: 26,
+				off: 116,
+				fx: .62,
+				nx: -.49
+			}]
+		],
+		combo: [
+			[.16, {
+				...BACK,
+				arm: -118,
+				reach: .86,
+				aim: -165,
+				off: 20
+			}],
+			[.3, {
+				...LUNGE,
+				arm: 0,
+				reach: .96,
+				aim: 8,
+				off: 140
+			}],
+			[.38, {
+				...LUNGE,
+				arm: 60,
+				reach: .85,
+				aim: 60,
+				off: 150
+			}],
+			[.48, {
+				x: -.06,
+				y: .12,
+				lean: -2,
+				arm: 120,
+				reach: .5,
+				aim: 0,
+				off: 10,
+				far: .8
+			}],
+			[.58, {
+				...LUNGE,
+				x: .3,
+				lean: 24,
+				arm: -4,
+				reach: 1,
+				aim: -3,
+				off: 165,
+				far: .8
+			}],
+			[.74, {
+				...LUNGE,
+				x: .2,
+				arm: 10,
+				reach: .85,
+				aim: -12
+			}]
+		]
+	},
+	spear: {
+		long: 1.22,
+		hold: .3,
+		guard: {
+			arm: 112,
+			reach: .55,
+			aim: -14,
+			grip: 1,
+			slide: .34
+		},
+		hit: [
+			[.22, {
+				x: -.18,
+				y: .07,
+				lean: -9,
+				nx: -.4,
+				fx: .3,
+				arm: 158,
+				reach: .78,
+				aim: -4,
+				grip: 1,
+				slide: .42
+			}],
+			[.32, {
+				x: -.06,
+				y: .17,
+				lean: 4,
+				nx: -.4,
+				fx: .51,
+				arm: 160,
+				reach: .82,
+				aim: -3,
+				grip: 1,
+				slide: .42,
+				head: -4,
+				fy: .08
+			}],
+			[.375, {
+				x: .13,
+				y: .18,
+				lean: 13,
+				arm: 67,
+				reach: .39,
+				aim: -3,
+				slide: .27,
+				fx: .62,
+				nx: -.44
+			}],
+			[.42, {
+				...LUNGE,
+				x: .3,
+				lean: 22,
+				arm: 8,
+				reach: .88,
+				aim: -1,
+				grip: 1,
+				slide: .15,
+				head: -9
+			}],
+			[.475, {
+				...LUNGE,
+				x: .33,
+				y: .21,
+				lean: 25,
+				arm: 9,
+				reach: .92,
+				aim: 0,
+				grip: 1,
+				slide: .15,
+				head: -9
+			}],
+			[.65, {
+				arm: 117,
+				reach: .6,
+				aim: -4,
+				grip: 1,
+				slide: .32,
+				x: .04,
+				y: .16,
+				lean: 6,
+				fx: .62,
+				nx: -.51
+			}]
+		],
+		combo: [
+			[.17, {
+				...BACK,
+				x: -.16,
+				arm: 158,
+				reach: .78,
+				aim: -4,
+				grip: 1,
+				slide: .42
+			}],
+			[.3, {
+				...LUNGE,
+				x: .26,
+				arm: 8,
+				reach: .96,
+				aim: -1,
+				grip: 1,
+				slide: .12
+			}],
+			[.38, {
+				...LUNGE,
+				x: .1,
+				arm: 80,
+				reach: .6,
+				aim: -40,
+				grip: 1,
+				slide: .25
+			}],
+			[.47, {
+				...BACK,
+				arm: -70,
+				reach: .75,
+				aim: -128,
+				grip: 1,
+				slide: .2
+			}],
+			[.58, {
+				...LUNGE,
+				lean: 24,
+				arm: 18,
+				reach: .9,
+				aim: 12,
+				grip: 1,
+				slide: .2
+			}],
+			[.7, {
+				...LUNGE,
+				arm: 50,
+				reach: .8,
+				aim: 28,
+				grip: 1,
+				slide: .24
+			}]
+		]
+	},
+	blade: {
+		long: .64,
+		hold: .13,
+		guard: {
+			arm: 84,
+			reach: .66,
+			aim: 24,
+			off: 48,
+			far: .6
+		},
+		hit: [
+			[.18, {
+				x: -.12,
+				y: .2,
+				lean: 10,
+				nx: -.4,
+				fx: .3,
+				arm: 148,
+				reach: .74,
+				aim: 158,
+				off: 30,
+				far: .75,
+				head: -6
+			}],
+			[.315, {
+				x: -.03,
+				y: .27,
+				lean: 12,
+				nx: -.4,
+				fx: .51,
+				arm: 135,
+				reach: .92,
+				aim: 149,
+				off: 30,
+				far: .78,
+				head: -7,
+				fy: .07
+			}],
+			[.42, {
+				...LUNGE,
+				y: .13,
+				lean: 10,
+				arm: 4,
+				reach: .98,
+				aim: -6,
+				off: 120,
+				far: .7,
+				head: -5
+			}],
+			[.515, {
+				...LUNGE,
+				y: .06,
+				lean: -4,
+				arm: -56,
+				reach: .95,
+				aim: -102,
+				off: 154,
+				far: .8
+			}],
+			[.69, {
+				arm: -18,
+				reach: .52,
+				aim: -82,
+				x: .09,
+				y: .12,
+				off: 108,
+				fx: .56
+			}]
+		],
+		combo: [
+			[.16, {
+				...BACK,
+				y: .2,
+				lean: 10,
+				arm: 146,
+				reach: .9,
+				aim: 156,
+				off: 30,
+				far: .75
+			}],
+			[.3, {
+				...LUNGE,
+				lean: 8,
+				arm: 2,
+				reach: .97,
+				aim: -8,
+				off: 120
+			}],
+			[.4, {
+				...LUNGE,
+				y: .05,
+				lean: -6,
+				arm: -84,
+				reach: .95,
+				aim: -140,
+				off: 130
+			}],
+			[.48, {
+				...LUNGE,
+				x: .1,
+				y: .06,
+				lean: -6,
+				arm: -92,
+				reach: .92,
+				aim: -152,
+				off: 60
+			}],
+			[.58, {
+				...LUNGE,
+				x: .28,
+				lean: 22,
+				arm: 6,
+				reach: .98,
+				aim: 14,
+				off: 150
+			}],
+			[.72, {
+				...LUNGE,
+				lean: 24,
+				arm: 84,
+				reach: .9,
+				aim: 96,
+				off: 160
+			}]
+		]
+	},
+	axe: {
+		long: .82,
+		hold: .34,
+		guard: {
+			arm: 72,
+			reach: .6,
+			aim: -42,
+			grip: 1,
+			slide: -.17
+		},
+		hit: [
+			[.155, {
+				y: .31,
+				lean: 16,
+				arm: 100,
+				reach: .6,
+				aim: 10,
+				grip: 1,
+				slide: -.17,
+				x: -.08,
+				head: -9
+			}],
+			[.275, {
+				x: .06,
+				y: -.3,
+				lean: -14,
+				arm: -87,
+				reach: .9,
+				aim: -146,
+				grip: 1,
+				slide: -.17,
+				nx: -.34,
+				ny: .49,
+				nr: 50,
+				fx: .18,
+				fy: .34,
+				fr: 10,
+				head: 6
+			}],
+			[.35, {
+				x: .16,
+				y: -.12,
+				lean: 6,
+				head: -6,
+				arm: -44,
+				reach: .88,
+				aim: -110,
+				nx: -.42,
+				ny: .29,
+				nr: 47,
+				fx: .55,
+				fy: .16,
+				fr: -8
+			}],
+			[.42, {
+				x: .2,
+				y: .24,
+				lean: 26,
+				nx: -.55,
+				nr: 22,
+				fx: .62,
+				head: -14,
+				arm: 16,
+				reach: .95,
+				aim: 19,
+				grip: 1,
+				slide: -.17
+			}],
+			[.505, {
+				...LUNGE,
+				x: .25,
+				y: .38,
+				lean: 36,
+				head: -14,
+				arm: 41,
+				reach: .93,
+				aim: 51,
+				grip: 1,
+				slide: -.17
+			}],
+			[.715, {
+				...LUNGE,
+				x: .1,
+				y: .24,
+				lean: 23,
+				arm: 76,
+				reach: .7,
+				aim: 29,
+				grip: 1,
+				slide: -.17,
+				head: -8
+			}]
+		],
+		combo: [
+			[.16, {
+				...BACK,
+				arm: 160,
+				reach: .8,
+				aim: 170,
+				grip: 1,
+				slide: -.15
+			}],
+			[.3, {
+				...LUNGE,
+				arm: 6,
+				reach: .95,
+				aim: -4,
+				grip: 1,
+				slide: -.17
+			}],
+			[.37, {
+				...LUNGE,
+				y: .1,
+				lean: 0,
+				arm: -60,
+				reach: .9,
+				aim: -96,
+				grip: 1,
+				slide: -.17
+			}],
+			[.47, {
+				...LUNGE,
+				x: .12,
+				y: -.14,
+				lean: -14,
+				arm: -108,
+				reach: .9,
+				aim: -168,
+				grip: 1,
+				slide: -.17,
+				ny: .2,
+				nr: 40,
+				fy: .2
+			}],
+			[.58, {
+				...LUNGE,
+				y: .32,
+				lean: 34,
+				head: -12,
+				arm: 28,
+				reach: .95,
+				aim: 36,
+				grip: 1,
+				slide: -.17
+			}],
+			[.74, {
+				...LUNGE,
+				y: .3,
+				lean: 30,
+				arm: 46,
+				reach: .9,
+				aim: 50,
+				grip: 1,
+				slide: -.17
+			}]
+		]
+	},
+	mace: {
+		long: .66,
+		hold: .16,
+		guard: {
+			arm: 96,
+			reach: .72,
+			aim: -20,
+			off: 46,
+			far: .62
+		},
+		hit: [
+			[.16, {
+				x: -.1,
+				lean: 12,
+				arm: 162,
+				reach: .76,
+				aim: 151,
+				off: 10,
+				far: .75,
+				y: .16
+			}],
+			[.255, {
+				x: -.16,
+				y: .07,
+				lean: -6,
+				nx: -.4,
+				fx: .3,
+				arm: 225,
+				reach: .95,
+				aim: 200,
+				off: 0,
+				far: .8,
+				head: 6
+			}],
+			[.345, {
+				x: .09,
+				y: .12,
+				lean: 8,
+				nx: -.4,
+				fx: .6,
+				arm: 301,
+				reach: .96,
+				aim: 265,
+				off: 20,
+				far: .8,
+				nr: 14
+			}],
+			[.42, {
+				...LUNGE,
+				y: .24,
+				lean: 28,
+				arm: 372,
+				reach: .96,
+				aim: 372,
+				off: 170,
+				far: .8,
+				head: -12
+			}],
+			[.53, {
+				...LUNGE,
+				x: .26,
+				y: .26,
+				lean: 32,
+				arm: 404,
+				reach: .95,
+				aim: 423,
+				off: 180,
+				far: .85,
+				head: -9
+			}],
+			[.735, {
+				...LUNGE,
+				x: .1,
+				lean: 14,
+				arm: 458,
+				reach: .59,
+				aim: 409,
+				off: 109
+			}],
+			[1, {
+				arm: 456,
+				aim: 340
+			}]
+		],
+		combo: [
+			[.1, {
+				x: -.1,
+				arm: 168,
+				reach: .9,
+				aim: 172,
+				off: 10
+			}],
+			[.2, {
+				...BACK,
+				arm: 262,
+				reach: .95,
+				aim: 244,
+				off: 20
+			}],
+			[.3, {
+				...LUNGE,
+				lean: 24,
+				arm: 368,
+				reach: .96,
+				aim: 378,
+				off: 160
+			}],
+			[.4, {
+				...LUNGE,
+				lean: 20,
+				arm: 462,
+				reach: .95,
+				aim: 486,
+				off: 150
+			}],
+			[.49, {
+				...LUNGE,
+				x: .12,
+				lean: -6,
+				arm: 606,
+				reach: .95,
+				aim: 606,
+				off: 40
+			}],
+			[.58, {
+				...LUNGE,
+				x: .3,
+				y: .26,
+				lean: 30,
+				arm: 732,
+				reach: .97,
+				aim: 744,
+				off: 170
+			}],
+			[.76, {
+				...LUNGE,
+				lean: 24,
+				arm: 776,
+				reach: .9,
+				aim: 770
+			}],
+			[1, {
+				arm: 816,
+				aim: 700
+			}]
+		]
+	},
+	bow: {
+		long: .8,
+		hold: .5,
+		left: true,
+		shot: "arrow",
+		guard: {
+			arm: 70,
+			reach: .5,
+			aim: 12,
+			off: 42,
+			far: .72
+		},
+		hit: [
+			[.085, {
+				lean: 0,
+				arm: 4,
+				reach: .64,
+				aim: 4,
+				off: 3,
+				far: .92
+			}],
+			[.22, {
+				x: -.03,
+				y: .07,
+				lean: -5,
+				nx: -.4,
+				fx: .3,
+				arm: -29,
+				reach: .26,
+				aim: -3,
+				off: -4,
+				far: .98,
+				pull: 1
+			}],
+			[.28, {
+				x: -.03,
+				y: .07,
+				lean: -5,
+				nx: -.4,
+				fx: .3,
+				arm: -32,
+				reach: .25,
+				aim: -3,
+				off: -4,
+				far: .98,
+				pull: 1
+			}],
+			[.301, {
+				x: -.05,
+				lean: -6,
+				arm: 78,
+				reach: .09,
+				aim: -2,
+				off: -5,
+				far: .98
+			}],
+			[.337, {
+				x: -.07,
+				y: .07,
+				lean: -7,
+				nx: -.4,
+				fx: .3,
+				arm: 185,
+				reach: .39,
+				aim: -1,
+				off: -5,
+				far: .98
+			}],
+			[.47, {
+				lean: -4,
+				arm: 168,
+				reach: .46,
+				aim: 6,
+				off: 3,
+				far: .96
+			}],
+			[.71, {
+				arm: 100,
+				reach: .5,
+				aim: 22,
+				off: 32,
+				far: .85
+			}]
+		],
+		combo: [
+			[.03, {
+				lean: 0,
+				arm: 12,
+				reach: .8,
+				aim: 4,
+				off: 8,
+				far: .92
+			}],
+			[.1, {
+				...BACK,
+				lean: -5,
+				arm: -16,
+				reach: .3,
+				aim: -3,
+				off: -4,
+				far: .98,
+				pull: 1
+			}],
+			[.16, {
+				...BACK,
+				lean: -5,
+				arm: -18,
+				reach: .28,
+				aim: -3,
+				off: -4,
+				far: .98,
+				pull: 1
+			}],
+			[.18, {
+				...BACK,
+				lean: -7,
+				arm: 176,
+				reach: .5,
+				aim: -6,
+				off: -5,
+				far: .98
+			}],
+			[.26, {
+				arm: 72,
+				reach: .41,
+				aim: -2,
+				off: -2,
+				far: .95
+			}],
+			[.31, {
+				lean: 0,
+				arm: 10,
+				reach: .8,
+				aim: -2,
+				off: -2,
+				far: .95
+			}],
+			[.38, {
+				...BACK,
+				lean: -6,
+				arm: -17,
+				reach: .28,
+				aim: -5,
+				off: -6,
+				far: .98,
+				pull: 1
+			}],
+			[.44, {
+				...BACK,
+				lean: -6,
+				arm: -18,
+				reach: .28,
+				aim: -5,
+				off: -6,
+				far: .98,
+				pull: 1
+			}],
+			[.46, {
+				...BACK,
+				lean: -8,
+				arm: 176,
+				reach: .52,
+				aim: -8,
+				off: -7,
+				far: .98
+			}],
+			[.68, {
+				lean: -4,
+				arm: 165,
+				reach: .55,
+				off: -2,
+				far: .96,
+				aim: -2
+			}]
+		]
+	},
+	crossbow: {
+		long: .62,
+		hold: .28,
+		shot: "bolt",
+		guard: {
+			arm: 58,
+			reach: .52,
+			aim: 14,
+			grip: 1,
+			slide: .19
+		},
+		hit: [
+			[.16, {
+				x: 0,
+				y: .13,
+				lean: 9,
+				nx: -.4,
+				fx: .3,
+				head: 2,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.28, {
+				x: 0,
+				y: .13,
+				lean: 9,
+				nx: -.4,
+				fx: .3,
+				head: 2,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.319, {
+				x: -.08,
+				y: .1,
+				lean: -3,
+				nx: -.4,
+				fx: .3,
+				arm: -6,
+				reach: .42,
+				aim: -11,
+				grip: 1,
+				slide: .2,
+				head: 7
+			}],
+			[.405, {
+				lean: 5,
+				arm: 14,
+				reach: .5,
+				aim: 2,
+				grip: 1,
+				slide: .2
+			}],
+			[.59, {
+				y: .14,
+				lean: 18,
+				head: 10,
+				arm: 50,
+				reach: .6,
+				aim: 49,
+				grip: 1,
+				slide: .18
+			}],
+			[.755, {
+				y: .12,
+				lean: 12,
+				head: 8,
+				arm: 64,
+				reach: .56,
+				aim: 42,
+				grip: 1,
+				slide: -.08
+			}]
+		],
+		combo: [
+			[.08, {
+				y: .13,
+				lean: 6,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.16, {
+				y: .13,
+				lean: 6,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.19, {
+				...BACK,
+				lean: -9,
+				arm: -6,
+				reach: .42,
+				aim: -19,
+				grip: 1,
+				slide: .2
+			}],
+			[.28, {
+				lean: 10,
+				arm: 40,
+				reach: .55,
+				aim: 40,
+				grip: 1,
+				slide: -.04
+			}],
+			[.36, {
+				y: .15,
+				lean: 8,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.44, {
+				y: .15,
+				lean: 8,
+				arm: 6,
+				reach: .52,
+				aim: -2,
+				grip: 1,
+				slide: .2,
+				pull: 1
+			}],
+			[.48, {
+				...BACK,
+				lean: -10,
+				arm: -8,
+				reach: .42,
+				aim: -21,
+				grip: 1,
+				slide: .2
+			}],
+			[.7, {
+				arm: 20,
+				reach: .5,
+				aim: 2,
+				grip: 1,
+				slide: .2
+			}]
+		]
+	},
+	mage: {
+		long: 1.02,
+		hold: .5,
+		shot: "frost",
+		guard: {
+			lean: 1,
+			arm: 40,
+			reach: .62,
+			aim: -84,
+			off: 70,
+			far: .62
+		},
+		hit: [
+			[.135, {
+				x: -.12,
+				y: .02,
+				lean: -8,
+				nx: -.4,
+				fx: .3,
+				head: -8,
+				arm: -52,
+				reach: .95,
+				aim: -98,
+				off: 14,
+				far: .69,
+				glow: .7
+			}],
+			[.207, {
+				x: -.045,
+				y: .02,
+				lean: -10,
+				nx: -.4,
+				fx: .45,
+				head: -8,
+				arm: -58,
+				reach: .96,
+				aim: -104,
+				off: -17,
+				far: .85,
+				glow: 1,
+				fy: .06
+			}],
+			[.28, {
+				...LUNGE,
+				lean: 12,
+				arm: 2,
+				reach: .9,
+				aim: -22,
+				off: 79,
+				far: .62,
+				glow: 1,
+				head: -6
+			}],
+			[.391, {
+				...LUNGE,
+				y: .21,
+				lean: 21,
+				arm: 17,
+				reach: .9,
+				aim: -9,
+				off: 142,
+				far: .79,
+				glow: .08
+			}],
+			[.68, {
+				arm: 56,
+				reach: .7,
+				aim: -49,
+				off: 99,
+				far: .75,
+				lean: 11
+			}]
+		],
+		combo: [
+			[.08, {
+				...BACK,
+				y: .02,
+				lean: -8,
+				arm: -52,
+				reach: .95,
+				aim: -98,
+				off: -30,
+				far: .8,
+				glow: 1
+			}],
+			[.16, {
+				...LUNGE,
+				lean: 10,
+				arm: 2,
+				reach: .9,
+				aim: -22,
+				off: 100,
+				far: .7,
+				glow: 1
+			}],
+			[.27, {
+				x: .05,
+				lean: 2,
+				arm: 70,
+				reach: .6,
+				aim: -60,
+				off: 150,
+				far: .8,
+				glow: .4
+			}],
+			[.36, {
+				...BACK,
+				y: -.02,
+				lean: -12,
+				head: -8,
+				arm: -66,
+				reach: .97,
+				aim: -112,
+				off: -40,
+				far: .9,
+				glow: 1
+			}],
+			[.44, {
+				...LUNGE,
+				x: .26,
+				lean: 16,
+				arm: 2,
+				reach: .95,
+				aim: -18,
+				off: -2,
+				far: 1,
+				glow: 1
+			}],
+			[.62, {
+				...LUNGE,
+				arm: 6,
+				reach: .9,
+				aim: -24,
+				off: 4,
+				far: .95,
+				glow: .1
+			}]
+		]
+	},
+	warlock: {
+		long: .28,
+		hold: -.1,
+		shot: "curse",
+		guard: {
+			arm: 20,
+			reach: .6,
+			aim: -90,
+			off: 60,
+			far: .6
+		},
+		hit: [
+			[.125, {
+				x: -.12,
+				y: .21,
+				lean: 6,
+				nx: -.4,
+				fx: .3,
+				head: -6,
+				arm: 28,
+				reach: .42,
+				aim: -90,
+				off: -21,
+				far: .62,
+				glow: .6
+			}],
+			[.215, {
+				x: -.12,
+				y: .07,
+				lean: -14,
+				nx: -.4,
+				fx: .3,
+				head: -10,
+				arm: -58,
+				reach: .78,
+				aim: -90,
+				off: 20,
+				far: .79,
+				glow: 1
+			}],
+			[.28, {
+				...LUNGE,
+				lean: 20,
+				arm: 0,
+				reach: .98,
+				aim: -30,
+				off: 121,
+				far: .68,
+				glow: 1,
+				head: -9
+			}],
+			[.395, {
+				...LUNGE,
+				y: .23,
+				lean: 25,
+				arm: 21,
+				reach: .95,
+				aim: -16,
+				off: 163,
+				far: .82,
+				glow: .06
+			}],
+			[.66, {
+				arm: 54,
+				reach: .45,
+				aim: -80,
+				off: 26,
+				far: .69
+			}]
+		],
+		combo: [
+			[.08, {
+				...BACK,
+				lean: -8,
+				arm: -60,
+				reach: .9,
+				aim: -90,
+				off: 170,
+				far: .8,
+				glow: 1
+			}],
+			[.16, {
+				...LUNGE,
+				lean: 14,
+				arm: 4,
+				reach: .97,
+				aim: -30,
+				off: 120,
+				glow: 1
+			}],
+			[.27, {
+				arm: 90,
+				reach: .7,
+				aim: -60,
+				off: 90,
+				far: .8,
+				glow: .5
+			}],
+			[.36, {
+				...BACK,
+				y: -.02,
+				lean: -16,
+				head: -10,
+				arm: -88,
+				reach: .98,
+				aim: -90,
+				off: -32,
+				far: .82,
+				glow: 1
+			}],
+			[.44, {
+				...LUNGE,
+				x: .28,
+				lean: 24,
+				arm: 2,
+				reach: 1,
+				aim: -30,
+				off: 10,
+				far: .96,
+				glow: 1
+			}],
+			[.64, {
+				...LUNGE,
+				arm: 12,
+				reach: .9,
+				aim: -40,
+				off: 30,
+				glow: .1
+			}]
+		]
+	}
+};
+var armsOf = (classId) => ARMS[classId] ?? ARMS.sword;
+var full = (classId, p = {}) => ({
+	...STAND,
+	...armsOf(classId).guard,
+	...p
+});
+/** 동작 곡선: 열쇠 자세들을 멈추지 않고 부드럽게 지난다. 처음과 끝은 겨눈 자세다 */
+function track(classId, keys, f) {
+	const open = full(classId), last = keys.at(-1), list = [
+		[0, open],
+		...keys.map(([t, p]) => [t, full(classId, p)]),
+		...last[0] < 1 ? [[1, open]] : []
+	];
+	f = Math.max(0, Math.min(1, f));
+	let i = 0;
+	while (i < list.length - 2 && f > list[i + 1][0]) i++;
+	const [t0, a] = list[i], [t1, b] = list[i + 1], [tp, p] = list[i - 1] ?? [t0, a], [tn, n] = list[i + 2] ?? [t1, b], d = t1 - t0, u = (f - t0) / d, u2 = u * u, u3 = u2 * u, out = {};
+	for (const k of KEYS) {
+		const step = b[k] - a[k], m = (ends, slope) => !ends || slope * step <= 0 ? 0 : Math.sign(step) * Math.min(Math.abs(slope * d), Math.abs(step) * 3);
+		const m0 = m(i > 0 && (a[k] - p[k]) * step > 0, (b[k] - p[k]) / (t1 - tp)), m1 = m(i < list.length - 2 && (n[k] - b[k]) * step > 0, (n[k] - a[k]) / (tn - t0));
+		out[k] = (2 * u3 - 3 * u2 + 1) * a[k] + (u3 - 2 * u2 + u) * m0 + (3 * u2 - 2 * u3) * b[k] + (u3 - u2) * m1;
+	}
+	return out;
+}
+/** 이 순간의 몸짓. t: 초 */
+function pose(classId, act, t) {
+	const g = full(classId), breath = Math.sin(t * 2.6), { left } = armsOf(classId), two = g.grip ? {
+		grip: 1,
+		slide: g.slide
+	} : {};
+	const age = act.kind === "attack" || act.kind === "step" ? 0 : act.since ?? (act.kind === "fall" ? 1 : .16);
+	const variant = Math.sin((t - age) * 5), pulse = (at, width) => Math.exp(-(((age - at) / width) ** 2));
+	switch (act.kind) {
+		case "attack": return track(classId, act.combo ? armsOf(classId).combo : armsOf(classId).hit, act.f);
+		case "idle": return {
+			...g,
+			y: g.y + breath * .012,
+			lean: g.lean + breath * .9,
+			x: Math.sin(t * 1.3) * .03,
+			arm: g.arm + breath * 2.5,
+			aim: g.aim + Math.sin(t * 2.6 - .8) * 3,
+			off: g.off - breath * 3
+		};
+		case "step": {
+			const k = Math.min(1, Math.abs(act.fast) / 1.2), q = act.far * 5.5, up = (v) => Math.max(0, Math.sin(v)) * .13 * k, side = act.fast < 0 ? -1 : 1;
+			return {
+				...g,
+				y: g.y + .03 * k,
+				lean: g.lean + act.fast * 2.5,
+				aim: g.aim + Math.sin(t * 5) * 3,
+				nx: g.nx + Math.cos(q) * .17 * k,
+				ny: up(-q * side),
+				fx: g.fx - Math.cos(q) * .17 * k,
+				fy: up(q * side)
+			};
+		}
+		case "run": {
+			const p = t * 11, foot = (q) => {
+				const up = Math.max(0, -Math.sin(q));
+				return {
+					x: Math.cos(q) * .5,
+					y: up * .34,
+					r: up * 62 - Math.max(0, Math.cos(q)) * 14
+				};
+			}, n = foot(p), f = foot(p + Math.PI), swing = Math.cos(p);
+			return {
+				...g,
+				x: .06,
+				y: .05 - Math.abs(Math.sin(p)) * .08,
+				lean: 17,
+				head: -8,
+				arm: left ? 88 + swing * 46 : 92 - swing * 16,
+				reach: left ? .6 : .72,
+				aim: left ? 30 : classId === "mage" || classId === "spear" ? -24 + swing * 4 : classId === "warlock" ? -90 : 14 - swing * 8,
+				off: left ? 60 : 82 + swing * 46,
+				far: left ? .7 : .62,
+				...two,
+				nx: n.x,
+				ny: n.y,
+				nr: n.r,
+				fx: f.x,
+				fy: f.y,
+				fr: f.r
+			};
+		}
+		case "roar": {
+			const w = Math.sin(t * 9) * 4;
+			return {
+				...g,
+				y: .05,
+				lean: -8,
+				head: -14,
+				arm: -74 + w,
+				reach: .93,
+				aim: left ? -40 : -82 + w * 1.5,
+				off: left ? -50 : 148,
+				far: left ? .92 : .8,
+				grip: 0,
+				glow: .8
+			};
+		}
+		case "block": {
+			const k = pulse(.15, .078);
+			return {
+				...g,
+				x: -.13 * k,
+				y: .14 + .1 * k,
+				lean: 7 - 17 * k,
+				head: 5,
+				nx: -.44,
+				...left ? {
+					off: -14,
+					far: .7,
+					aim: -24,
+					arm: 30,
+					reach: .5
+				} : classId === "warlock" ? {
+					arm: -8,
+					reach: .8,
+					off: -14,
+					far: .85,
+					glow: 1
+				} : {
+					arm: 6 + 12 * variant,
+					reach: .77 - .23 * k,
+					aim: -62 - 17 * k,
+					off: g.grip ? g.off : 20,
+					far: .66,
+					...two
+				}
+			};
+		}
+		case "dodge": {
+			const k = pulse(.12, .115), duck = (1 + variant) / 2;
+			return {
+				...g,
+				x: -.32 * k,
+				y: .12 + (.08 + duck * .19) * k,
+				lean: (-34 + duck * 24) * k,
+				head: 9 * k,
+				arm: 99,
+				reach: .69,
+				aim: g.aim + 32 * k,
+				off: 24,
+				far: .7,
+				nx: -.54,
+				fx: .34,
+				fy: .06 * k,
+				fr: -12 * k
+			};
+		}
+		case "hit": {
+			const k = pulse(.055, .115), sink = pulse(.19, .1);
+			return {
+				...g,
+				x: -.18 * k - .1 * sink,
+				y: .09 + .16 * sink,
+				lean: (-27 + variant * 11) * k + 12 * sink,
+				head: -16 * pulse(.09, .08) + sink * 8,
+				arm: g.arm + 44 * k,
+				reach: .74,
+				aim: g.aim + 67 * pulse(.135, .13),
+				off: 63 - 49 * k,
+				far: .8,
+				nx: -.49,
+				fy: .1 * k,
+				fr: -17 * k
+			};
+		}
+		case "fall": {
+			const drop = (start) => {
+				const u = Math.max(0, Math.min(1, (age - start) / .33));
+				return u * u * (3 - 2 * u);
+			};
+			const k = drop(0), fold = drop(.15), bounce = pulse(.41, .055);
+			return {
+				...g,
+				x: -.16 + .19 * k,
+				y: .11 + .53 * k - .045 * bounce,
+				lean: -26 + (78 + variant * 7) * fold,
+				head: -12 + 41 * drop(.23),
+				arm: 117 - 65 * fold,
+				reach: .69,
+				aim: g.aim + (45 - g.aim) * fold,
+				off: 20 + 93 * k,
+				far: .69,
+				grip: g.grip * (1 - fold),
+				nx: -.54,
+				nr: 63 * k,
+				fx: .34
+			};
+		}
+	}
+}
+/** 여러 순간의 몸짓을 섞는다. 동작이 바뀔 때 끊기지 않는다 */
+function blend(list) {
+	const out = {};
+	for (const k of KEYS) out[k] = list.reduce((n, p) => n + p[k], 0) / list.length;
+	return out;
+}
+var rad = Math.PI / 180, gap = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]), turn = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+var apply = ({ from, to, a }, x, y) => {
+	const c = Math.cos(a), s = Math.sin(a), dx = x - from[0], dy = y - from[1];
+	return [to[0] + dx * c - dy * s, to[1] + dx * s + dy * c];
+};
+/** 몸짓을 그림의 뼈대에 맞춰 푼다. 손과 발의 자리에서 팔꿈치와 무릎을 구한다 */
+function solve(b, p, classId) {
+	const leg = b.foot - b.hip[1], tall = b.foot - b.top[1], lean = p.lean * rad, { long, hold, left } = armsOf(classId);
+	const pelvis = {
+		from: b.hip,
+		to: [b.hip[0] + p.x * leg, b.hip[1] + p.y * leg],
+		a: lean * .35
+	};
+	const waist = [b.hip[0] * .65 + b.neck[0] * .35, b.hip[1] * .65 + b.neck[1] * .35], chest = {
+		from: waist,
+		to: apply(pelvis, ...waist),
+		a: lean
+	}, head = {
+		from: b.neck,
+		to: apply(chest, ...b.neck),
+		a: lean * .45 + p.head * rad
+	};
+	/** 두 마디를 굽혀 끝이 to에 닿게 한다. side: 굽는 쪽 */
+	const reach = ([r, m, e], root, to, side) => {
+		const u = gap(r, m), l = gap(m, e), d = Math.max(Math.abs(u - l) + 1e-4, Math.min(u + l - 1e-4, gap(root, to))), way = turn(root, to), a = way + side * Math.acos(Math.max(-1, Math.min(1, (u * u + d * d - l * l) / (2 * u * d))));
+		const mid = [root[0] + Math.cos(a) * u, root[1] + Math.sin(a) * u], end = [root[0] + Math.cos(way) * d, root[1] + Math.sin(way) * d];
+		return [{
+			from: r,
+			to: root,
+			a: a - turn(r, m)
+		}, {
+			from: m,
+			to: mid,
+			a: turn(mid, end) - turn(m, e)
+		}];
+	};
+	const size = (l) => gap(l[0], l[1]) + gap(l[1], l[2]), polar = (at, deg, r) => [at[0] + Math.cos(deg * rad) * r, at[1] + Math.sin(deg * rad) * r];
+	const ns = apply(chest, ...b.near.arm[0]), fs = apply(chest, ...b.far.arm[0]);
+	const target = polar(ns, p.arm, size(b.near.arm) * p.reach), center = polar(fs, p.aim, -p.slide * tall);
+	const floor = b.foot - Math.max(0, Math.sin(p.aim * rad)) * long * tall * (1 - hold);
+	if (!left) target[1] = Math.min(target[1], floor);
+	const excess = Math.max(0, gap(center, target) - size(b.far.arm) + 1e-4);
+	const handle = polar(target, turn(target, center) / rad, excess * p.grip);
+	if (!left) handle[1] = Math.min(handle[1], floor);
+	const near = reach(b.near.arm, ns, handle, 1), fist = apply(near[1], ...b.near.arm[2]);
+	const aim = p.aim * rad;
+	const free = polar(fs, p.off, size(b.far.arm) * p.far), held = [fist[0] + Math.cos(aim) * p.slide * tall, fist[1] + Math.sin(aim) * p.slide * tall], far = reach(b.far.arm, fs, [free[0] + (held[0] - free[0]) * p.grip, free[1] + (held[1] - free[1]) * p.grip], 1), palm = apply(far[1], ...b.far.arm[2]);
+	const walk = (l, x, y, r) => {
+		const sole = b.foot - l[2][1], ankle = [b.hip[0] + x * leg, b.foot - Math.max(0, y) * leg - sole * (Math.cos(r * rad) + Math.abs(Math.sin(r * rad)) * 1.25)], [t, s] = reach(l, apply(pelvis, ...l[0]), ankle, -1);
+		return [
+			t,
+			s,
+			{
+				from: l[2],
+				to: apply(s, ...l[2]),
+				a: r * rad
+			}
+		];
+	};
+	const hand = left ? palm : fist, along = (k) => {
+		const a = left ? aim - Math.PI / 2 : aim;
+		return [hand[0] + Math.cos(a) * long * tall * k, hand[1] + Math.sin(a) * long * tall * k];
+	};
+	return {
+		bones: [
+			pelvis,
+			chest,
+			head,
+			...near,
+			...far,
+			...walk(b.near.leg, p.nx, p.ny, p.nr),
+			...walk(b.far.leg, p.fx, p.fy, p.fr)
+		],
+		hand,
+		other: left ? fist : palm,
+		aim,
+		tip: along(1 - hold),
+		butt: along(-hold)
+	};
+}
+// src/ui/puppet.ts
+/** 인형 하나가 차지하는 자리(영웅 그림 한 칸을 1로 본다): 무기를 높이 들어도 잘리지 않는 크기 */
+var VIEW = {
+	x: -.8,
+	y: -.85,
+	w: 2.95,
+	h: 1.97
+};
+/** 거친 종족은 검은 쇠 무기를, 나머지는 은빛 무기를 든다 */
+var DARK = [
+	"orc",
+	"beast",
+	"demon",
+	"undead",
+	"dragon",
+	"darkelf"
+];
+var load$1 = (src) => new Promise((done) => {
+	const i = new Image();
+	i.onload = () => done(i);
+	i.onerror = () => done(i);
+	i.src = src;
+});
+/** 이 얼굴의 전신이 있는 그림과 칸. 얼굴 0~5는 a-종족-성별에, 6~8은 a-종족-x(윗줄 남자, 아랫줄 여자)에 있다 */
+var bodyOf = (raceId, sex, face) => face < 6 ? {
+	key: `${raceId}-${sex}`,
+	cell: face
+} : {
+	key: `${raceId}-x`,
+	cell: face - 6 + (sex === "f" ? 3 : 0)
+};
+/** 이 영웅의 인형. arms: 직업과 다른 무기를 들었을 때 그 무기 */
+async function dollOf({ raceId, sex, face = 0, classId, arms = classId }) {
+	const { key, cell } = bodyOf(raceId, sex, face), dark = DARK.includes(raceId), [img, sheet] = await Promise.all([load$1(`a-${key}.webp`), load$1(`arms-${dark ? "dark" : "light"}.webp`)]);
+	return {
+		img,
+		cell,
+		bones: (BONES[key] ?? BONES["human-m"])[cell],
+		arms: sheet,
+		classId: arms,
+		nock: dark ? [45, 9] : [18, 18]
+	};
+}
+var KINDS = Object.keys(ARMS), GRID = 30, MASK = 160, LAYERS = 6;
+var soft$1 = (v) => {
+	v = Math.max(0, Math.min(1, v));
+	return v * v * (3 - 2 * v);
+};
+var seg = (x, y, a, b) => {
+	const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+	return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t);
+};
+/** 그림의 이 자리가 각 겹에 얼마나 드는지. 어깨와 골반은 두 겹에 함께 들어 팔다리를 들어도 틈이 없다 */
+function cut(b, x, y) {
+	const limb = (l, r) => Math.min(seg(x, y, l[0], l[1]), seg(x, y, l[1], l[2])) / r, toe = (l) => [l[2][0] + .07, b.foot - .02], { near, far, neck, hip, top, foot } = b;
+	const an = limb(near.arm, .06), af = limb(far.arm, .055), ln = Math.min(limb(near.leg, .065), seg(x, y, near.leg[2], toe(near.leg)) / .05), lf = Math.min(limb(far.leg, .065), seg(x, y, far.leg[2], toe(far.leg)) / .05);
+	const body = Math.min(seg(x, y, neck, hip) / .11, seg(x, y, [(top[0] + neck[0]) / 2, top[1] + .05], neck) / .09), legs = Math.min(ln, lf);
+	const arm = (d, l) => {
+		const mine = soft$1((Math.min(body, legs) - d) * 3 + .5) * soft$1((2.1 - d) * 3), from = Math.hypot(x - l[0][0], y - l[0][1]);
+		return [
+			Math.max(mine, soft$1((.066 - from) / .02)),
+			mine * soft$1((from - .045) / .025),
+			soft$1((.055 - Math.hypot(x - l[2][0], y - l[2][1])) / .015)
+		];
+	};
+	const [n, nOnly] = arm(an, near.arm), [f, fOnly, palm] = arm(af, far.arm), line = hip[1] + (foot - hip[1]) * .2, own = soft$1((2.4 - legs) * 2) * (1 - nOnly) * (1 - fOnly), below = soft$1((y - line) / .014 + .5), from = soft$1((y - hip[1]) / .02), split = soft$1((lf - ln) * 4 + .5);
+	return [
+		f,
+		own * from * (1 - split),
+		own * from * split,
+		Math.max(0, 1 - Math.max(nOnly, fOnly, own * below)),
+		n,
+		f * palm
+	];
+}
+/** 각 겹의 이 자리가 따르는 뼈와 그 몫 */
+function follow(b, layer, x, y) {
+	const two = (l, first) => {
+		const long = Math.hypot(l[2][0] - l[0][0], l[2][1] - l[0][1]), t = soft$1(((x - l[1][0]) * (l[2][0] - l[0][0]) + (y - l[1][1]) * (l[2][1] - l[0][1])) / long / .07 + .5);
+		return [[first, 1 - t], [first + 1, t]];
+	};
+	if (layer === 4) return two(b.near.arm, 3);
+	if (layer === 0 || layer === 5) return two(b.far.arm, 5);
+	if (layer !== 3) {
+		const l = layer === 2 ? b.near.leg : b.far.leg, i = layer === 2 ? 7 : 10, [[, u], [, d]] = two(l, i), t = soft$1((y - l[2][1]) / .035 + .5);
+		return [
+			[i, u],
+			[i + 1, d * (1 - t)],
+			[i + 2, d * t]
+		];
+	}
+	const u = (b.hip[1] - y) / (b.hip[1] - b.neck[1]), chest = soft$1((u - .1) / .5), head = soft$1((u - .96) / .14) * soft$1((.19 - Math.abs(x - b.neck[0])) / .05);
+	return [
+		[0, 1 - chest],
+		[1, chest * (1 - head)],
+		[2, chest * head]
+	];
+}
+var VERT$1 = `#version 300 es
+in vec2 at, uv, cut; out vec2 u, c;
+void main() { u = uv; c = cut; gl_Position = vec4(at.x * 2. - 1., 1. - at.y * 2., 0., 1.); }`;
+var FRAG$1 = `#version 300 es
+precision mediump float; uniform sampler2D img, mask; uniform vec4 tint; uniform float dark; in vec2 u, c; out vec4 o;
+void main() { vec4 p = mix(texture(img, u), tint, tint.a > 0. ? 1. : 0.); if (c.x >= 0.) p *= texture(mask, c).r; o = vec4(p.rgb * (1. - dark), p.a); }`;
+/** WebGL을 못 쓰는 기기면 null */
+function stage(dolls) {
+	const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", {
+		alpha: true,
+		antialias: true
+	});
+	if (!gl) return null;
+	const unit = dolls.length > 2 ? 330 : 512, w = Math.round(VIEW.w * unit / 4) * 4, h = Math.round(VIEW.h * unit / 4) * 4;
+	canvas.width = w * dolls.length;
+	canvas.height = h * 1.25;
+	const program = gl.createProgram();
+	for (const [kind, text] of [[gl.VERTEX_SHADER, VERT$1], [gl.FRAGMENT_SHADER, FRAG$1]]) {
+		const s = gl.createShader(kind);
+		gl.shaderSource(s, text);
+		gl.compileShader(s);
+		gl.attachShader(program, s);
+	}
+	gl.linkProgram(program);
+	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+		console.error(gl.getProgramInfoLog(program));
+		return null;
+	}
+	gl.useProgram(program);
+	const buffer = gl.createBuffer();
+	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+	[
+		"at",
+		"uv",
+		"cut"
+	].forEach((n, i) => {
+		const l = gl.getAttribLocation(program, n);
+		gl.enableVertexAttribArray(l);
+		gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 24, i * 8);
+	});
+	const U = (n) => gl.getUniformLocation(program, n), tint = U("tint"), dark = U("dark");
+	gl.uniform1i(U("img"), 0);
+	gl.uniform1i(U("mask"), 1);
+	gl.enable(gl.BLEND);
+	gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+	const made = /* @__PURE__ */ new Map();
+	const smooth = (mips) => {
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+		if (mips) gl.generateMipmap(gl.TEXTURE_2D);
+	};
+	const picture = (i) => {
+		let t = made.get(i);
+		if (!t) {
+			t = gl.createTexture();
+			made.set(i, t);
+			gl.bindTexture(gl.TEXTURE_2D, t);
+			gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+			if (i.naturalWidth) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i);
+			else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, /* @__PURE__ */ new Uint8Array(4));
+			gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+			smooth(true);
+		}
+		return t;
+	};
+	const all = dolls.map((d) => {
+		const pixels = new Uint8Array(960 * MASK);
+		for (let y = 0; y < MASK; y++) for (let x = 0; x < MASK; x++) cut(d.bones, (x + .5) / MASK, (y + .5) / MASK).forEach((v, l) => {
+			pixels[y * MASK * LAYERS + l * MASK + x] = v * 255;
+		});
+		const tex = picture(d.img), armsTex = picture(d.arms), mask = gl.createTexture();
+		gl.bindTexture(gl.TEXTURE_2D, mask);
+		gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 960, MASK, 0, gl.RED, gl.UNSIGNED_BYTE, pixels);
+		smooth(false);
+		const spots = [], weights = [], parts = [], cx = d.cell % 3, cy = Math.floor(d.cell / 3);
+		for (let layer = 0; layer < LAYERS; layer++) {
+			const from = weights.length;
+			for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+				let most = 0;
+				for (let y = Math.floor(j / GRID * MASK) - 1; y <= (j + 1) / GRID * MASK; y++) for (let x = Math.floor(i / GRID * MASK) - 1; x <= (i + 1) / GRID * MASK; x++) if (x >= 0 && y >= 0 && x < MASK && y < MASK) most = Math.max(most, pixels[y * MASK * LAYERS + layer * MASK + x]);
+				if (most > 3) for (const [a, b] of [
+					[0, 0],
+					[1, 0],
+					[0, 1],
+					[1, 0],
+					[1, 1],
+					[0, 1]
+				]) {
+					const x = (i + a) / GRID, y = (j + b) / GRID;
+					spots.push(x, y, (cx + x) / 3, (cy + y) / 2, (layer + Math.max(.004, Math.min(.996, x))) / LAYERS, y);
+					weights.push(follow(d.bones, layer, x, y));
+				}
+			}
+			parts.push({
+				layer,
+				from,
+				count: weights.length - from
+			});
+		}
+		return {
+			...d,
+			tex,
+			armsTex,
+			mask,
+			spots: new Float32Array(spots),
+			parts,
+			weights
+		};
+	});
+	const draw = (poses, t) => {
+		gl.viewport(0, 0, canvas.width, canvas.height);
+		gl.clearColor(0, 0, 0, 0);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		return all.map((d, n) => {
+			const p = poses[n], s = solve(d.bones, p, d.classId), arms = ARMS[d.classId] ?? ARMS.sword, tall = d.bones.foot - d.bones.top[1], put = new Float32Array(d.spots);
+			const view = (x, y) => [(x - VIEW.x) / VIEW.w, (y - VIEW.y) / VIEW.h];
+			d.weights.forEach((l, i) => {
+				const x = d.spots[i * 6], y = d.spots[i * 6 + 1];
+				let px = 0, py = 0;
+				for (const [b, k] of l) if (k) {
+					const q = apply(s.bones[b], x, y);
+					px += q[0] * k;
+					py += q[1] * k;
+				}
+				const loose = l.length === 3 && l[0][0] === 0 ? Math.max(0, seg(x, y, d.bones.neck, d.bones.hip) - .13) : 0;
+				const v = view(px + Math.sin(t * 3.1 + y * 9) * loose * .1 - p.x * loose * .25, py + Math.sin(t * 2.3 + x * 7) * loose * .07);
+				put[i * 6] = v[0];
+				put[i * 6 + 1] = v[1];
+			});
+			const quad = (a, b, half, box, flip = false) => {
+				const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / long * half * (flip ? -1 : 1), ny = (b[0] - a[0]) / long * half * (flip ? -1 : 1);
+				return [
+					[
+						a,
+						-1,
+						0,
+						0
+					],
+					[
+						b,
+						-1,
+						1,
+						0
+					],
+					[
+						a,
+						1,
+						0,
+						1
+					],
+					[
+						b,
+						-1,
+						1,
+						0
+					],
+					[
+						b,
+						1,
+						1,
+						1
+					],
+					[
+						a,
+						1,
+						0,
+						1
+					]
+				].flatMap(([q, k, u, v]) => {
+					const [x, y] = q;
+					return [
+						...view(x + nx * k, y + ny * k),
+						box[0] + u * box[2],
+						box[1] + v * box[3],
+						-1,
+						-1
+					];
+				});
+			};
+			const row = Math.max(0, KINDS.indexOf(d.classId)), bow = !!arms.left, weapon = bow ? [] : quad(s.butt, s.tip, arms.long * tall / 4, [
+				0,
+				(row + .004) / 9,
+				1,
+				.992 / 9
+			]), lines = [];
+			if (bow) {
+				const long = arms.long * tall, c = Math.cos(s.aim), i = Math.sin(s.aim), bent = Math.min(1, p.pull);
+				const on = (x, y) => {
+					const k = (x - 256) / 256, along = k / 2 * long * (1 - .07 * bent * k * k), front = ((y - 176) / 512 - .07 * bent * k * k) * long;
+					return [s.hand[0] + i * along + c * front, s.hand[1] - c * along + i * front];
+				};
+				for (let n = 0; n < 16; n++) for (const [x, y] of [
+					[0, 1],
+					[1, 1],
+					[0, 255],
+					[1, 1],
+					[1, 255],
+					[0, 255]
+				]) {
+					const px = (n + x) * 32;
+					weapon.push(...view(...on(px, y)), px / 512, (row + y / 256) / 9, -1, -1);
+				}
+				const u = on(...d.nock), v = on(512 - d.nock[0], d.nock[1]), rest = [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2], k = Math.min(1, p.pull * 1.4), nock = [rest[0] + (s.other[0] - rest[0]) * k, rest[1] + (s.other[1] - rest[1]) * k];
+				lines.push(...quad(u, nock, .0026, [
+					0,
+					0,
+					0,
+					0
+				]), ...quad(nock, v, .0026, [
+					0,
+					0,
+					0,
+					0
+				]));
+				if (p.pull > .3) lines.push(...quad(nock, [s.hand[0] + c * .1, s.hand[1] + i * .1], .0042, [
+					0,
+					0,
+					0,
+					0
+				]));
+			}
+			for (const [vx, vy, vw, vh, black] of [[
+				n * w,
+				h / 4,
+				w,
+				h,
+				0
+			], [
+				n * w / 4,
+				0,
+				w / 4,
+				h / 4,
+				1
+			]]) {
+				gl.viewport(vx, vy, vw, vh);
+				gl.uniform1f(dark, black);
+				gl.activeTexture(gl.TEXTURE1);
+				gl.bindTexture(gl.TEXTURE_2D, d.mask);
+				gl.activeTexture(gl.TEXTURE0);
+				const body = (...layers) => {
+					gl.bindTexture(gl.TEXTURE_2D, d.tex);
+					gl.uniform4f(tint, 0, 0, 0, 0);
+					gl.bufferData(gl.ARRAY_BUFFER, put, gl.DYNAMIC_DRAW);
+					for (const l of layers) gl.drawArrays(gl.TRIANGLES, d.parts[l].from, d.parts[l].count);
+				};
+				const arm = () => {
+					gl.bindTexture(gl.TEXTURE_2D, d.armsTex);
+					gl.uniform4f(tint, 0, 0, 0, 0);
+					gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(weapon), gl.DYNAMIC_DRAW);
+					gl.drawArrays(gl.TRIANGLES, 0, weapon.length / 6);
+					if (lines.length) {
+						gl.uniform4f(tint, .86, .82, .7, 1);
+						gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.DYNAMIC_DRAW);
+						gl.drawArrays(gl.TRIANGLES, 0, lines.length / 6);
+					}
+				};
+				if (bow) {
+					arm();
+					body(0, 1, 2, 3, 4);
+				} else {
+					body(0, 1, 2, 3);
+					arm();
+					if (p.grip > .5) body(5);
+					body(4);
+				}
+			}
+			return s;
+		});
+	};
+	return {
+		canvas,
+		draw,
+		w,
+		h,
+		close: () => gl.getExtension("WEBGL_lose_context")?.loseContext()
+	};
 }
 // src/ui/ground.ts
 /** 땅마다: [그림 번호, 폭(px), 몫, 바람에 흔들리는 정도(0~1)]들, 빽빽함(0~1). 그림은 o-<땅>-<번호>.webp다: 1~3과 8 나무, 4 절벽, 5 바위, 6 잔돌, 7 덤불 */
@@ -19329,7 +26875,7 @@ var hash = (x, y, n) => {
 	return ((v ^ v >>> 16) >>> 0) / 4294967296;
 };
 /** 부드럽게 이어지는 무작위 값(0~1). side: 얼룩 하나의 크기(px) */
-var soft$1 = (x, y, side, n) => {
+var soft = (x, y, side, n) => {
 	const u = x / side, v = y / side, i = Math.floor(u), j = Math.floor(v), a = (u - i) ** 2 * (3 - 2 * (u - i)), b = (v - j) ** 2 * (3 - 2 * (v - j));
 	return (hash(i, j, n) * (1 - a) + hash(i + 1, j, n) * a) * (1 - b) + (hash(i, j + 1, n) * (1 - a) + hash(i + 1, j + 1, n) * a) * b;
 };
@@ -19390,8 +26936,8 @@ function survey(spots, width, height) {
 	const cell = (x, y) => Math.max(0, Math.min(h - 1, Math.round(y / 20))) * w + Math.max(0, Math.min(w - 1, Math.round(x / 20))), near = (x, y) => far[cell(x, y)];
 	each(0, 0, width, height, (i, x, y) => {
 		const rim = Math.min(x, y, width - x, height - y);
-		data[i * 4] = rim > 1300 ? 400 : Math.min(400, rim - 70 - 1100 * soft$1(x, y, 1500, 1) ** 2 - 120 * (soft$1(x, y, 300, 2) - .5));
-		data[i * 4 + 1] = soft$1(x, y, 900, 3) * .55 + soft$1(x, y, 380, 4) * .3 + soft$1(x, y, 150, 5) * .15;
+		data[i * 4] = rim > 1300 ? 400 : Math.min(400, rim - 70 - 1100 * soft(x, y, 1500, 1) ** 2 - 120 * (soft(x, y, 300, 2) - .5));
+		data[i * 4 + 1] = soft(x, y, 900, 3) * .55 + soft(x, y, 380, 4) * .3 + soft(x, y, 150, 5) * .15;
 	});
 	const wet = (i, d, fx, fy) => {
 		if (d < data[i * 4]) {
@@ -19413,7 +26959,7 @@ function survey(spots, width, height) {
 				cy = y;
 			}
 		}
-		each(cx - big * 2, cy - big * 2, cx + big * 2, cy + big * 2, (i, x, y) => wet(i, Math.hypot(x - cx, (y - cy) / tall) - big * (.55 + .9 * soft$1(x, y, 260, 6)), .12, .05));
+		each(cx - big * 2, cy - big * 2, cx + big * 2, cy + big * 2, (i, x, y) => wet(i, Math.hypot(x - cx, (y - cy) / tall) - big * (.55 + .9 * soft(x, y, 260, 6)), .12, .05));
 	}
 	const flip = (l) => l.map(([x, y]) => [y, x]), down = (from, by) => flip(riverLine((x, y) => near(y, x), height, width, (t) => from + by * t));
 	for (const line of [
@@ -19424,11 +26970,11 @@ function survey(spots, width, height) {
 		const [ax, ay] = line[n], [bx, by] = line[n + 1], dx = bx - ax, dy = by - ay, long = Math.hypot(dx, dy) || 1;
 		each(Math.min(ax, bx) - 260, Math.min(ay, by) - 260, Math.max(ax, bx) + 260, Math.max(ay, by) + 260, (i, x, y) => {
 			const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / long ** 2));
-			wet(i, Math.hypot(x - ax - dx * t, y - ay - dy * t) - 24 - 34 * soft$1(x, y, 420, 7), dx / long, dy / long);
+			wet(i, Math.hypot(x - ax - dx * t, y - ay - dy * t) - 24 - 34 * soft(x, y, 420, 7), dx / long, dy / long);
 		});
 	}
 	for (let i = 0; i < size; i++) {
-		const a = data[i * 4], b = 95 + 70 * soft$1(i % w * 20, Math.floor(i / w) * 20, 130, 9) - far[i], k = Math.max(0, 1 - Math.abs(a - b) / 90), d = Math.max(a, b) + k * k * 22;
+		const a = data[i * 4], b = 95 + 70 * soft(i % w * 20, Math.floor(i / w) * 20, 130, 9) - far[i], k = Math.max(0, 1 - Math.abs(a - b) / 90), d = Math.max(a, b) + k * k * 22;
 		data[i * 4] = d;
 		data[i * 4 + 1] = .5 + (data[i * 4 + 1] - .5) * Math.max(0, Math.min(1, (Math.min(d, far[i] - 30) + 10) / 170));
 	}
@@ -19453,7 +26999,7 @@ function yard(river, half, dry, width, height, reach) {
 	}
 	big = Math.min(190, big - 60);
 	for (let i = 0; i < w * h; i++) {
-		const x = i % w * 20, y = Math.floor(i / w) * 20, still = big > 60 ? Math.hypot(x - lake[0], (y - lake[1]) / .72) - big * (.6 + .6 * soft$1(x, y, 190, 6)) : 400;
+		const x = i % w * 20, y = Math.floor(i / w) * 20, still = big > 60 ? Math.hypot(x - lake[0], (y - lake[1]) / .72) - big * (.6 + .6 * soft(x, y, 190, 6)) : 400;
 		let far = 400, fx = 0, fy = 0;
 		for (let n = 0; n + 1 < river.length; n++) {
 			const [ax, ay] = river[n], dx = river[n + 1][0] - ax, dy = river[n + 1][1] - ay, long = Math.hypot(dx, dy) || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / long ** 2)), d = Math.hypot(x - ax - dx * t, y - ay - dy * t) - half;
@@ -19465,7 +27011,7 @@ function yard(river, half, dry, width, height, reach) {
 		}
 		data.set([
 			Math.min(far, still),
-			.5 + (soft$1(x, y, 500, 3) * .6 + soft$1(x, y, 210, 4) * .4 - .5) * Math.min(1, near(x, y, dry) / 200),
+			.5 + (soft(x, y, 500, 3) * .6 + soft(x, y, 210, 4) * .4 - .5) * Math.min(1, near(x, y, dry) / 200),
 			...still < far ? [.12, .05] : [fx, fy]
 		], i * 4);
 	}
@@ -19482,7 +27028,7 @@ function groves(x0, y0, x1, y1, landAt, spots, water) {
 	for (let j = Math.floor(y0 / GY); j * GY < y1; j++) for (let i = Math.floor(x0 / GX); i * GX < x1; i++) {
 		const x = (i + .1 + hash(i, j, 0) * .8) * GX, y = (j + .1 + hash(i, j, 1) * .8) * GY;
 		if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
-		const land = landAt(x, y), w = WILDS[land], d = water(x, y), shore = d < 46, wood = Math.max(0, soft$1(x, y, 420, 8) * 3.4 - 1.7);
+		const land = landAt(x, y), w = WILDS[land], d = water(x, y), shore = d < 46, wood = Math.max(0, soft(x, y, 420, 8) * 3.4 - 1.7);
 		if (d < 16 || hash(i, j, 2) > (shore ? .14 : w.dense * wood + .012)) continue;
 		const kinds = shore ? w.kinds.filter((k) => k[0] > 4 && k[0] < 8) : w.kinds;
 		let roll = hash(i, j, 4) * kinds.reduce((n, k) => n + k[2], 0);
@@ -19613,9 +27159,9 @@ function posed(at, t, tall, deep = 4) {
 	const f = at(t), from = t - f.since - .01;
 	return stance(f, from > 0 && deep ? nearest(posed(at, from, tall, deep - 1)) : 0, tall);
 }
-var VERT$1 = `#version 300 es
+var VERT = `#version 300 es
 in vec2 at; out vec2 u; void main() { u = vec2(at.x, 1. - at.y); gl_Position = vec4(at * 2. - 1., 0., 1.); }`;
-var FRAG$1 = `#version 300 es
+var FRAG = `#version 300 es
 precision highp float; uniform sampler2D img, flow; uniform vec2 a, b; uniform float k, row, dark; in vec2 u; out vec4 o;
 vec4 pose(vec2 c, vec2 p) { return texture(img, (c + clamp(p, .003, .997)) / vec2(4., 2.)); }
 void main() {
@@ -19632,7 +27178,7 @@ function pack(list, slots = list.length) {
 	canvas.width = w * slots;
 	canvas.height = h * 1.25;
 	const program = gl.createProgram();
-	for (const [kind, text] of [[gl.VERTEX_SHADER, VERT$1], [gl.FRAGMENT_SHADER, FRAG$1]]) {
+	for (const [kind, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]]) {
 		const s = gl.createShader(kind);
 		gl.shaderSource(s, text);
 		gl.compileShader(s);
@@ -19799,7 +27345,7 @@ var sheet = (w, h) => {
 	return [c, c.getContext("2d")];
 };
 var cache = /* @__PURE__ */ new Map();
-var load$1 = (src) => {
+var load = (src) => {
 	let p = cache.get(src);
 	if (!p) {
 		p = new Promise((done) => {
@@ -19927,7 +27473,7 @@ function Herd() {
 			const all = [...root.querySelectorAll("canvas.live")], used = new Set(all.map((c) => c.dataset.art));
 			for (const art of used) if (!bodies.has(art)) {
 				bodies.set(art, null);
-				Promise.all([load$1(`a-${art}.webp`), load$1(`f-${art}.png`)]).then(([img, flow]) => {
+				Promise.all([load(`a-${art}.webp`), load(`f-${art}.png`)]).then(([img, flow]) => {
 					if (img && flow && !gone) bodies.set(art, {
 						img,
 						flow,
@@ -20279,7 +27825,7 @@ function painter() {
 			].forEach((n, i) => gl.uniform1i(at(p, n), i));
 		}
 		if (last) me.world(...last);
-		const grounds = await Promise.all(LANDS$1.flatMap((n) => [load$1(`g-${n}.jpg`), load$1(`g-${n}-2.jpg`)])), arts = await Promise.all(LANDS$1.flatMap((l) => Array.from({ length: CELLS }, async (_, n) => [`${l}-${n + 1}`, await load$1(`o-${l}-${n + 1}.webp`)])));
+		const grounds = await Promise.all(LANDS$1.flatMap((n) => [load(`g-${n}.jpg`), load(`g-${n}-2.jpg`)])), arts = await Promise.all(LANDS$1.flatMap((l) => Array.from({ length: CELLS }, async (_, n) => [`${l}-${n + 1}`, await load(`o-${l}-${n + 1}.webp`)])));
 		if (gl.isContextLost()) return;
 		gl.activeTexture(gl.TEXTURE1);
 		grounds.forEach((i, n) => {
@@ -20870,7 +28416,7 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 								disabled: h.cityId !== null,
 								"aria-label": `${h.name}, ${heroDoing(state, h)}`,
 								onClick: () => {
-									if (!drag.current?.moved) onHero(h, true);
+									if (!drag.current?.moved) onHero(h);
 								},
 								className: `marker${h.id === heroId ? " chosen" : ""}${going ? " riding" : ""}`,
 								style: {
@@ -20906,33 +28452,6 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 					]
 				})
 			}),
-			/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
-				className: "party",
-				"aria-label": "영웅창",
-				children: heroes.map((h) => /* @__PURE__ */ import_jsx_runtime.jsx("li", {
-					className: flash[h.id] ? "up" : "",
-					children: /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
-						className: `g${h.grade}`,
-						"aria-pressed": h.id === heroId,
-						"aria-label": `${h.name} 레벨 ${h.level}, ${heroDoing(state, h)}`,
-						onClick: () => onHero(h, false),
-						children: [
-							flash[h.id] && /* @__PURE__ */ import_jsx_runtime.jsx("i", { className: "burst" }),
-							/* @__PURE__ */ import_jsx_runtime.jsx("img", {
-								src: face(h),
-								alt: ""
-							}),
-							/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: h.level }),
-							/* @__PURE__ */ import_jsx_runtime.jsx("progress", {
-								max: xpNeeded(CONTENT, h.level),
-								value: h.level >= CONTENT.rules.heroMaxLevel ? xpNeeded(CONTENT, h.level) : h.xp,
-								"aria-hidden": "true"
-							}),
-							/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: h.cityId !== null ? h.name : Object.values(state.armies).some((a) => a.heroId === h.id && a.camped) ? "주둔" : "파견" })
-						]
-					})
-				}, h.id))
-			}),
 			/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 				className: `zone${night ? " night" : ""}`,
 				children: [
@@ -20962,6 +28481,211 @@ function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpen, onCl
 		]
 	});
 }
+// src/ui/HeroPage.tsx
+/** 되풀이하는 몸짓: [시작하는 때, 길이(초), 몸짓]. 사이에는 숨을 쉬며 서 있다 */
+var SHOW = [
+	[
+		1.6,
+		1.5,
+		"hit"
+	],
+	[
+		5,
+		2,
+		"combo"
+	],
+	[
+		9,
+		.6,
+		"block"
+	],
+	[
+		11.4,
+		1.3,
+		"roar"
+	]
+], ROUND = 14;
+function actAt(t) {
+	const now = (t % ROUND + ROUND) % ROUND, [at, long, kind] = SHOW.find(([at, long]) => now >= at && now < at + long) ?? [
+		0,
+		1,
+		null
+	];
+	return !kind ? { kind: "idle" } : kind === "hit" || kind === "combo" ? {
+		kind: "attack",
+		f: (now - at) / long,
+		combo: kind === "combo"
+	} : {
+		kind,
+		since: now - at
+	};
+}
+/** 전신이 무기를 들고 움직인다. 누르면 바로 공격한다 */
+function Figure({ hero, arms }) {
+	const canvas = import_react.useRef(null), skip = import_react.useRef(0), { raceId, sex, face, classId } = hero;
+	import_react.useEffect(() => {
+		let alive = true, frame = 0, dolls = null;
+		const c = canvas.current, g = c.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+		const draw = (doll, t) => {
+			const dpr = Math.min(2.5, devicePixelRatio), W = c.clientWidth, H = c.clientHeight, { bones: b, img, cell } = doll;
+			if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) {
+				c.width = Math.round(W * dpr);
+				c.height = Math.round(H * dpr);
+			}
+			const k = Math.min(H * .6, W * 1.02) / (b.foot - b.top[1]), x = W * .26, y = H * .9;
+			g.setTransform(dpr, 0, 0, dpr, 0, 0);
+			g.clearRect(0, 0, W, H);
+			g.fillStyle = "#0008";
+			g.beginPath();
+			g.ellipse(x, y, k * .24, k * .035, 0, 0, 7);
+			g.fill();
+			if (!dolls) {
+				const w = img.naturalWidth / 3, h = img.naturalHeight / 2;
+				if (w) g.drawImage(img, cell % 3 * w, Math.floor(cell / 3) * h, w, h, x - b.hip[0] * k, y - b.foot * k, k, k);
+				return;
+			}
+			dolls.draw([blend([
+				0,
+				.03,
+				.06,
+				.09,
+				.12
+			].map((d) => pose(arms, actAt(t - d), t - d)))], t);
+			g.drawImage(dolls.canvas, 0, 0, dolls.w, dolls.h, x + (VIEW.x - b.hip[0]) * k, y + (VIEW.y - b.foot) * k, VIEW.w * k, VIEW.h * k);
+		};
+		dollOf({
+			raceId,
+			sex,
+			face,
+			classId,
+			arms
+		}).then((doll) => {
+			if (!alive) return;
+			dolls = stage([doll]);
+			if (still) return draw(doll, 0);
+			const loop = (at) => {
+				if (!alive) return;
+				draw(doll, at / 1e3 + skip.current);
+				frame = requestAnimationFrame(loop);
+			};
+			frame = requestAnimationFrame(loop);
+		});
+		return () => {
+			alive = false;
+			cancelAnimationFrame(frame);
+			dolls?.close();
+		};
+	}, [
+		raceId,
+		sex,
+		face,
+		classId,
+		arms
+	]);
+	return /* @__PURE__ */ import_jsx_runtime.jsx("canvas", {
+		ref: canvas,
+		role: "img",
+		"aria-label": `${hero.name}의 모습`,
+		onClick: () => {
+			const t = performance.now() / 1e3;
+			skip.current = (Math.random() < .5 ? SHOW[0][0] : SHOW[1][0]) - t % ROUND;
+		}
+	});
+}
+/** onFind: 월드맵에서 이 영웅이 있는 곳으로 간다 */
+function HeroPage({ state, hero, game, onClose, onFind }) {
+	const ref = import_react.useRef(null);
+	import_react.useEffect(() => {
+		const d = ref.current;
+		if (!d.open) d.showModal();
+	}, []);
+	const army = Object.values(state.armies).find((a) => a.heroId === hero.id), worn = gear(state, CONTENT, hero.id), stats = heroStats(CONTENT, hero, worn), power = heroPower(CONTENT, hero, worn);
+	const arms = CONTENT.classes.find((c) => c.id === armsOf$1(state, CONTENT, hero)), need = xpNeeded(CONTENT, hero.level), top = hero.level >= CONTENT.rules.heroMaxLevel;
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("dialog", {
+		ref,
+		className: `heropage g${hero.grade}`,
+		"aria-label": hero.name,
+		onClose,
+		style: { backgroundImage: `linear-gradient(#0b0f0c99, #0b0f0c33 30%, #0b0f0cd9 78%), url(bg-siege-${hero.raceId}.jpg)` },
+		children: [
+			/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+				className: "title",
+				children: [/* @__PURE__ */ import_jsx_runtime.jsxs("h2", { children: [
+					/* @__PURE__ */ import_jsx_runtime.jsx("span", {
+						className: "grade",
+						children: gradeOf(CONTENT, hero).name
+					}),
+					" ",
+					hero.name,
+					" ",
+					/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: nationOf(hero.name) })
+				] }), /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+					onClick: onClose,
+					children: "닫기"
+				})]
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+				className: "stand",
+				children: [/* @__PURE__ */ import_jsx_runtime.jsx(Figure, {
+					hero,
+					arms: arms.id
+				}), /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+					className: "facts",
+					children: [
+						/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
+							/* @__PURE__ */ import_jsx_runtime.jsxs("b", { children: ["Lv.", hero.level] }),
+							" ",
+							classOf(CONTENT, hero).name,
+							/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+								arms.weapon,
+								" · ",
+								roleOf(CONTENT, hero).name
+							] })
+						] }),
+						/* @__PURE__ */ import_jsx_runtime.jsx("progress", {
+							max: need,
+							value: top ? need : hero.xp,
+							"aria-label": "경험치"
+						}),
+						/* @__PURE__ */ import_jsx_runtime.jsxs("dl", { children: [
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("dt", { children: "전투력" }), /* @__PURE__ */ import_jsx_runtime.jsx("dd", { children: num(power.attack + power.defense) })] }),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("dt", { children: "공격" }), /* @__PURE__ */ import_jsx_runtime.jsx("dd", { children: num(power.attack) })] }),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("dt", { children: "방어·HP" }), /* @__PURE__ */ import_jsx_runtime.jsx("dd", { children: num(power.defense) })] }),
+							/* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("dt", { children: "병력 한도" }), /* @__PURE__ */ import_jsx_runtime.jsx("dd", { children: num(troopCap(state, CONTENT, hero)) })] }),
+							STATS$1.map((s) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("dt", { children: STAT[s] }), /* @__PURE__ */ import_jsx_runtime.jsx("dd", { children: stats[s] })] }, s))
+						] }),
+						/* @__PURE__ */ import_jsx_runtime.jsx(Gear, {
+							state,
+							hero,
+							game
+						})
+					]
+				})]
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+				className: "more",
+				children: [
+					/* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+						className: "row2",
+						children: [/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: heroDoing(state, hero) }), onFind && /* @__PURE__ */ import_jsx_runtime.jsx("button", {
+							onClick: onFind,
+							children: "월드맵에서 보기"
+						})]
+					}),
+					/* @__PURE__ */ import_jsx_runtime.jsx(Perks, {
+						state,
+						hero
+					}),
+					army && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "함께 다니는 병력" }), /* @__PURE__ */ import_jsx_runtime.jsx(Troops, {
+						troops: army.troops,
+						race: armyRace(state, army)
+					})] })
+				]
+			})
+		]
+	});
+}
 // src/ui/Heroes.tsx
 var STAT = {
 	str: "힘",
@@ -20978,6 +28702,29 @@ var WORK = {
 };
 /** 영웅의 얼굴 그림. 0번은 번호가 없다 */
 var face = (h) => `h-${h.raceId}-${h.sex}${h.face ? `-${h.face}` : ""}.webp`;
+/** 병력과 유형의 효과, 장비의 옵션, 경험치 */
+function Perks({ state, hero }) {
+	const job = classOf(CONTENT, hero), role = roleOf(CONTENT, hero), worn = gear(state, CONTENT, hero.id);
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+		"병력 효과: ",
+		effectText(job.effects),
+		/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
+		CONTENT.options.some((o) => !(o.id in STAT) && worn[o.id]) && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
+			"장비 옵션: ",
+			CONTENT.options.filter((o) => !(o.id in STAT) && worn[o.id]).map((o) => `${o.name} +${worn[o.id]}${o.unit}`).join(" · "),
+			/* @__PURE__ */ import_jsx_runtime.jsx("br", {})
+		] }),
+		role.name,
+		": ",
+		Object.keys(role.effects).map((k) => `${WORK[k]} +${roleStat(CONTENT, hero, k)}%`).join(" · "),
+		"ownerId" in hero && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
+			/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
+			hero.level >= CONTENT.rules.heroMaxLevel ? "최고 레벨" : `경험치 ${num(hero.xp)}/${num(xpNeeded(CONTENT, hero.level))}`,
+			" · 레벨마다 능력치 합 +",
+			gradeOf(CONTENT, hero).perLevel
+		] })
+	] });
+}
 /** 영웅 한 명의 모든 정보. children: 고르거나 고용하는 버튼 */
 function Hero({ state, hero, children }) {
 	const job = classOf(CONTENT, hero), arms = CONTENT.classes.find((c) => c.id === armsOf$1(state, CONTENT, hero)), role = roleOf(CONTENT, hero), worn = gear(state, CONTENT, hero.id), stats = heroStats(CONTENT, hero, worn), power = heroPower(CONTENT, hero, worn);
@@ -21034,61 +28781,41 @@ function Hero({ state, hero, children }) {
 				] })
 			] }),
 			/* @__PURE__ */ import_jsx_runtime.jsx("dl", { children: STATS$1.map((s) => /* @__PURE__ */ import_jsx_runtime.jsxs("div", { children: [/* @__PURE__ */ import_jsx_runtime.jsx("dt", { children: STAT[s] }), /* @__PURE__ */ import_jsx_runtime.jsx("dd", { children: stats[s] })] }, s)) }),
-			/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
-				"병력 효과: ",
-				effectText(job.effects),
-				/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
-				CONTENT.options.some((o) => !(o.id in STAT) && worn[o.id]) && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
-					"장비 옵션: ",
-					CONTENT.options.filter((o) => !(o.id in STAT) && worn[o.id]).map((o) => `${o.name} +${worn[o.id]}${o.unit}`).join(" · "),
-					/* @__PURE__ */ import_jsx_runtime.jsx("br", {})
-				] }),
-				role.name,
-				": ",
-				Object.keys(role.effects).map((k) => `${WORK[k]} +${roleStat(CONTENT, hero, k)}%`).join(" · "),
-				"ownerId" in hero && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
-					/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
-					hero.level >= CONTENT.rules.heroMaxLevel ? "최고 레벨" : `경험치 ${num(hero.xp)}/${num(xpNeeded(CONTENT, hero.level))}`,
-					" · 레벨마다 능력치 합 +",
-					gradeOf(CONTENT, hero).perLevel
-				] })
-			] }),
+			/* @__PURE__ */ import_jsx_runtime.jsx(Perks, {
+				state,
+				hero
+			}),
 			children
 		]
 	});
 }
-/** 영웅 한 명의 상태. 성 밖에 있으면 함께 다니는 병력도 보인다. 영웅 탭과 월드맵에서 함께 쓴다 */
-function HeroDetail({ state, hero, game }) {
-	const army = Object.values(state.armies).find((a) => a.heroId === hero.id);
-	return /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
-		/* @__PURE__ */ import_jsx_runtime.jsxs("p", {
-			className: "doing",
+/** 내 모든 영웅을 나라마다 나란히 늘어놓는다 */
+function Hall({ state, onPick }) {
+	const heroes = Object.values(state.heroes).filter((h) => h.ownerId === state.playerFactionId).sort((a, b) => b.grade - a.grade || b.level - a.level);
+	if (!heroes.length) return /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: "아직 영웅이 없습니다. 성의 선술집에서 고용하세요." });
+	return [...Object.keys(NATIONS), nationOf("")].map((n) => [n, heroes.filter((h) => nationOf(h.name) === n)]).filter(([, list]) => list.length).map(([n, list]) => /* @__PURE__ */ import_jsx_runtime.jsxs("section", { children: [/* @__PURE__ */ import_jsx_runtime.jsxs("h3", { children: [
+		n,
+		" ",
+		/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [list.length, "명"] })
+	] }), /* @__PURE__ */ import_jsx_runtime.jsx("ul", {
+		className: "hall",
+		children: list.map((h) => /* @__PURE__ */ import_jsx_runtime.jsx("li", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+			className: `g${h.grade}`,
+			onClick: () => onPick(h),
 			children: [
-				/* @__PURE__ */ import_jsx_runtime.jsx(Vital, {
-					state,
-					hero
+				/* @__PURE__ */ import_jsx_runtime.jsx("img", {
+					src: face(h),
+					alt: gradeOf(CONTENT, h).name
 				}),
-				/* @__PURE__ */ import_jsx_runtime.jsx("br", {}),
-				/* @__PURE__ */ import_jsx_runtime.jsx("small", { children: heroDoing(state, hero) })
+				/* @__PURE__ */ import_jsx_runtime.jsx("b", { children: h.name }),
+				/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: ["Lv.", h.level] }),
+				/* @__PURE__ */ import_jsx_runtime.jsx("small", {
+					className: h.cityId === null ? "away" : "ready",
+					children: h.cityId !== null ? state.cities[h.cityId].name : Object.values(state.armies).some((a) => a.heroId === h.id && a.camped) ? "주둔" : "파견"
+				})
 			]
-		}),
-		/* @__PURE__ */ import_jsx_runtime.jsx("ul", {
-			className: "heroes",
-			children: /* @__PURE__ */ import_jsx_runtime.jsx(Hero, {
-				state,
-				hero
-			})
-		}),
-		/* @__PURE__ */ import_jsx_runtime.jsx(Gear, {
-			state,
-			hero,
-			game
-		}),
-		army && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: "함께 다니는 병력" }), /* @__PURE__ */ import_jsx_runtime.jsx(Troops, {
-			troops: army.troops,
-			race: armyRace(state, army)
-		})] })
-	] });
+		}) }, h.id))
+	})] }, n));
 }
 /** HP는 전투에서 영웅이 버티는 힘(방어)이다. 전투력은 영웅 혼자의 공격과 방어의 합 */
 function Vital({ state, hero }) {
@@ -21162,15 +28889,12 @@ function Roster({ state, city, game }) {
 			...moment,
 			onClose: () => setMoment(null)
 		}),
-		hero && /* @__PURE__ */ import_jsx_runtime.jsx(Sheet, {
-			title: hero.name,
-			onClose: () => setOpen(null),
-			children: /* @__PURE__ */ import_jsx_runtime.jsx(HeroDetail, {
-				state,
-				hero,
-				game
-			}, hero.id)
-		})
+		hero && /* @__PURE__ */ import_jsx_runtime.jsx(HeroPage, {
+			state,
+			hero,
+			game,
+			onClose: () => setOpen(null)
+		}, hero.id)
 	] });
 }
 function Tavern({ state, city, game }) {
@@ -21751,6 +29475,16 @@ function Train({ state, city, game, buildingId }) {
 	const count = Math.min(wanted, max), block = trainBlock(state, CONTENT, city, unit.id, count);
 	const tasks = cityTasks(state, city.id, "train").filter((t) => laneOf(CONTENT, t) === `train:${buildingId}`);
 	const time = (n) => duration(taskTime(state, CONTENT, city, "train", unit.time * n, buildingId));
+	const moved = CONTENT.units.flatMap((u) => {
+		const next = CONTENT.units.find((x) => x.id === u.next);
+		return u.buildingId === buildingId && city.troops[u.id] && next && next.buildingId !== buildingId && meets(state, CONTENT, city, {
+			type: "age",
+			id: next.ageId
+		}) ? [{
+			u,
+			next
+		}] : [];
+	});
 	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
 		className: "queue",
 		children: [
@@ -21860,6 +29594,28 @@ function Train({ state, city, game, buildingId }) {
 				role: "status",
 				children: block
 			}),
+			olderUnits(CONTENT, unit.id).some((u) => city.troops[u.id]) && /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ import_jsx_runtime.jsx("h3", { children: josa(`옛 병종을 ${unitName(CONTENT, race, unit.id)}(으)로 바꾸기`) }), /* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsx("small", { children: "새로 훈련할 때와의 차액만 냅니다. 인구는 들지 않고, 바꾸는 동안에는 성을 지키거나 출정하지 못합니다." }) })] }),
+			olderUnits(CONTENT, unit.id).filter((u) => city.troops[u.id]).map((u) => /* @__PURE__ */ import_jsx_runtime.jsx(Convert, {
+				state,
+				city,
+				game,
+				from: u.id,
+				to: unit.id
+			}, u.id + unit.id)),
+			moved.map(({ u, next }) => /* @__PURE__ */ import_jsx_runtime.jsxs("p", {
+				className: levelOf(city, next.buildingId) ? "can" : "",
+				children: [
+					unitName(CONTENT, race, u.id),
+					" ",
+					num(city.troops[u.id]),
+					"명은 ",
+					building(next.buildingId).name,
+					levelOf(city, next.buildingId) ? "에서" : "를 지으면 그곳에서",
+					" ",
+					josa(`${unitName(CONTENT, race, next.id)}(으)로`),
+					" 바꿀 수 있습니다."
+				]
+			}, u.id)),
 			/* @__PURE__ */ import_jsx_runtime.jsx("p", { children: /* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
 				"지금 이 성의 병력은 ",
 				num(headcount(city.troops)),
@@ -21867,6 +29623,89 @@ function Train({ state, city, game, buildingId }) {
 				building(buildingId).name,
 				"의 레벨을 올리면 이곳의 훈련이 빨라집니다."
 			] }) })
+		]
+	});
+}
+/** 성에 있는 옛 병종을 다음 시대의 병종으로 바꾼다. 처음에는 가진 자원으로 바꿀 수 있는 만큼 골라 둔다 */
+function Convert({ state, city, game, from, to }) {
+	const [wanted, setWanted] = import_react.useState(1e400);
+	const { cost, time } = convertStep(CONTENT, from, to), held = stock(state, city), name = (id) => unitName(CONTENT, city.raceId, id);
+	const max = Math.floor(Math.min(city.troops[from] ?? 0, ...Object.entries(cost).map(([id, n]) => (held[id] ?? 0) / n))), count = Math.min(wanted, max), block = trainBlock(state, CONTENT, city, to, count, from);
+	return /* @__PURE__ */ import_jsx_runtime.jsxs("div", {
+		className: "convert",
+		children: [
+			/* @__PURE__ */ import_jsx_runtime.jsxs("p", { children: [
+				/* @__PURE__ */ import_jsx_runtime.jsx(Unit, {
+					id: from,
+					race: city.raceId
+				}),
+				/* @__PURE__ */ import_jsx_runtime.jsx("b", {
+					"aria-hidden": "true",
+					children: "→"
+				}),
+				/* @__PURE__ */ import_jsx_runtime.jsx(Unit, {
+					id: to,
+					race: city.raceId
+				}),
+				/* @__PURE__ */ import_jsx_runtime.jsxs("span", { children: [
+					name(from),
+					" ",
+					/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+						"성에 ",
+						num(city.troops[from] ?? 0),
+						"명"
+					] })
+				] })
+			] }),
+			/* @__PURE__ */ import_jsx_runtime.jsx(Amount, {
+				label: name(from),
+				value: count,
+				max,
+				onChange: setWanted
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("ul", {
+				className: "needs",
+				children: [CONTENT.resources.filter((r) => cost[r.id]).map((r) => {
+					const n = cost[r.id], ok = (held[r.id] ?? 0) >= n * Math.max(1, count);
+					return /* @__PURE__ */ import_jsx_runtime.jsxs("li", {
+						className: ok ? "" : "short",
+						children: [
+							ok ? "✓" : "✗",
+							" ",
+							r.name,
+							" ",
+							num(n * count),
+							" ",
+							/* @__PURE__ */ import_jsx_runtime.jsxs("small", { children: [
+								"(1명에 ",
+								n,
+								", 보유 ",
+								num(held[r.id] ?? 0),
+								")"
+							] })
+						]
+					}, r.id);
+				}), /* @__PURE__ */ import_jsx_runtime.jsxs("li", { children: ["⏱ ", count ? duration(taskTime(state, CONTENT, city, "train", time * count, CONTENT.units.find((u) => u.id === to).buildingId)) : "-"] })]
+			}),
+			/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
+				className: "primary",
+				disabled: !!block,
+				onClick: () => {
+					if (game.command({
+						type: "convert",
+						cityId: city.id,
+						from,
+						unitId: to,
+						count
+					}).ok) setWanted(1e400);
+				},
+				children: [num(count), "명 바꾸기"]
+			}),
+			block && /* @__PURE__ */ import_jsx_runtime.jsx("p", {
+				className: "short",
+				role: "status",
+				children: max ? block : "자원이 부족합니다"
+			})
 		]
 	});
 }
@@ -21997,7 +29836,7 @@ var Folk = import_react.memo(function Folk({ race, plan, casts, jobs, walkers, z
 	import_react.useEffect(() => {
 		const root = ref.current, homes = JSON.parse(casts), work = JSON.parse(jobs), ways = strolls(plan), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 		let frame = 0, gone = false, last = -1;
-		Promise.all([load$1(`p-${race}.webp`), ...homes.map((h) => load$1(h[0]))]).then(([sheet, ...faces]) => {
+		Promise.all([load(`p-${race}.webp`), ...homes.map((h) => load(h[0]))]).then(([sheet, ...faces]) => {
 			if (gone || !sheet) return;
 			const cell = sheet.naturalWidth / 16, folk = Array.from({ length: walkers + work.length }, (_, n) => {
 				const c = document.createElement("canvas");
@@ -22596,11 +30435,11 @@ var Scenery = import_react.memo(function Scenery({ race, age, level, seed, plan,
 	import_react.useEffect(() => {
 		let gone = false;
 		const homes = JSON.parse(casts);
-		Promise.all([Promise.all(homes.map((h) => load$1(h[0]))), Promise.all([
+		Promise.all([Promise.all(homes.map((h) => load(h[0]))), Promise.all([
 			"wall",
 			"roof",
 			"wood"
-		].map((x) => load$1(`x-${x}.jpg`)))]).then(([faces, [stone, tiles, planks]]) => {
+		].map((x) => load(`x-${x}.jpg`)))]).then(([faces, [stone, tiles, planks]]) => {
 			const c = ref.current;
 			if (gone || !c) return;
 			c.width = Math.round(width * k);
@@ -24285,3650 +32124,7 @@ function pleaText(state, p) {
 	const goods = p.kind === "trade" ? tradeGoods(state, CONTENT, Object.values(state.cities).find((c) => c.ownerId === state.playerFactionId), realm(state, CONTENT, p.realmId)) : {}, thing = (id) => `${CONTENT.resources.find((r) => r.id === id).name} ${num(goods[id] ?? 0)}`;
 	return p.kind === "trade" ? `${thing(p.take)}만큼 드릴 테니, ${thing(p.targetId)}만큼 보내 주십시오.` : p.kind === "hunt" ? `가까운 곳에 ${placeName(state, CONTENT, p.targetId)} Lv.${monster(state, CONTENT, p.targetId).level} 무리가 나타나 백성들이 떨고 있습니다. 잡아 주십시오.` : p.kind === "avenge" ? josa(`우리를 위협하는 ${placeName(state, CONTENT, p.targetId)}을(를) 한 번 이겨 혼내 주십시오.`) : "붙잡힌 우리 영웅을 돌려보내 주십시오.";
 }
-var allWords = (state) => Object.keys(state.realms).filter((id) => state.realms[id].word && realm(state, CONTENT, id));
-// src/ui/bones.ts
-var BONES = {
-	"human-m": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .969,
-			near: {
-				arm: [
-					[.42, .24],
-					[.286, .378],
-					[.167, .462]
-				],
-				leg: [
-					[.455, .52],
-					[.371, .734],
-					[.317, .919]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.707, .385],
-					[.823, .464]
-				],
-				leg: [
-					[.535, .52],
-					[.623, .734],
-					[.664, .919]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .969,
-			near: {
-				arm: [
-					[.42, .24],
-					[.285, .37],
-					[.165, .459]
-				],
-				leg: [
-					[.455, .52],
-					[.375, .734],
-					[.317, .919]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.706, .379],
-					[.821, .463]
-				],
-				leg: [
-					[.535, .52],
-					[.626, .734],
-					[.666, .919]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .969,
-			near: {
-				arm: [
-					[.42, .24],
-					[.284, .369],
-					[.163, .459]
-				],
-				leg: [
-					[.455, .52],
-					[.371, .734],
-					[.32, .919]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.706, .381],
-					[.821, .463]
-				],
-				leg: [
-					[.535, .52],
-					[.626, .734],
-					[.666, .919]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .969,
-			near: {
-				arm: [
-					[.42, .24],
-					[.286, .368],
-					[.167, .46]
-				],
-				leg: [
-					[.455, .52],
-					[.371, .734],
-					[.317, .919]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.706, .378],
-					[.821, .463]
-				],
-				leg: [
-					[.535, .52],
-					[.627, .734],
-					[.665, .919]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .971,
-			near: {
-				arm: [
-					[.42, .24],
-					[.286, .366],
-					[.167, .46]
-				],
-				leg: [
-					[.455, .52],
-					[.371, .736],
-					[.318, .921]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.706, .378],
-					[.821, .463]
-				],
-				leg: [
-					[.535, .52],
-					[.628, .736],
-					[.666, .921]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .971,
-			near: {
-				arm: [
-					[.42, .24],
-					[.286, .368],
-					[.167, .46]
-				],
-				leg: [
-					[.455, .52],
-					[.373, .736],
-					[.321, .921]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.707, .38],
-					[.823, .462]
-				],
-				leg: [
-					[.535, .52],
-					[.626, .736],
-					[.665, .921]
-				]
-			}
-		}
-	],
-	"human-f": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.312, .362],
-					[.216, .454]
-				],
-				leg: [
-					[.455, .52],
-					[.371, .73],
-					[.315, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.685, .366],
-					[.782, .452]
-				],
-				leg: [
-					[.535, .52],
-					[.654, .73],
-					[.699, .915]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.31, .362],
-					[.212, .452]
-				],
-				leg: [
-					[.455, .52],
-					[.365, .73],
-					[.313, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.684, .373],
-					[.78, .454]
-				],
-				leg: [
-					[.535, .52],
-					[.649, .73],
-					[.697, .915]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.307, .362],
-					[.206, .452]
-				],
-				leg: [
-					[.455, .52],
-					[.355, .73],
-					[.304, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.68, .378],
-					[.772, .46]
-				],
-				leg: [
-					[.535, .52],
-					[.644, .73],
-					[.694, .915]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.314, .367],
-					[.22, .454]
-				],
-				leg: [
-					[.455, .52],
-					[.368, .732],
-					[.316, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.686, .373],
-					[.784, .453]
-				],
-				leg: [
-					[.535, .52],
-					[.656, .732],
-					[.7, .917]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.31, .366],
-					[.212, .454]
-				],
-				leg: [
-					[.455, .52],
-					[.366, .732],
-					[.312, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.685, .375],
-					[.782, .457]
-				],
-				leg: [
-					[.535, .52],
-					[.654, .732],
-					[.699, .917]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.309, .361],
-					[.21, .454]
-				],
-				leg: [
-					[.455, .52],
-					[.36, .732],
-					[.312, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.68, .381],
-					[.772, .459]
-				],
-				leg: [
-					[.535, .52],
-					[.649, .732],
-					[.697, .917]
-				]
-			}
-		}
-	],
-	"elf-m": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.3, .352],
-					[.194, .437]
-				],
-				leg: [
-					[.455, .52],
-					[.395, .732],
-					[.349, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.698, .358],
-					[.808, .436]
-				],
-				leg: [
-					[.535, .52],
-					[.625, .732],
-					[.657, .917]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.3, .348],
-					[.194, .434]
-				],
-				leg: [
-					[.455, .52],
-					[.395, .732],
-					[.349, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.698, .355],
-					[.808, .435]
-				],
-				leg: [
-					[.535, .52],
-					[.623, .732],
-					[.658, .917]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.3, .35],
-					[.194, .435]
-				],
-				leg: [
-					[.455, .52],
-					[.397, .732],
-					[.35, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.698, .356],
-					[.808, .436]
-				],
-				leg: [
-					[.535, .52],
-					[.624, .732],
-					[.657, .917]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.3, .353],
-					[.194, .437]
-				],
-				leg: [
-					[.455, .52],
-					[.395, .732],
-					[.349, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.698, .36],
-					[.808, .436]
-				],
-				leg: [
-					[.535, .52],
-					[.623, .732],
-					[.658, .917]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.3, .351],
-					[.194, .437]
-				],
-				leg: [
-					[.455, .52],
-					[.397, .732],
-					[.35, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.698, .356],
-					[.808, .436]
-				],
-				leg: [
-					[.535, .52],
-					[.627, .732],
-					[.656, .917]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.3, .353],
-					[.194, .438]
-				],
-				leg: [
-					[.455, .52],
-					[.397, .732],
-					[.352, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.698, .358],
-					[.808, .437]
-				],
-				leg: [
-					[.535, .52],
-					[.628, .732],
-					[.656, .917]
-				]
-			}
-		}
-	],
-	"elf-f": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.309, .41],
-					[.21, .516]
-				],
-				leg: [
-					[.455, .52],
-					[.375, .747],
-					[.313, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.718, .4],
-					[.845, .516]
-				],
-				leg: [
-					[.535, .52],
-					[.679, .747],
-					[.711, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.294, .398],
-					[.183, .512]
-				],
-				leg: [
-					[.455, .52],
-					[.35, .747],
-					[.291, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.704, .408],
-					[.819, .513]
-				],
-				leg: [
-					[.535, .52],
-					[.653, .747],
-					[.692, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.281, .385],
-					[.157, .514]
-				],
-				leg: [
-					[.455, .52],
-					[.323, .747],
-					[.266, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.691, .414],
-					[.794, .514]
-				],
-				leg: [
-					[.535, .52],
-					[.629, .747],
-					[.67, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.309, .402],
-					[.21, .511]
-				],
-				leg: [
-					[.455, .52],
-					[.374, .747],
-					[.316, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.719, .395],
-					[.847, .509]
-				],
-				leg: [
-					[.535, .52],
-					[.682, .747],
-					[.723, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.293, .397],
-					[.181, .512]
-				],
-				leg: [
-					[.455, .52],
-					[.35, .747],
-					[.291, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.704, .398],
-					[.819, .511]
-				],
-				leg: [
-					[.535, .52],
-					[.653, .747],
-					[.692, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.28, .393],
-					[.155, .514]
-				],
-				leg: [
-					[.455, .52],
-					[.324, .747],
-					[.265, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.691, .405],
-					[.794, .511]
-				],
-				leg: [
-					[.535, .52],
-					[.63, .747],
-					[.67, .932]
-				]
-			}
-		}
-	],
-	"darkelf-m": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.299, .381],
-					[.192, .483]
-				],
-				leg: [
-					[.455, .52],
-					[.404, .73],
-					[.344, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.704, .381],
-					[.819, .483]
-				],
-				leg: [
-					[.535, .52],
-					[.642, .73],
-					[.676, .915]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.295, .372],
-					[.185, .483]
-				],
-				leg: [
-					[.455, .52],
-					[.393, .73],
-					[.336, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.7, .381],
-					[.812, .483]
-				],
-				leg: [
-					[.535, .52],
-					[.635, .73],
-					[.666, .915]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.29, .375],
-					[.175, .48]
-				],
-				leg: [
-					[.455, .52],
-					[.383, .73],
-					[.327, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.695, .382],
-					[.802, .482]
-				],
-				leg: [
-					[.535, .52],
-					[.627, .73],
-					[.661, .915]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.3, .382],
-					[.194, .484]
-				],
-				leg: [
-					[.455, .52],
-					[.407, .73],
-					[.344, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.704, .376],
-					[.819, .482]
-				],
-				leg: [
-					[.535, .52],
-					[.644, .73],
-					[.677, .915]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.296, .373],
-					[.187, .481]
-				],
-				leg: [
-					[.455, .52],
-					[.398, .73],
-					[.336, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.7, .381],
-					[.812, .481]
-				],
-				leg: [
-					[.535, .52],
-					[.639, .73],
-					[.669, .915]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.29, .373],
-					[.175, .482]
-				],
-				leg: [
-					[.455, .52],
-					[.384, .73],
-					[.326, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.695, .385],
-					[.802, .482]
-				],
-				leg: [
-					[.535, .52],
-					[.627, .73],
-					[.659, .915]
-				]
-			}
-		}
-	],
-	"darkelf-f": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.304, .377],
-					[.2, .491]
-				],
-				leg: [
-					[.455, .52],
-					[.334, .742],
-					[.278, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.692, .403],
-					[.796, .494]
-				],
-				leg: [
-					[.535, .52],
-					[.66, .742],
-					[.718, .927]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.298, .381],
-					[.19, .49]
-				],
-				leg: [
-					[.455, .52],
-					[.335, .742],
-					[.28, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .406],
-					[.8, .498]
-				],
-				leg: [
-					[.535, .52],
-					[.661, .742],
-					[.717, .927]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.301, .395],
-					[.196, .492]
-				],
-				leg: [
-					[.455, .52],
-					[.334, .742],
-					[.277, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .405],
-					[.8, .498]
-				],
-				leg: [
-					[.535, .52],
-					[.662, .742],
-					[.718, .927]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.304, .39],
-					[.2, .491]
-				],
-				leg: [
-					[.455, .52],
-					[.335, .742],
-					[.279, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .406],
-					[.8, .501]
-				],
-				leg: [
-					[.535, .52],
-					[.662, .742],
-					[.717, .927]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.302, .393],
-					[.198, .49]
-				],
-				leg: [
-					[.455, .52],
-					[.34, .742],
-					[.28, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .402],
-					[.8, .496]
-				],
-				leg: [
-					[.535, .52],
-					[.664, .742],
-					[.717, .927]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.304, .394],
-					[.2, .492]
-				],
-				leg: [
-					[.455, .52],
-					[.34, .742],
-					[.28, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .405],
-					[.8, .498]
-				],
-				leg: [
-					[.535, .52],
-					[.663, .742],
-					[.719, .927]
-				]
-			}
-		}
-	],
-	"dwarf-m": [
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .967,
-			near: {
-				arm: [
-					[.4, .3],
-					[.272, .433],
-					[.159, .543]
-				],
-				leg: [
-					[.43, .57],
-					[.4, .732],
-					[.319, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.738, .435],
-					[.86, .546]
-				],
-				leg: [
-					[.56, .57],
-					[.6, .732],
-					[.722, .917]
-				]
-			}
-		},
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .967,
-			near: {
-				arm: [
-					[.4, .3],
-					[.264, .431],
-					[.144, .54]
-				],
-				leg: [
-					[.43, .57],
-					[.4, .732],
-					[.31, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.733, .444],
-					[.851, .546]
-				],
-				leg: [
-					[.56, .57],
-					[.6, .732],
-					[.711, .917]
-				]
-			}
-		},
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .967,
-			near: {
-				arm: [
-					[.4, .3],
-					[.261, .434],
-					[.138, .544]
-				],
-				leg: [
-					[.43, .57],
-					[.4, .732],
-					[.296, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.727, .453],
-					[.839, .549]
-				],
-				leg: [
-					[.56, .57],
-					[.6, .732],
-					[.707, .917]
-				]
-			}
-		},
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .969,
-			near: {
-				arm: [
-					[.4, .3],
-					[.271, .433],
-					[.157, .543]
-				],
-				leg: [
-					[.43, .57],
-					[.4, .734],
-					[.316, .919]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.741, .433],
-					[.866, .544]
-				],
-				leg: [
-					[.56, .57],
-					[.6, .734],
-					[.725, .919]
-				]
-			}
-		},
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .969,
-			near: {
-				arm: [
-					[.4, .3],
-					[.263, .429],
-					[.142, .536]
-				],
-				leg: [
-					[.43, .57],
-					[.4, .734],
-					[.306, .919]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.734, .436],
-					[.853, .545]
-				],
-				leg: [
-					[.56, .57],
-					[.6, .734],
-					[.716, .919]
-				]
-			}
-		},
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .969,
-			near: {
-				arm: [
-					[.4, .3],
-					[.261, .434],
-					[.138, .544]
-				],
-				leg: [
-					[.43, .57],
-					[.396, .734],
-					[.3, .919]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.728, .437],
-					[.841, .545]
-				],
-				leg: [
-					[.56, .57],
-					[.639, .734],
-					[.706, .919]
-				]
-			}
-		}
-	],
-	"dwarf-f": [
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .982,
-			near: {
-				arm: [
-					[.4, .3],
-					[.266, .454],
-					[.147, .54]
-				],
-				leg: [
-					[.43, .57],
-					[.398, .747],
-					[.33, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.738, .456],
-					[.86, .538]
-				],
-				leg: [
-					[.56, .57],
-					[.666, .747],
-					[.722, .932]
-				]
-			}
-		},
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .982,
-			near: {
-				arm: [
-					[.4, .3],
-					[.264, .446],
-					[.144, .54]
-				],
-				leg: [
-					[.43, .57],
-					[.38, .747],
-					[.322, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.738, .457],
-					[.86, .537]
-				],
-				leg: [
-					[.56, .57],
-					[.65, .747],
-					[.712, .932]
-				]
-			}
-		},
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .982,
-			near: {
-				arm: [
-					[.4, .3],
-					[.263, .448],
-					[.142, .541]
-				],
-				leg: [
-					[.43, .57],
-					[.377, .747],
-					[.315, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.738, .462],
-					[.86, .538]
-				],
-				leg: [
-					[.56, .57],
-					[.639, .747],
-					[.71, .932]
-				]
-			}
-		},
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .982,
-			near: {
-				arm: [
-					[.4, .3],
-					[.266, .453],
-					[.147, .54]
-				],
-				leg: [
-					[.43, .57],
-					[.403, .747],
-					[.329, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.738, .439],
-					[.86, .536]
-				],
-				leg: [
-					[.56, .57],
-					[.65, .747],
-					[.722, .932]
-				]
-			}
-		},
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .982,
-			near: {
-				arm: [
-					[.4, .3],
-					[.264, .43],
-					[.144, .538]
-				],
-				leg: [
-					[.43, .57],
-					[.393, .747],
-					[.321, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.738, .458],
-					[.86, .537]
-				],
-				leg: [
-					[.56, .57],
-					[.659, .747],
-					[.712, .932]
-				]
-			}
-		},
-		{
-			top: [.5, .04],
-			neck: [.5, .235],
-			hip: [.5, .55],
-			foot: .982,
-			near: {
-				arm: [
-					[.4, .3],
-					[.264, .434],
-					[.144, .54]
-				],
-				leg: [
-					[.43, .57],
-					[.398, .747],
-					[.33, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.6, .3],
-					[.738, .459],
-					[.86, .538]
-				],
-				leg: [
-					[.56, .57],
-					[.661, .747],
-					[.716, .932]
-				]
-			}
-		}
-	],
-	"orc-m": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .98,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .412],
-					[.106, .522]
-				],
-				leg: [
-					[.455, .52],
-					[.393, .745],
-					[.351, .93]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.75, .426],
-					[.905, .527]
-				],
-				leg: [
-					[.535, .52],
-					[.639, .745],
-					[.662, .93]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .98,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .41],
-					[.106, .52]
-				],
-				leg: [
-					[.455, .52],
-					[.397, .745],
-					[.352, .93]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.75, .426],
-					[.905, .526]
-				],
-				leg: [
-					[.535, .52],
-					[.633, .745],
-					[.658, .93]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .98,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .401],
-					[.106, .518]
-				],
-				leg: [
-					[.455, .52],
-					[.391, .745],
-					[.349, .93]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.75, .429],
-					[.905, .529]
-				],
-				leg: [
-					[.535, .52],
-					[.623, .745],
-					[.657, .93]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .414],
-					[.106, .522]
-				],
-				leg: [
-					[.455, .52],
-					[.396, .747],
-					[.351, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.75, .426],
-					[.905, .528]
-				],
-				leg: [
-					[.535, .52],
-					[.638, .747],
-					[.662, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .39],
-					[.106, .516]
-				],
-				leg: [
-					[.455, .52],
-					[.402, .747],
-					[.348, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.75, .427],
-					[.905, .53]
-				],
-				leg: [
-					[.535, .52],
-					[.637, .747],
-					[.661, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .392],
-					[.106, .52]
-				],
-				leg: [
-					[.455, .52],
-					[.396, .747],
-					[.348, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.75, .428],
-					[.905, .531]
-				],
-				leg: [
-					[.535, .52],
-					[.64, .747],
-					[.658, .932]
-				]
-			}
-		}
-	],
-	"orc-f": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.269, .408],
-					[.136, .523]
-				],
-				leg: [
-					[.455, .52],
-					[.357, .747],
-					[.28, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.727, .426],
-					[.862, .526]
-				],
-				leg: [
-					[.535, .52],
-					[.673, .747],
-					[.721, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.269, .414],
-					[.136, .516]
-				],
-				leg: [
-					[.455, .52],
-					[.358, .747],
-					[.279, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.727, .427],
-					[.862, .528]
-				],
-				leg: [
-					[.535, .52],
-					[.672, .747],
-					[.72, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.269, .417],
-					[.136, .524]
-				],
-				leg: [
-					[.455, .52],
-					[.357, .747],
-					[.286, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.727, .428],
-					[.862, .527]
-				],
-				leg: [
-					[.535, .52],
-					[.664, .747],
-					[.713, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.269, .418],
-					[.136, .524]
-				],
-				leg: [
-					[.455, .52],
-					[.357, .747],
-					[.282, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.727, .427],
-					[.862, .525]
-				],
-				leg: [
-					[.535, .52],
-					[.664, .747],
-					[.724, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.269, .417],
-					[.136, .516]
-				],
-				leg: [
-					[.455, .52],
-					[.357, .747],
-					[.284, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.727, .427],
-					[.862, .526]
-				],
-				leg: [
-					[.535, .52],
-					[.673, .747],
-					[.717, .932]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .982,
-			near: {
-				arm: [
-					[.42, .24],
-					[.269, .416],
-					[.136, .521]
-				],
-				leg: [
-					[.455, .52],
-					[.361, .747],
-					[.285, .932]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.727, .427],
-					[.862, .527]
-				],
-				leg: [
-					[.535, .52],
-					[.67, .747],
-					[.715, .932]
-				]
-			}
-		}
-	],
-	"beast-m": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .959,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .406],
-					[.106, .513]
-				],
-				leg: [
-					[.455, .52],
-					[.378, .724],
-					[.313, .909]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.74, .413],
-					[.886, .506]
-				],
-				leg: [
-					[.535, .52],
-					[.656, .724],
-					[.684, .909]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .959,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .406],
-					[.106, .513]
-				],
-				leg: [
-					[.455, .52],
-					[.378, .724],
-					[.313, .909]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.74, .413],
-					[.886, .506]
-				],
-				leg: [
-					[.535, .52],
-					[.656, .724],
-					[.683, .909]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .961,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .407],
-					[.106, .514]
-				],
-				leg: [
-					[.455, .52],
-					[.378, .726],
-					[.313, .911]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.74, .414],
-					[.886, .507]
-				],
-				leg: [
-					[.535, .52],
-					[.656, .726],
-					[.686, .911]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .961,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .406],
-					[.106, .514]
-				],
-				leg: [
-					[.455, .52],
-					[.378, .726],
-					[.313, .911]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.74, .413],
-					[.886, .508]
-				],
-				leg: [
-					[.535, .52],
-					[.656, .726],
-					[.686, .911]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .961,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .407],
-					[.106, .514]
-				],
-				leg: [
-					[.455, .52],
-					[.378, .726],
-					[.313, .911]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.74, .413],
-					[.886, .508]
-				],
-				leg: [
-					[.535, .52],
-					[.656, .726],
-					[.686, .911]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .961,
-			near: {
-				arm: [
-					[.42, .24],
-					[.254, .407],
-					[.106, .514]
-				],
-				leg: [
-					[.455, .52],
-					[.378, .726],
-					[.313, .911]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.74, .414],
-					[.886, .508]
-				],
-				leg: [
-					[.535, .52],
-					[.656, .726],
-					[.686, .911]
-				]
-			}
-		}
-	],
-	"beast-f": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .973,
-			near: {
-				arm: [
-					[.42, .24],
-					[.304, .424],
-					[.2, .517]
-				],
-				leg: [
-					[.455, .52],
-					[.394, .738],
-					[.327, .923]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.692, .428],
-					[.796, .517]
-				],
-				leg: [
-					[.535, .52],
-					[.642, .738],
-					[.675, .923]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .973,
-			near: {
-				arm: [
-					[.42, .24],
-					[.305, .422],
-					[.202, .517]
-				],
-				leg: [
-					[.455, .52],
-					[.393, .738],
-					[.328, .923]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.693, .429],
-					[.798, .518]
-				],
-				leg: [
-					[.535, .52],
-					[.646, .738],
-					[.679, .923]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .973,
-			near: {
-				arm: [
-					[.42, .24],
-					[.304, .424],
-					[.2, .517]
-				],
-				leg: [
-					[.455, .52],
-					[.394, .738],
-					[.327, .923]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.693, .429],
-					[.798, .518]
-				],
-				leg: [
-					[.535, .52],
-					[.645, .738],
-					[.682, .923]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .973,
-			near: {
-				arm: [
-					[.42, .24],
-					[.304, .423],
-					[.2, .516]
-				],
-				leg: [
-					[.455, .52],
-					[.395, .738],
-					[.327, .923]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.692, .427],
-					[.796, .516]
-				],
-				leg: [
-					[.535, .52],
-					[.645, .738],
-					[.68, .923]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .973,
-			near: {
-				arm: [
-					[.42, .24],
-					[.304, .424],
-					[.2, .516]
-				],
-				leg: [
-					[.455, .52],
-					[.396, .738],
-					[.327, .923]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.693, .429],
-					[.798, .518]
-				],
-				leg: [
-					[.535, .52],
-					[.645, .738],
-					[.682, .923]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .973,
-			near: {
-				arm: [
-					[.42, .24],
-					[.305, .417],
-					[.202, .517]
-				],
-				leg: [
-					[.455, .52],
-					[.395, .738],
-					[.327, .923]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.693, .429],
-					[.798, .518]
-				],
-				leg: [
-					[.535, .52],
-					[.644, .738],
-					[.682, .923]
-				]
-			}
-		}
-	],
-	"dragon-m": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .979,
-			near: {
-				arm: [
-					[.42, .24],
-					[.283, .409],
-					[.161, .527]
-				],
-				leg: [
-					[.455, .52],
-					[.335, .744],
-					[.268, .929]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .436],
-					[.8, .527]
-				],
-				leg: [
-					[.535, .52],
-					[.665, .744],
-					[.701, .929]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .979,
-			near: {
-				arm: [
-					[.42, .24],
-					[.283, .408],
-					[.161, .527]
-				],
-				leg: [
-					[.455, .52],
-					[.335, .744],
-					[.268, .929]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .436],
-					[.8, .528]
-				],
-				leg: [
-					[.535, .52],
-					[.665, .744],
-					[.701, .929]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .979,
-			near: {
-				arm: [
-					[.42, .24],
-					[.283, .394],
-					[.161, .527]
-				],
-				leg: [
-					[.455, .52],
-					[.335, .744],
-					[.267, .929]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .436],
-					[.8, .527]
-				],
-				leg: [
-					[.535, .52],
-					[.665, .744],
-					[.701, .929]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .979,
-			near: {
-				arm: [
-					[.42, .24],
-					[.283, .401],
-					[.161, .529]
-				],
-				leg: [
-					[.455, .52],
-					[.335, .744],
-					[.267, .929]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .436],
-					[.8, .528]
-				],
-				leg: [
-					[.535, .52],
-					[.666, .744],
-					[.7, .929]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .979,
-			near: {
-				arm: [
-					[.42, .24],
-					[.283, .399],
-					[.161, .529]
-				],
-				leg: [
-					[.455, .52],
-					[.335, .744],
-					[.267, .929]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .436],
-					[.8, .528]
-				],
-				leg: [
-					[.535, .52],
-					[.665, .744],
-					[.703, .929]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .979,
-			near: {
-				arm: [
-					[.42, .24],
-					[.283, .395],
-					[.161, .529]
-				],
-				leg: [
-					[.455, .52],
-					[.335, .744],
-					[.267, .929]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .436],
-					[.8, .528]
-				],
-				leg: [
-					[.535, .52],
-					[.665, .744],
-					[.701, .929]
-				]
-			}
-		}
-	],
-	"dragon-f": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .959,
-			near: {
-				arm: [
-					[.42, .24],
-					[.32, .385],
-					[.231, .464]
-				],
-				leg: [
-					[.455, .52],
-					[.404, .724],
-					[.354, .909]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.704, .38],
-					[.819, .464]
-				],
-				leg: [
-					[.535, .52],
-					[.654, .724],
-					[.702, .909]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .959,
-			near: {
-				arm: [
-					[.42, .24],
-					[.306, .375],
-					[.204, .464]
-				],
-				leg: [
-					[.455, .52],
-					[.378, .724],
-					[.327, .909]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.691, .38],
-					[.794, .464]
-				],
-				leg: [
-					[.535, .52],
-					[.628, .724],
-					[.677, .909]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .955,
-			near: {
-				arm: [
-					[.42, .24],
-					[.292, .376],
-					[.179, .466]
-				],
-				leg: [
-					[.455, .52],
-					[.358, .72],
-					[.303, .905]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.68, .385],
-					[.772, .463]
-				],
-				leg: [
-					[.535, .52],
-					[.607, .72],
-					[.65, .905]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .961,
-			near: {
-				arm: [
-					[.42, .24],
-					[.319, .385],
-					[.23, .466]
-				],
-				leg: [
-					[.455, .52],
-					[.409, .726],
-					[.354, .911]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.704, .383],
-					[.819, .466]
-				],
-				leg: [
-					[.535, .52],
-					[.653, .726],
-					[.699, .911]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .961,
-			near: {
-				arm: [
-					[.42, .24],
-					[.306, .377],
-					[.204, .465]
-				],
-				leg: [
-					[.455, .52],
-					[.377, .726],
-					[.327, .911]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.691, .381],
-					[.794, .466]
-				],
-				leg: [
-					[.535, .52],
-					[.629, .726],
-					[.674, .911]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .961,
-			near: {
-				arm: [
-					[.42, .24],
-					[.293, .374],
-					[.181, .467]
-				],
-				leg: [
-					[.455, .52],
-					[.354, .726],
-					[.304, .911]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.681, .386],
-					[.774, .466]
-				],
-				leg: [
-					[.535, .52],
-					[.607, .726],
-					[.653, .911]
-				]
-			}
-		}
-	],
-	"angel-m": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .963,
-			near: {
-				arm: [
-					[.42, .24],
-					[.283, .36],
-					[.161, .448]
-				],
-				leg: [
-					[.455, .52],
-					[.374, .728],
-					[.314, .913]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.722, .36],
-					[.853, .45]
-				],
-				leg: [
-					[.535, .52],
-					[.659, .728],
-					[.707, .913]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.278, .343],
-					[.151, .445]
-				],
-				leg: [
-					[.455, .52],
-					[.359, .73],
-					[.304, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.72, .362],
-					[.849, .45]
-				],
-				leg: [
-					[.535, .52],
-					[.658, .73],
-					[.707, .915]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .963,
-			near: {
-				arm: [
-					[.42, .24],
-					[.272, .337],
-					[.142, .445]
-				],
-				leg: [
-					[.455, .52],
-					[.351, .728],
-					[.289, .913]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.713, .36],
-					[.835, .452]
-				],
-				leg: [
-					[.535, .52],
-					[.642, .728],
-					[.69, .913]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.283, .367],
-					[.161, .453]
-				],
-				leg: [
-					[.455, .52],
-					[.373, .73],
-					[.313, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.724, .364],
-					[.856, .455]
-				],
-				leg: [
-					[.535, .52],
-					[.663, .73],
-					[.709, .915]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.279, .342],
-					[.153, .449]
-				],
-				leg: [
-					[.455, .52],
-					[.362, .73],
-					[.306, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.72, .37],
-					[.849, .455]
-				],
-				leg: [
-					[.535, .52],
-					[.656, .73],
-					[.705, .915]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .965,
-			near: {
-				arm: [
-					[.42, .24],
-					[.275, .341],
-					[.146, .448]
-				],
-				leg: [
-					[.455, .52],
-					[.354, .73],
-					[.297, .915]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.715, .37],
-					[.839, .455]
-				],
-				leg: [
-					[.535, .52],
-					[.645, .73],
-					[.694, .915]
-				]
-			}
-		}
-	],
-	"angel-f": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .953,
-			near: {
-				arm: [
-					[.42, .24],
-					[.304, .348],
-					[.2, .41]
-				],
-				leg: [
-					[.455, .52],
-					[.39, .718],
-					[.338, .903]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.71, .342],
-					[.829, .409]
-				],
-				leg: [
-					[.535, .52],
-					[.641, .718],
-					[.672, .903]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .953,
-			near: {
-				arm: [
-					[.42, .24],
-					[.287, .33],
-					[.169, .408]
-				],
-				leg: [
-					[.455, .52],
-					[.354, .718],
-					[.313, .903]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.695, .346],
-					[.802, .407]
-				],
-				leg: [
-					[.535, .52],
-					[.607, .718],
-					[.644, .903]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .953,
-			near: {
-				arm: [
-					[.42, .24],
-					[.278, .336],
-					[.151, .41]
-				],
-				leg: [
-					[.455, .52],
-					[.337, .718],
-					[.291, .903]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.686, .349],
-					[.784, .408]
-				],
-				leg: [
-					[.535, .52],
-					[.592, .718],
-					[.631, .903]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .953,
-			near: {
-				arm: [
-					[.42, .24],
-					[.309, .353],
-					[.21, .413]
-				],
-				leg: [
-					[.455, .52],
-					[.394, .718],
-					[.341, .903]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.71, .347],
-					[.829, .409]
-				],
-				leg: [
-					[.535, .52],
-					[.638, .718],
-					[.671, .903]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .953,
-			near: {
-				arm: [
-					[.42, .24],
-					[.29, .341],
-					[.175, .411]
-				],
-				leg: [
-					[.455, .52],
-					[.368, .718],
-					[.317, .903]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.696, .347],
-					[.804, .41]
-				],
-				leg: [
-					[.535, .52],
-					[.616, .718],
-					[.646, .903]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .953,
-			near: {
-				arm: [
-					[.42, .24],
-					[.28, .338],
-					[.155, .412]
-				],
-				leg: [
-					[.455, .52],
-					[.339, .718],
-					[.29, .903]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.686, .359],
-					[.784, .41]
-				],
-				leg: [
-					[.535, .52],
-					[.591, .718],
-					[.625, .903]
-				]
-			}
-		}
-	],
-	"demon-m": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.304, .376],
-					[.2, .455]
-				],
-				leg: [
-					[.455, .52],
-					[.41, .732],
-					[.359, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.719, .378],
-					[.847, .461]
-				],
-				leg: [
-					[.535, .52],
-					[.632, .732],
-					[.673, .917]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.29, .365],
-					[.175, .451]
-				],
-				leg: [
-					[.455, .52],
-					[.385, .732],
-					[.335, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.707, .382],
-					[.823, .458]
-				],
-				leg: [
-					[.535, .52],
-					[.611, .732],
-					[.65, .917]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .967,
-			near: {
-				arm: [
-					[.42, .24],
-					[.277, .359],
-					[.149, .452]
-				],
-				leg: [
-					[.455, .52],
-					[.36, .732],
-					[.31, .917]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.695, .384],
-					[.802, .458]
-				],
-				leg: [
-					[.535, .52],
-					[.586, .732],
-					[.628, .917]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .969,
-			near: {
-				arm: [
-					[.42, .24],
-					[.304, .379],
-					[.2, .457]
-				],
-				leg: [
-					[.455, .52],
-					[.405, .734],
-					[.355, .919]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.719, .376],
-					[.847, .459]
-				],
-				leg: [
-					[.535, .52],
-					[.635, .734],
-					[.676, .919]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .971,
-			near: {
-				arm: [
-					[.42, .24],
-					[.29, .366],
-					[.175, .453]
-				],
-				leg: [
-					[.455, .52],
-					[.378, .736],
-					[.333, .921]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.707, .382],
-					[.823, .458]
-				],
-				leg: [
-					[.535, .52],
-					[.61, .736],
-					[.649, .921]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .971,
-			near: {
-				arm: [
-					[.42, .24],
-					[.277, .363],
-					[.149, .455]
-				],
-				leg: [
-					[.455, .52],
-					[.354, .736],
-					[.31, .921]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.695, .385],
-					[.802, .459]
-				],
-				leg: [
-					[.535, .52],
-					[.588, .736],
-					[.631, .921]
-				]
-			}
-		}
-	],
-	"demon-f": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.339, .392],
-					[.267, .508]
-				],
-				leg: [
-					[.455, .52],
-					[.419, .742],
-					[.355, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.72, .402],
-					[.849, .509]
-				],
-				leg: [
-					[.535, .52],
-					[.712, .742],
-					[.76, .927]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .979,
-			near: {
-				arm: [
-					[.42, .24],
-					[.312, .411],
-					[.216, .505]
-				],
-				leg: [
-					[.455, .52],
-					[.373, .744],
-					[.308, .929]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.694, .414],
-					[.8, .507]
-				],
-				leg: [
-					[.535, .52],
-					[.664, .744],
-					[.709, .929]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.294, .402],
-					[.183, .509]
-				],
-				leg: [
-					[.455, .52],
-					[.341, .742],
-					[.278, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.682, .419],
-					[.776, .508]
-				],
-				leg: [
-					[.535, .52],
-					[.641, .742],
-					[.686, .927]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.34, .419],
-					[.269, .504]
-				],
-				leg: [
-					[.455, .52],
-					[.419, .742],
-					[.357, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.721, .379],
-					[.851, .508]
-				],
-				leg: [
-					[.535, .52],
-					[.712, .742],
-					[.762, .927]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.312, .405],
-					[.216, .504]
-				],
-				leg: [
-					[.455, .52],
-					[.369, .742],
-					[.308, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.695, .406],
-					[.802, .506]
-				],
-				leg: [
-					[.535, .52],
-					[.662, .742],
-					[.711, .927]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.298, .402],
-					[.19, .507]
-				],
-				leg: [
-					[.455, .52],
-					[.347, .742],
-					[.28, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.686, .414],
-					[.784, .508]
-				],
-				leg: [
-					[.535, .52],
-					[.642, .742],
-					[.688, .927]
-				]
-			}
-		}
-	],
-	"undead-m": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .975,
-			near: {
-				arm: [
-					[.42, .24],
-					[.295, .417],
-					[.185, .526]
-				],
-				leg: [
-					[.455, .52],
-					[.409, .74],
-					[.359, .925]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.707, .412],
-					[.823, .524]
-				],
-				leg: [
-					[.535, .52],
-					[.628, .74],
-					[.663, .925]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .975,
-			near: {
-				arm: [
-					[.42, .24],
-					[.285, .391],
-					[.165, .524]
-				],
-				leg: [
-					[.455, .52],
-					[.392, .74],
-					[.336, .925]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.693, .415],
-					[.798, .525]
-				],
-				leg: [
-					[.535, .52],
-					[.608, .74],
-					[.64, .925]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .975,
-			near: {
-				arm: [
-					[.42, .24],
-					[.269, .374],
-					[.136, .523]
-				],
-				leg: [
-					[.455, .52],
-					[.367, .74],
-					[.317, .925]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.68, .427],
-					[.772, .526]
-				],
-				leg: [
-					[.535, .52],
-					[.588, .74],
-					[.617, .925]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .973,
-			near: {
-				arm: [
-					[.42, .24],
-					[.297, .404],
-					[.188, .512]
-				],
-				leg: [
-					[.455, .52],
-					[.416, .738],
-					[.359, .923]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.709, .404],
-					[.827, .518]
-				],
-				leg: [
-					[.535, .52],
-					[.633, .738],
-					[.661, .923]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .973,
-			near: {
-				arm: [
-					[.42, .24],
-					[.281, .386],
-					[.157, .521]
-				],
-				leg: [
-					[.455, .52],
-					[.39, .738],
-					[.336, .923]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.696, .413],
-					[.804, .523]
-				],
-				leg: [
-					[.535, .52],
-					[.607, .738],
-					[.63, .923]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .973,
-			near: {
-				arm: [
-					[.42, .24],
-					[.269, .381],
-					[.136, .517]
-				],
-				leg: [
-					[.455, .52],
-					[.369, .738],
-					[.314, .923]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.684, .419],
-					[.78, .514]
-				],
-				leg: [
-					[.535, .52],
-					[.598, .738],
-					[.622, .923]
-				]
-			}
-		}
-	],
-	"undead-f": [
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .975,
-			near: {
-				arm: [
-					[.42, .24],
-					[.313, .38],
-					[.218, .485]
-				],
-				leg: [
-					[.455, .52],
-					[.413, .74],
-					[.356, .925]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.717, .392],
-					[.843, .48]
-				],
-				leg: [
-					[.535, .52],
-					[.646, .74],
-					[.681, .925]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .975,
-			near: {
-				arm: [
-					[.42, .24],
-					[.285, .39],
-					[.165, .483]
-				],
-				leg: [
-					[.455, .52],
-					[.366, .74],
-					[.313, .925]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.708, .395],
-					[.825, .483]
-				],
-				leg: [
-					[.535, .52],
-					[.599, .74],
-					[.635, .925]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .975,
-			near: {
-				arm: [
-					[.42, .24],
-					[.282, .389],
-					[.159, .482]
-				],
-				leg: [
-					[.455, .52],
-					[.353, .74],
-					[.296, .925]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.685, .408],
-					[.782, .477]
-				],
-				leg: [
-					[.535, .52],
-					[.584, .74],
-					[.625, .925]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.313, .396],
-					[.218, .481]
-				],
-				leg: [
-					[.455, .52],
-					[.414, .742],
-					[.356, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.718, .392],
-					[.845, .476]
-				],
-				leg: [
-					[.535, .52],
-					[.643, .742],
-					[.68, .927]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.288, .392],
-					[.171, .485]
-				],
-				leg: [
-					[.455, .52],
-					[.367, .742],
-					[.313, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.708, .391],
-					[.825, .48]
-				],
-				leg: [
-					[.535, .52],
-					[.604, .742],
-					[.636, .927]
-				]
-			}
-		},
-		{
-			top: [.51, .05],
-			neck: [.5, .195],
-			hip: [.495, .505],
-			foot: .977,
-			near: {
-				arm: [
-					[.42, .24],
-					[.28, .38],
-					[.155, .481]
-				],
-				leg: [
-					[.455, .52],
-					[.354, .742],
-					[.297, .927]
-				]
-			},
-			far: {
-				arm: [
-					[.575, .24],
-					[.685, .4],
-					[.782, .477]
-				],
-				leg: [
-					[.535, .52],
-					[.583, .742],
-					[.62, .927]
-				]
-			}
-		}
-	]
-}, 
+var allWords = (state) => Object.keys(state.realms).filter((id) => state.realms[id].word && realm(state, CONTENT, id)), 
 // src/ui/fight.ts
 STEP = 1 / 60, CLASH = 2.2, FINISH = 12.6;
 var contacts = (combo) => combo ? [.3, .58] : [.42];
@@ -28594,1958 +32790,6 @@ function sample(list, t) {
 		push: a.push + (b.push - a.push) * u
 	};
 }
-// src/ui/rig.ts
-/** 몸짓 하나. 각도는 도(0 앞, 90 아래, -90 위)이고, 길이는 골반에서 땅까지를 1로 본다.
-x, y: 골반이 옮겨 간 거리, lean: 앞으로 숙인 정도, head: 고개, arm, reach: 오른 주먹의 방향과 뻗은 정도(0~1), aim: 무기의 방향, off, far: 왼 주먹의 방향과 뻗은 정도,
-grip: 왼손도 무기를 잡는지(0~1), slide: 왼손이 잡는 자리(오른손에서의 거리), n*, f*: 오른발과 왼발의 자리(골반 아래에서)와 들린 높이와 꺾인 각도, pull: 당긴 시위(0~1), glow: 모인 마력(0~1) */
-var KEYS = [
-	"x",
-	"y",
-	"lean",
-	"head",
-	"arm",
-	"reach",
-	"aim",
-	"off",
-	"far",
-	"grip",
-	"slide",
-	"nx",
-	"ny",
-	"nr",
-	"fx",
-	"fy",
-	"fr",
-	"pull",
-	"glow"
-];
-var STAND = {
-	x: 0,
-	y: .08,
-	lean: 4,
-	head: 0,
-	arm: 62,
-	reach: .62,
-	aim: -48,
-	off: 78,
-	far: .62,
-	grip: 0,
-	slide: 0,
-	nx: -.34,
-	ny: 0,
-	nr: 0,
-	fx: .34,
-	fy: 0,
-	fr: 0,
-	pull: 0,
-	glow: 0
-};
-var LUNGE = {
-	x: .2,
-	y: .17,
-	lean: 18,
-	nx: -.55,
-	nr: 14,
-	fx: .62
-}, BACK = {
-	x: -.12,
-	y: .07,
-	lean: -9,
-	nx: -.4,
-	fx: .3
-};
-var ARMS = {
-	sword: {
-		long: .66,
-		hold: .13,
-		guard: {},
-		hit: [
-			[.21, {
-				...BACK,
-				arm: -118,
-				reach: .75,
-				aim: -168,
-				off: 20,
-				far: .7,
-				head: 6
-			}],
-			[.31, {
-				x: .01,
-				y: .14,
-				lean: 3,
-				nx: -.4,
-				fx: .52,
-				arm: -94,
-				reach: .9,
-				aim: -158,
-				off: 20,
-				far: .75,
-				head: -3,
-				fy: .09
-			}],
-			[.42, {
-				...LUNGE,
-				arm: 1,
-				reach: .97,
-				aim: 3,
-				off: 140,
-				far: .7,
-				head: -8
-			}],
-			[.51, {
-				...LUNGE,
-				x: .24,
-				y: .22,
-				lean: 24,
-				arm: 54,
-				reach: .9,
-				aim: 63,
-				off: 160,
-				far: .75,
-				head: -7
-			}],
-			[.68, {
-				x: .1,
-				lean: 12,
-				arm: 85,
-				reach: .54,
-				aim: 26,
-				off: 116,
-				fx: .62,
-				nx: -.49
-			}]
-		],
-		combo: [
-			[.16, {
-				...BACK,
-				arm: -118,
-				reach: .86,
-				aim: -165,
-				off: 20
-			}],
-			[.3, {
-				...LUNGE,
-				arm: 0,
-				reach: .96,
-				aim: 8,
-				off: 140
-			}],
-			[.38, {
-				...LUNGE,
-				arm: 60,
-				reach: .85,
-				aim: 60,
-				off: 150
-			}],
-			[.48, {
-				x: -.06,
-				y: .12,
-				lean: -2,
-				arm: 120,
-				reach: .5,
-				aim: 0,
-				off: 10,
-				far: .8
-			}],
-			[.58, {
-				...LUNGE,
-				x: .3,
-				lean: 24,
-				arm: -4,
-				reach: 1,
-				aim: -3,
-				off: 165,
-				far: .8
-			}],
-			[.74, {
-				...LUNGE,
-				x: .2,
-				arm: 10,
-				reach: .85,
-				aim: -12
-			}]
-		]
-	},
-	spear: {
-		long: 1.22,
-		hold: .3,
-		guard: {
-			arm: 112,
-			reach: .55,
-			aim: -14,
-			grip: 1,
-			slide: .34
-		},
-		hit: [
-			[.22, {
-				x: -.18,
-				y: .07,
-				lean: -9,
-				nx: -.4,
-				fx: .3,
-				arm: 158,
-				reach: .78,
-				aim: -4,
-				grip: 1,
-				slide: .42
-			}],
-			[.32, {
-				x: -.06,
-				y: .17,
-				lean: 4,
-				nx: -.4,
-				fx: .51,
-				arm: 160,
-				reach: .82,
-				aim: -3,
-				grip: 1,
-				slide: .42,
-				head: -4,
-				fy: .08
-			}],
-			[.375, {
-				x: .13,
-				y: .18,
-				lean: 13,
-				arm: 67,
-				reach: .39,
-				aim: -3,
-				slide: .27,
-				fx: .62,
-				nx: -.44
-			}],
-			[.42, {
-				...LUNGE,
-				x: .3,
-				lean: 22,
-				arm: 8,
-				reach: .88,
-				aim: -1,
-				grip: 1,
-				slide: .15,
-				head: -9
-			}],
-			[.475, {
-				...LUNGE,
-				x: .33,
-				y: .21,
-				lean: 25,
-				arm: 9,
-				reach: .92,
-				aim: 0,
-				grip: 1,
-				slide: .15,
-				head: -9
-			}],
-			[.65, {
-				arm: 117,
-				reach: .6,
-				aim: -4,
-				grip: 1,
-				slide: .32,
-				x: .04,
-				y: .16,
-				lean: 6,
-				fx: .62,
-				nx: -.51
-			}]
-		],
-		combo: [
-			[.17, {
-				...BACK,
-				x: -.16,
-				arm: 158,
-				reach: .78,
-				aim: -4,
-				grip: 1,
-				slide: .42
-			}],
-			[.3, {
-				...LUNGE,
-				x: .26,
-				arm: 8,
-				reach: .96,
-				aim: -1,
-				grip: 1,
-				slide: .12
-			}],
-			[.38, {
-				...LUNGE,
-				x: .1,
-				arm: 80,
-				reach: .6,
-				aim: -40,
-				grip: 1,
-				slide: .25
-			}],
-			[.47, {
-				...BACK,
-				arm: -70,
-				reach: .75,
-				aim: -128,
-				grip: 1,
-				slide: .2
-			}],
-			[.58, {
-				...LUNGE,
-				lean: 24,
-				arm: 18,
-				reach: .9,
-				aim: 12,
-				grip: 1,
-				slide: .2
-			}],
-			[.7, {
-				...LUNGE,
-				arm: 50,
-				reach: .8,
-				aim: 28,
-				grip: 1,
-				slide: .24
-			}]
-		]
-	},
-	blade: {
-		long: .64,
-		hold: .13,
-		guard: {
-			arm: 84,
-			reach: .66,
-			aim: 24,
-			off: 48,
-			far: .6
-		},
-		hit: [
-			[.18, {
-				x: -.12,
-				y: .2,
-				lean: 10,
-				nx: -.4,
-				fx: .3,
-				arm: 148,
-				reach: .74,
-				aim: 158,
-				off: 30,
-				far: .75,
-				head: -6
-			}],
-			[.315, {
-				x: -.03,
-				y: .27,
-				lean: 12,
-				nx: -.4,
-				fx: .51,
-				arm: 135,
-				reach: .92,
-				aim: 149,
-				off: 30,
-				far: .78,
-				head: -7,
-				fy: .07
-			}],
-			[.42, {
-				...LUNGE,
-				y: .13,
-				lean: 10,
-				arm: 4,
-				reach: .98,
-				aim: -6,
-				off: 120,
-				far: .7,
-				head: -5
-			}],
-			[.515, {
-				...LUNGE,
-				y: .06,
-				lean: -4,
-				arm: -56,
-				reach: .95,
-				aim: -102,
-				off: 154,
-				far: .8
-			}],
-			[.69, {
-				arm: -18,
-				reach: .52,
-				aim: -82,
-				x: .09,
-				y: .12,
-				off: 108,
-				fx: .56
-			}]
-		],
-		combo: [
-			[.16, {
-				...BACK,
-				y: .2,
-				lean: 10,
-				arm: 146,
-				reach: .9,
-				aim: 156,
-				off: 30,
-				far: .75
-			}],
-			[.3, {
-				...LUNGE,
-				lean: 8,
-				arm: 2,
-				reach: .97,
-				aim: -8,
-				off: 120
-			}],
-			[.4, {
-				...LUNGE,
-				y: .05,
-				lean: -6,
-				arm: -84,
-				reach: .95,
-				aim: -140,
-				off: 130
-			}],
-			[.48, {
-				...LUNGE,
-				x: .1,
-				y: .06,
-				lean: -6,
-				arm: -92,
-				reach: .92,
-				aim: -152,
-				off: 60
-			}],
-			[.58, {
-				...LUNGE,
-				x: .28,
-				lean: 22,
-				arm: 6,
-				reach: .98,
-				aim: 14,
-				off: 150
-			}],
-			[.72, {
-				...LUNGE,
-				lean: 24,
-				arm: 84,
-				reach: .9,
-				aim: 96,
-				off: 160
-			}]
-		]
-	},
-	axe: {
-		long: .82,
-		hold: .34,
-		guard: {
-			arm: 72,
-			reach: .6,
-			aim: -42,
-			grip: 1,
-			slide: -.17
-		},
-		hit: [
-			[.155, {
-				y: .31,
-				lean: 16,
-				arm: 100,
-				reach: .6,
-				aim: 10,
-				grip: 1,
-				slide: -.17,
-				x: -.08,
-				head: -9
-			}],
-			[.275, {
-				x: .06,
-				y: -.3,
-				lean: -14,
-				arm: -87,
-				reach: .9,
-				aim: -146,
-				grip: 1,
-				slide: -.17,
-				nx: -.34,
-				ny: .49,
-				nr: 50,
-				fx: .18,
-				fy: .34,
-				fr: 10,
-				head: 6
-			}],
-			[.35, {
-				x: .16,
-				y: -.12,
-				lean: 6,
-				head: -6,
-				arm: -44,
-				reach: .88,
-				aim: -110,
-				nx: -.42,
-				ny: .29,
-				nr: 47,
-				fx: .55,
-				fy: .16,
-				fr: -8
-			}],
-			[.42, {
-				x: .2,
-				y: .24,
-				lean: 26,
-				nx: -.55,
-				nr: 22,
-				fx: .62,
-				head: -14,
-				arm: 16,
-				reach: .95,
-				aim: 19,
-				grip: 1,
-				slide: -.17
-			}],
-			[.505, {
-				...LUNGE,
-				x: .25,
-				y: .38,
-				lean: 36,
-				head: -14,
-				arm: 41,
-				reach: .93,
-				aim: 51,
-				grip: 1,
-				slide: -.17
-			}],
-			[.715, {
-				...LUNGE,
-				x: .1,
-				y: .24,
-				lean: 23,
-				arm: 76,
-				reach: .7,
-				aim: 29,
-				grip: 1,
-				slide: -.17,
-				head: -8
-			}]
-		],
-		combo: [
-			[.16, {
-				...BACK,
-				arm: 160,
-				reach: .8,
-				aim: 170,
-				grip: 1,
-				slide: -.15
-			}],
-			[.3, {
-				...LUNGE,
-				arm: 6,
-				reach: .95,
-				aim: -4,
-				grip: 1,
-				slide: -.17
-			}],
-			[.37, {
-				...LUNGE,
-				y: .1,
-				lean: 0,
-				arm: -60,
-				reach: .9,
-				aim: -96,
-				grip: 1,
-				slide: -.17
-			}],
-			[.47, {
-				...LUNGE,
-				x: .12,
-				y: -.14,
-				lean: -14,
-				arm: -108,
-				reach: .9,
-				aim: -168,
-				grip: 1,
-				slide: -.17,
-				ny: .2,
-				nr: 40,
-				fy: .2
-			}],
-			[.58, {
-				...LUNGE,
-				y: .32,
-				lean: 34,
-				head: -12,
-				arm: 28,
-				reach: .95,
-				aim: 36,
-				grip: 1,
-				slide: -.17
-			}],
-			[.74, {
-				...LUNGE,
-				y: .3,
-				lean: 30,
-				arm: 46,
-				reach: .9,
-				aim: 50,
-				grip: 1,
-				slide: -.17
-			}]
-		]
-	},
-	mace: {
-		long: .66,
-		hold: .16,
-		guard: {
-			arm: 96,
-			reach: .72,
-			aim: -20,
-			off: 46,
-			far: .62
-		},
-		hit: [
-			[.16, {
-				x: -.1,
-				lean: 12,
-				arm: 162,
-				reach: .76,
-				aim: 151,
-				off: 10,
-				far: .75,
-				y: .16
-			}],
-			[.255, {
-				x: -.16,
-				y: .07,
-				lean: -6,
-				nx: -.4,
-				fx: .3,
-				arm: 225,
-				reach: .95,
-				aim: 200,
-				off: 0,
-				far: .8,
-				head: 6
-			}],
-			[.345, {
-				x: .09,
-				y: .12,
-				lean: 8,
-				nx: -.4,
-				fx: .6,
-				arm: 301,
-				reach: .96,
-				aim: 265,
-				off: 20,
-				far: .8,
-				nr: 14
-			}],
-			[.42, {
-				...LUNGE,
-				y: .24,
-				lean: 28,
-				arm: 372,
-				reach: .96,
-				aim: 372,
-				off: 170,
-				far: .8,
-				head: -12
-			}],
-			[.53, {
-				...LUNGE,
-				x: .26,
-				y: .26,
-				lean: 32,
-				arm: 404,
-				reach: .95,
-				aim: 423,
-				off: 180,
-				far: .85,
-				head: -9
-			}],
-			[.735, {
-				...LUNGE,
-				x: .1,
-				lean: 14,
-				arm: 458,
-				reach: .59,
-				aim: 409,
-				off: 109
-			}],
-			[1, {
-				arm: 456,
-				aim: 340
-			}]
-		],
-		combo: [
-			[.1, {
-				x: -.1,
-				arm: 168,
-				reach: .9,
-				aim: 172,
-				off: 10
-			}],
-			[.2, {
-				...BACK,
-				arm: 262,
-				reach: .95,
-				aim: 244,
-				off: 20
-			}],
-			[.3, {
-				...LUNGE,
-				lean: 24,
-				arm: 368,
-				reach: .96,
-				aim: 378,
-				off: 160
-			}],
-			[.4, {
-				...LUNGE,
-				lean: 20,
-				arm: 462,
-				reach: .95,
-				aim: 486,
-				off: 150
-			}],
-			[.49, {
-				...LUNGE,
-				x: .12,
-				lean: -6,
-				arm: 606,
-				reach: .95,
-				aim: 606,
-				off: 40
-			}],
-			[.58, {
-				...LUNGE,
-				x: .3,
-				y: .26,
-				lean: 30,
-				arm: 732,
-				reach: .97,
-				aim: 744,
-				off: 170
-			}],
-			[.76, {
-				...LUNGE,
-				lean: 24,
-				arm: 776,
-				reach: .9,
-				aim: 770
-			}],
-			[1, {
-				arm: 816,
-				aim: 700
-			}]
-		]
-	},
-	bow: {
-		long: .8,
-		hold: .5,
-		left: true,
-		shot: "arrow",
-		guard: {
-			arm: 70,
-			reach: .5,
-			aim: 12,
-			off: 42,
-			far: .72
-		},
-		hit: [
-			[.085, {
-				lean: 0,
-				arm: 4,
-				reach: .64,
-				aim: 4,
-				off: 3,
-				far: .92
-			}],
-			[.22, {
-				x: -.03,
-				y: .07,
-				lean: -5,
-				nx: -.4,
-				fx: .3,
-				arm: -29,
-				reach: .26,
-				aim: -3,
-				off: -4,
-				far: .98,
-				pull: 1
-			}],
-			[.28, {
-				x: -.03,
-				y: .07,
-				lean: -5,
-				nx: -.4,
-				fx: .3,
-				arm: -32,
-				reach: .25,
-				aim: -3,
-				off: -4,
-				far: .98,
-				pull: 1
-			}],
-			[.301, {
-				x: -.05,
-				lean: -6,
-				arm: 78,
-				reach: .09,
-				aim: -2,
-				off: -5,
-				far: .98
-			}],
-			[.337, {
-				x: -.07,
-				y: .07,
-				lean: -7,
-				nx: -.4,
-				fx: .3,
-				arm: 185,
-				reach: .39,
-				aim: -1,
-				off: -5,
-				far: .98
-			}],
-			[.47, {
-				lean: -4,
-				arm: 168,
-				reach: .46,
-				aim: 6,
-				off: 3,
-				far: .96
-			}],
-			[.71, {
-				arm: 100,
-				reach: .5,
-				aim: 22,
-				off: 32,
-				far: .85
-			}]
-		],
-		combo: [
-			[.03, {
-				lean: 0,
-				arm: 12,
-				reach: .8,
-				aim: 4,
-				off: 8,
-				far: .92
-			}],
-			[.1, {
-				...BACK,
-				lean: -5,
-				arm: -16,
-				reach: .3,
-				aim: -3,
-				off: -4,
-				far: .98,
-				pull: 1
-			}],
-			[.16, {
-				...BACK,
-				lean: -5,
-				arm: -18,
-				reach: .28,
-				aim: -3,
-				off: -4,
-				far: .98,
-				pull: 1
-			}],
-			[.18, {
-				...BACK,
-				lean: -7,
-				arm: 176,
-				reach: .5,
-				aim: -6,
-				off: -5,
-				far: .98
-			}],
-			[.26, {
-				arm: 72,
-				reach: .41,
-				aim: -2,
-				off: -2,
-				far: .95
-			}],
-			[.31, {
-				lean: 0,
-				arm: 10,
-				reach: .8,
-				aim: -2,
-				off: -2,
-				far: .95
-			}],
-			[.38, {
-				...BACK,
-				lean: -6,
-				arm: -17,
-				reach: .28,
-				aim: -5,
-				off: -6,
-				far: .98,
-				pull: 1
-			}],
-			[.44, {
-				...BACK,
-				lean: -6,
-				arm: -18,
-				reach: .28,
-				aim: -5,
-				off: -6,
-				far: .98,
-				pull: 1
-			}],
-			[.46, {
-				...BACK,
-				lean: -8,
-				arm: 176,
-				reach: .52,
-				aim: -8,
-				off: -7,
-				far: .98
-			}],
-			[.68, {
-				lean: -4,
-				arm: 165,
-				reach: .55,
-				off: -2,
-				far: .96,
-				aim: -2
-			}]
-		]
-	},
-	crossbow: {
-		long: .62,
-		hold: .28,
-		shot: "bolt",
-		guard: {
-			arm: 58,
-			reach: .52,
-			aim: 14,
-			grip: 1,
-			slide: .19
-		},
-		hit: [
-			[.16, {
-				x: 0,
-				y: .13,
-				lean: 9,
-				nx: -.4,
-				fx: .3,
-				head: 2,
-				arm: 6,
-				reach: .52,
-				aim: -2,
-				grip: 1,
-				slide: .2,
-				pull: 1
-			}],
-			[.28, {
-				x: 0,
-				y: .13,
-				lean: 9,
-				nx: -.4,
-				fx: .3,
-				head: 2,
-				arm: 6,
-				reach: .52,
-				aim: -2,
-				grip: 1,
-				slide: .2,
-				pull: 1
-			}],
-			[.319, {
-				x: -.08,
-				y: .1,
-				lean: -3,
-				nx: -.4,
-				fx: .3,
-				arm: -6,
-				reach: .42,
-				aim: -11,
-				grip: 1,
-				slide: .2,
-				head: 7
-			}],
-			[.405, {
-				lean: 5,
-				arm: 14,
-				reach: .5,
-				aim: 2,
-				grip: 1,
-				slide: .2
-			}],
-			[.59, {
-				y: .14,
-				lean: 18,
-				head: 10,
-				arm: 50,
-				reach: .6,
-				aim: 49,
-				grip: 1,
-				slide: .18
-			}],
-			[.755, {
-				y: .12,
-				lean: 12,
-				head: 8,
-				arm: 64,
-				reach: .56,
-				aim: 42,
-				grip: 1,
-				slide: -.08
-			}]
-		],
-		combo: [
-			[.08, {
-				y: .13,
-				lean: 6,
-				arm: 6,
-				reach: .52,
-				aim: -2,
-				grip: 1,
-				slide: .2,
-				pull: 1
-			}],
-			[.16, {
-				y: .13,
-				lean: 6,
-				arm: 6,
-				reach: .52,
-				aim: -2,
-				grip: 1,
-				slide: .2,
-				pull: 1
-			}],
-			[.19, {
-				...BACK,
-				lean: -9,
-				arm: -6,
-				reach: .42,
-				aim: -19,
-				grip: 1,
-				slide: .2
-			}],
-			[.28, {
-				lean: 10,
-				arm: 40,
-				reach: .55,
-				aim: 40,
-				grip: 1,
-				slide: -.04
-			}],
-			[.36, {
-				y: .15,
-				lean: 8,
-				arm: 6,
-				reach: .52,
-				aim: -2,
-				grip: 1,
-				slide: .2,
-				pull: 1
-			}],
-			[.44, {
-				y: .15,
-				lean: 8,
-				arm: 6,
-				reach: .52,
-				aim: -2,
-				grip: 1,
-				slide: .2,
-				pull: 1
-			}],
-			[.48, {
-				...BACK,
-				lean: -10,
-				arm: -8,
-				reach: .42,
-				aim: -21,
-				grip: 1,
-				slide: .2
-			}],
-			[.7, {
-				arm: 20,
-				reach: .5,
-				aim: 2,
-				grip: 1,
-				slide: .2
-			}]
-		]
-	},
-	mage: {
-		long: 1.02,
-		hold: .5,
-		shot: "frost",
-		guard: {
-			lean: 1,
-			arm: 40,
-			reach: .62,
-			aim: -84,
-			off: 70,
-			far: .62
-		},
-		hit: [
-			[.135, {
-				x: -.12,
-				y: .02,
-				lean: -8,
-				nx: -.4,
-				fx: .3,
-				head: -8,
-				arm: -52,
-				reach: .95,
-				aim: -98,
-				off: 14,
-				far: .69,
-				glow: .7
-			}],
-			[.207, {
-				x: -.045,
-				y: .02,
-				lean: -10,
-				nx: -.4,
-				fx: .45,
-				head: -8,
-				arm: -58,
-				reach: .96,
-				aim: -104,
-				off: -17,
-				far: .85,
-				glow: 1,
-				fy: .06
-			}],
-			[.28, {
-				...LUNGE,
-				lean: 12,
-				arm: 2,
-				reach: .9,
-				aim: -22,
-				off: 79,
-				far: .62,
-				glow: 1,
-				head: -6
-			}],
-			[.391, {
-				...LUNGE,
-				y: .21,
-				lean: 21,
-				arm: 17,
-				reach: .9,
-				aim: -9,
-				off: 142,
-				far: .79,
-				glow: .08
-			}],
-			[.68, {
-				arm: 56,
-				reach: .7,
-				aim: -49,
-				off: 99,
-				far: .75,
-				lean: 11
-			}]
-		],
-		combo: [
-			[.08, {
-				...BACK,
-				y: .02,
-				lean: -8,
-				arm: -52,
-				reach: .95,
-				aim: -98,
-				off: -30,
-				far: .8,
-				glow: 1
-			}],
-			[.16, {
-				...LUNGE,
-				lean: 10,
-				arm: 2,
-				reach: .9,
-				aim: -22,
-				off: 100,
-				far: .7,
-				glow: 1
-			}],
-			[.27, {
-				x: .05,
-				lean: 2,
-				arm: 70,
-				reach: .6,
-				aim: -60,
-				off: 150,
-				far: .8,
-				glow: .4
-			}],
-			[.36, {
-				...BACK,
-				y: -.02,
-				lean: -12,
-				head: -8,
-				arm: -66,
-				reach: .97,
-				aim: -112,
-				off: -40,
-				far: .9,
-				glow: 1
-			}],
-			[.44, {
-				...LUNGE,
-				x: .26,
-				lean: 16,
-				arm: 2,
-				reach: .95,
-				aim: -18,
-				off: -2,
-				far: 1,
-				glow: 1
-			}],
-			[.62, {
-				...LUNGE,
-				arm: 6,
-				reach: .9,
-				aim: -24,
-				off: 4,
-				far: .95,
-				glow: .1
-			}]
-		]
-	},
-	warlock: {
-		long: .28,
-		hold: -.1,
-		shot: "curse",
-		guard: {
-			arm: 20,
-			reach: .6,
-			aim: -90,
-			off: 60,
-			far: .6
-		},
-		hit: [
-			[.125, {
-				x: -.12,
-				y: .21,
-				lean: 6,
-				nx: -.4,
-				fx: .3,
-				head: -6,
-				arm: 28,
-				reach: .42,
-				aim: -90,
-				off: -21,
-				far: .62,
-				glow: .6
-			}],
-			[.215, {
-				x: -.12,
-				y: .07,
-				lean: -14,
-				nx: -.4,
-				fx: .3,
-				head: -10,
-				arm: -58,
-				reach: .78,
-				aim: -90,
-				off: 20,
-				far: .79,
-				glow: 1
-			}],
-			[.28, {
-				...LUNGE,
-				lean: 20,
-				arm: 0,
-				reach: .98,
-				aim: -30,
-				off: 121,
-				far: .68,
-				glow: 1,
-				head: -9
-			}],
-			[.395, {
-				...LUNGE,
-				y: .23,
-				lean: 25,
-				arm: 21,
-				reach: .95,
-				aim: -16,
-				off: 163,
-				far: .82,
-				glow: .06
-			}],
-			[.66, {
-				arm: 54,
-				reach: .45,
-				aim: -80,
-				off: 26,
-				far: .69
-			}]
-		],
-		combo: [
-			[.08, {
-				...BACK,
-				lean: -8,
-				arm: -60,
-				reach: .9,
-				aim: -90,
-				off: 170,
-				far: .8,
-				glow: 1
-			}],
-			[.16, {
-				...LUNGE,
-				lean: 14,
-				arm: 4,
-				reach: .97,
-				aim: -30,
-				off: 120,
-				glow: 1
-			}],
-			[.27, {
-				arm: 90,
-				reach: .7,
-				aim: -60,
-				off: 90,
-				far: .8,
-				glow: .5
-			}],
-			[.36, {
-				...BACK,
-				y: -.02,
-				lean: -16,
-				head: -10,
-				arm: -88,
-				reach: .98,
-				aim: -90,
-				off: -32,
-				far: .82,
-				glow: 1
-			}],
-			[.44, {
-				...LUNGE,
-				x: .28,
-				lean: 24,
-				arm: 2,
-				reach: 1,
-				aim: -30,
-				off: 10,
-				far: .96,
-				glow: 1
-			}],
-			[.64, {
-				...LUNGE,
-				arm: 12,
-				reach: .9,
-				aim: -40,
-				off: 30,
-				glow: .1
-			}]
-		]
-	}
-};
-var armsOf = (classId) => ARMS[classId] ?? ARMS.sword;
-var full = (classId, p = {}) => ({
-	...STAND,
-	...armsOf(classId).guard,
-	...p
-});
-/** 동작 곡선: 열쇠 자세들을 멈추지 않고 부드럽게 지난다. 처음과 끝은 겨눈 자세다 */
-function track(classId, keys, f) {
-	const open = full(classId), last = keys.at(-1), list = [
-		[0, open],
-		...keys.map(([t, p]) => [t, full(classId, p)]),
-		...last[0] < 1 ? [[1, open]] : []
-	];
-	f = Math.max(0, Math.min(1, f));
-	let i = 0;
-	while (i < list.length - 2 && f > list[i + 1][0]) i++;
-	const [t0, a] = list[i], [t1, b] = list[i + 1], [tp, p] = list[i - 1] ?? [t0, a], [tn, n] = list[i + 2] ?? [t1, b], d = t1 - t0, u = (f - t0) / d, u2 = u * u, u3 = u2 * u, out = {};
-	for (const k of KEYS) {
-		const step = b[k] - a[k], m = (ends, slope) => !ends || slope * step <= 0 ? 0 : Math.sign(step) * Math.min(Math.abs(slope * d), Math.abs(step) * 3);
-		const m0 = m(i > 0 && (a[k] - p[k]) * step > 0, (b[k] - p[k]) / (t1 - tp)), m1 = m(i < list.length - 2 && (n[k] - b[k]) * step > 0, (n[k] - a[k]) / (tn - t0));
-		out[k] = (2 * u3 - 3 * u2 + 1) * a[k] + (u3 - 2 * u2 + u) * m0 + (3 * u2 - 2 * u3) * b[k] + (u3 - u2) * m1;
-	}
-	return out;
-}
-/** 이 순간의 몸짓. t: 초 */
-function pose(classId, act, t) {
-	const g = full(classId), breath = Math.sin(t * 2.6), { left } = armsOf(classId), two = g.grip ? {
-		grip: 1,
-		slide: g.slide
-	} : {};
-	const age = act.kind === "attack" || act.kind === "step" ? 0 : act.since ?? (act.kind === "fall" ? 1 : .16);
-	const variant = Math.sin((t - age) * 5), pulse = (at, width) => Math.exp(-(((age - at) / width) ** 2));
-	switch (act.kind) {
-		case "attack": return track(classId, act.combo ? armsOf(classId).combo : armsOf(classId).hit, act.f);
-		case "idle": return {
-			...g,
-			y: g.y + breath * .012,
-			lean: g.lean + breath * .9,
-			x: Math.sin(t * 1.3) * .03,
-			arm: g.arm + breath * 2.5,
-			aim: g.aim + Math.sin(t * 2.6 - .8) * 3,
-			off: g.off - breath * 3
-		};
-		case "step": {
-			const k = Math.min(1, Math.abs(act.fast) / 1.2), q = act.far * 5.5, up = (v) => Math.max(0, Math.sin(v)) * .13 * k, side = act.fast < 0 ? -1 : 1;
-			return {
-				...g,
-				y: g.y + .03 * k,
-				lean: g.lean + act.fast * 2.5,
-				aim: g.aim + Math.sin(t * 5) * 3,
-				nx: g.nx + Math.cos(q) * .17 * k,
-				ny: up(-q * side),
-				fx: g.fx - Math.cos(q) * .17 * k,
-				fy: up(q * side)
-			};
-		}
-		case "run": {
-			const p = t * 11, foot = (q) => {
-				const up = Math.max(0, -Math.sin(q));
-				return {
-					x: Math.cos(q) * .5,
-					y: up * .34,
-					r: up * 62 - Math.max(0, Math.cos(q)) * 14
-				};
-			}, n = foot(p), f = foot(p + Math.PI), swing = Math.cos(p);
-			return {
-				...g,
-				x: .06,
-				y: .05 - Math.abs(Math.sin(p)) * .08,
-				lean: 17,
-				head: -8,
-				arm: left ? 88 + swing * 46 : 92 - swing * 16,
-				reach: left ? .6 : .72,
-				aim: left ? 30 : classId === "mage" || classId === "spear" ? -24 + swing * 4 : classId === "warlock" ? -90 : 14 - swing * 8,
-				off: left ? 60 : 82 + swing * 46,
-				far: left ? .7 : .62,
-				...two,
-				nx: n.x,
-				ny: n.y,
-				nr: n.r,
-				fx: f.x,
-				fy: f.y,
-				fr: f.r
-			};
-		}
-		case "roar": {
-			const w = Math.sin(t * 9) * 4;
-			return {
-				...g,
-				y: .05,
-				lean: -8,
-				head: -14,
-				arm: -74 + w,
-				reach: .93,
-				aim: left ? -40 : -82 + w * 1.5,
-				off: left ? -50 : 148,
-				far: left ? .92 : .8,
-				grip: 0,
-				glow: .8
-			};
-		}
-		case "block": {
-			const k = pulse(.15, .078);
-			return {
-				...g,
-				x: -.13 * k,
-				y: .14 + .1 * k,
-				lean: 7 - 17 * k,
-				head: 5,
-				nx: -.44,
-				...left ? {
-					off: -14,
-					far: .7,
-					aim: -24,
-					arm: 30,
-					reach: .5
-				} : classId === "warlock" ? {
-					arm: -8,
-					reach: .8,
-					off: -14,
-					far: .85,
-					glow: 1
-				} : {
-					arm: 6 + 12 * variant,
-					reach: .77 - .23 * k,
-					aim: -62 - 17 * k,
-					off: g.grip ? g.off : 20,
-					far: .66,
-					...two
-				}
-			};
-		}
-		case "dodge": {
-			const k = pulse(.12, .115), duck = (1 + variant) / 2;
-			return {
-				...g,
-				x: -.32 * k,
-				y: .12 + (.08 + duck * .19) * k,
-				lean: (-34 + duck * 24) * k,
-				head: 9 * k,
-				arm: 99,
-				reach: .69,
-				aim: g.aim + 32 * k,
-				off: 24,
-				far: .7,
-				nx: -.54,
-				fx: .34,
-				fy: .06 * k,
-				fr: -12 * k
-			};
-		}
-		case "hit": {
-			const k = pulse(.055, .115), sink = pulse(.19, .1);
-			return {
-				...g,
-				x: -.18 * k - .1 * sink,
-				y: .09 + .16 * sink,
-				lean: (-27 + variant * 11) * k + 12 * sink,
-				head: -16 * pulse(.09, .08) + sink * 8,
-				arm: g.arm + 44 * k,
-				reach: .74,
-				aim: g.aim + 67 * pulse(.135, .13),
-				off: 63 - 49 * k,
-				far: .8,
-				nx: -.49,
-				fy: .1 * k,
-				fr: -17 * k
-			};
-		}
-		case "fall": {
-			const drop = (start) => {
-				const u = Math.max(0, Math.min(1, (age - start) / .33));
-				return u * u * (3 - 2 * u);
-			};
-			const k = drop(0), fold = drop(.15), bounce = pulse(.41, .055);
-			return {
-				...g,
-				x: -.16 + .19 * k,
-				y: .11 + .53 * k - .045 * bounce,
-				lean: -26 + (78 + variant * 7) * fold,
-				head: -12 + 41 * drop(.23),
-				arm: 117 - 65 * fold,
-				reach: .69,
-				aim: g.aim + (45 - g.aim) * fold,
-				off: 20 + 93 * k,
-				far: .69,
-				grip: g.grip * (1 - fold),
-				nx: -.54,
-				nr: 63 * k,
-				fx: .34
-			};
-		}
-	}
-}
-/** 여러 순간의 몸짓을 섞는다. 동작이 바뀔 때 끊기지 않는다 */
-function blend(list) {
-	const out = {};
-	for (const k of KEYS) out[k] = list.reduce((n, p) => n + p[k], 0) / list.length;
-	return out;
-}
-var rad = Math.PI / 180, gap = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]), turn = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]);
-var apply = ({ from, to, a }, x, y) => {
-	const c = Math.cos(a), s = Math.sin(a), dx = x - from[0], dy = y - from[1];
-	return [to[0] + dx * c - dy * s, to[1] + dx * s + dy * c];
-};
-/** 몸짓을 그림의 뼈대에 맞춰 푼다. 손과 발의 자리에서 팔꿈치와 무릎을 구한다 */
-function solve(b, p, classId) {
-	const leg = b.foot - b.hip[1], tall = b.foot - b.top[1], lean = p.lean * rad, { long, hold, left } = armsOf(classId);
-	const pelvis = {
-		from: b.hip,
-		to: [b.hip[0] + p.x * leg, b.hip[1] + p.y * leg],
-		a: lean * .35
-	};
-	const waist = [b.hip[0] * .65 + b.neck[0] * .35, b.hip[1] * .65 + b.neck[1] * .35], chest = {
-		from: waist,
-		to: apply(pelvis, ...waist),
-		a: lean
-	}, head = {
-		from: b.neck,
-		to: apply(chest, ...b.neck),
-		a: lean * .45 + p.head * rad
-	};
-	/** 두 마디를 굽혀 끝이 to에 닿게 한다. side: 굽는 쪽 */
-	const reach = ([r, m, e], root, to, side) => {
-		const u = gap(r, m), l = gap(m, e), d = Math.max(Math.abs(u - l) + 1e-4, Math.min(u + l - 1e-4, gap(root, to))), way = turn(root, to), a = way + side * Math.acos(Math.max(-1, Math.min(1, (u * u + d * d - l * l) / (2 * u * d))));
-		const mid = [root[0] + Math.cos(a) * u, root[1] + Math.sin(a) * u], end = [root[0] + Math.cos(way) * d, root[1] + Math.sin(way) * d];
-		return [{
-			from: r,
-			to: root,
-			a: a - turn(r, m)
-		}, {
-			from: m,
-			to: mid,
-			a: turn(mid, end) - turn(m, e)
-		}];
-	};
-	const size = (l) => gap(l[0], l[1]) + gap(l[1], l[2]), polar = (at, deg, r) => [at[0] + Math.cos(deg * rad) * r, at[1] + Math.sin(deg * rad) * r];
-	const ns = apply(chest, ...b.near.arm[0]), fs = apply(chest, ...b.far.arm[0]);
-	const target = polar(ns, p.arm, size(b.near.arm) * p.reach), center = polar(fs, p.aim, -p.slide * tall);
-	const floor = b.foot - Math.max(0, Math.sin(p.aim * rad)) * long * tall * (1 - hold);
-	if (!left) target[1] = Math.min(target[1], floor);
-	const excess = Math.max(0, gap(center, target) - size(b.far.arm) + 1e-4);
-	const handle = polar(target, turn(target, center) / rad, excess * p.grip);
-	if (!left) handle[1] = Math.min(handle[1], floor);
-	const near = reach(b.near.arm, ns, handle, 1), fist = apply(near[1], ...b.near.arm[2]);
-	const aim = p.aim * rad;
-	const free = polar(fs, p.off, size(b.far.arm) * p.far), held = [fist[0] + Math.cos(aim) * p.slide * tall, fist[1] + Math.sin(aim) * p.slide * tall], far = reach(b.far.arm, fs, [free[0] + (held[0] - free[0]) * p.grip, free[1] + (held[1] - free[1]) * p.grip], 1), palm = apply(far[1], ...b.far.arm[2]);
-	const walk = (l, x, y, r) => {
-		const sole = b.foot - l[2][1], ankle = [b.hip[0] + x * leg, b.foot - Math.max(0, y) * leg - sole * (Math.cos(r * rad) + Math.abs(Math.sin(r * rad)) * 1.25)], [t, s] = reach(l, apply(pelvis, ...l[0]), ankle, -1);
-		return [
-			t,
-			s,
-			{
-				from: l[2],
-				to: apply(s, ...l[2]),
-				a: r * rad
-			}
-		];
-	};
-	const hand = left ? palm : fist, along = (k) => {
-		const a = left ? aim - Math.PI / 2 : aim;
-		return [hand[0] + Math.cos(a) * long * tall * k, hand[1] + Math.sin(a) * long * tall * k];
-	};
-	return {
-		bones: [
-			pelvis,
-			chest,
-			head,
-			...near,
-			...far,
-			...walk(b.near.leg, p.nx, p.ny, p.nr),
-			...walk(b.far.leg, p.fx, p.fy, p.fr)
-		],
-		hand,
-		other: left ? fist : palm,
-		aim,
-		tip: along(1 - hold),
-		butt: along(-hold)
-	};
-}
-// src/ui/puppet.ts
-/** 인형 하나가 차지하는 자리(영웅 그림 한 칸을 1로 본다): 무기를 높이 들어도 잘리지 않는 크기 */
-var VIEW = {
-	x: -.8,
-	y: -.85,
-	w: 2.95,
-	h: 1.97
-};
-var KINDS = Object.keys(ARMS), GRID = 30, MASK = 160, LAYERS = 6;
-var soft = (v) => {
-	v = Math.max(0, Math.min(1, v));
-	return v * v * (3 - 2 * v);
-};
-var seg = (x, y, a, b) => {
-	const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
-	return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t);
-};
-/** 그림의 이 자리가 각 겹에 얼마나 드는지. 어깨와 골반은 두 겹에 함께 들어 팔다리를 들어도 틈이 없다 */
-function cut(b, x, y) {
-	const limb = (l, r) => Math.min(seg(x, y, l[0], l[1]), seg(x, y, l[1], l[2])) / r, toe = (l) => [l[2][0] + .07, b.foot - .02], { near, far, neck, hip, top, foot } = b;
-	const an = limb(near.arm, .06), af = limb(far.arm, .055), ln = Math.min(limb(near.leg, .065), seg(x, y, near.leg[2], toe(near.leg)) / .05), lf = Math.min(limb(far.leg, .065), seg(x, y, far.leg[2], toe(far.leg)) / .05);
-	const body = Math.min(seg(x, y, neck, hip) / .11, seg(x, y, [(top[0] + neck[0]) / 2, top[1] + .05], neck) / .09), legs = Math.min(ln, lf);
-	const arm = (d, l) => {
-		const mine = soft((Math.min(body, legs) - d) * 3 + .5) * soft((2.1 - d) * 3), from = Math.hypot(x - l[0][0], y - l[0][1]);
-		return [
-			Math.max(mine, soft((.066 - from) / .02)),
-			mine * soft((from - .045) / .025),
-			soft((.055 - Math.hypot(x - l[2][0], y - l[2][1])) / .015)
-		];
-	};
-	const [n, nOnly] = arm(an, near.arm), [f, fOnly, palm] = arm(af, far.arm), line = hip[1] + (foot - hip[1]) * .2, own = soft((2.4 - legs) * 2) * (1 - nOnly) * (1 - fOnly), below = soft((y - line) / .014 + .5), from = soft((y - hip[1]) / .02), split = soft((lf - ln) * 4 + .5);
-	return [
-		f,
-		own * from * (1 - split),
-		own * from * split,
-		Math.max(0, 1 - Math.max(nOnly, fOnly, own * below)),
-		n,
-		f * palm
-	];
-}
-/** 각 겹의 이 자리가 따르는 뼈와 그 몫 */
-function follow(b, layer, x, y) {
-	const two = (l, first) => {
-		const long = Math.hypot(l[2][0] - l[0][0], l[2][1] - l[0][1]), t = soft(((x - l[1][0]) * (l[2][0] - l[0][0]) + (y - l[1][1]) * (l[2][1] - l[0][1])) / long / .07 + .5);
-		return [[first, 1 - t], [first + 1, t]];
-	};
-	if (layer === 4) return two(b.near.arm, 3);
-	if (layer === 0 || layer === 5) return two(b.far.arm, 5);
-	if (layer !== 3) {
-		const l = layer === 2 ? b.near.leg : b.far.leg, i = layer === 2 ? 7 : 10, [[, u], [, d]] = two(l, i), t = soft((y - l[2][1]) / .035 + .5);
-		return [
-			[i, u],
-			[i + 1, d * (1 - t)],
-			[i + 2, d * t]
-		];
-	}
-	const u = (b.hip[1] - y) / (b.hip[1] - b.neck[1]), chest = soft((u - .1) / .5), head = soft((u - .96) / .14) * soft((.19 - Math.abs(x - b.neck[0])) / .05);
-	return [
-		[0, 1 - chest],
-		[1, chest * (1 - head)],
-		[2, chest * head]
-	];
-}
-var VERT = `#version 300 es
-in vec2 at, uv, cut; out vec2 u, c;
-void main() { u = uv; c = cut; gl_Position = vec4(at.x * 2. - 1., 1. - at.y * 2., 0., 1.); }`;
-var FRAG = `#version 300 es
-precision mediump float; uniform sampler2D img, mask; uniform vec4 tint; uniform float dark; in vec2 u, c; out vec4 o;
-void main() { vec4 p = mix(texture(img, u), tint, tint.a > 0. ? 1. : 0.); if (c.x >= 0.) p *= texture(mask, c).r; o = vec4(p.rgb * (1. - dark), p.a); }`;
-/** WebGL을 못 쓰는 기기면 null */
-function stage(dolls) {
-	const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", {
-		alpha: true,
-		antialias: true
-	});
-	if (!gl) return null;
-	const unit = dolls.length > 2 ? 330 : 512, w = Math.round(VIEW.w * unit / 4) * 4, h = Math.round(VIEW.h * unit / 4) * 4;
-	canvas.width = w * dolls.length;
-	canvas.height = h * 1.25;
-	const program = gl.createProgram();
-	for (const [kind, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]]) {
-		const s = gl.createShader(kind);
-		gl.shaderSource(s, text);
-		gl.compileShader(s);
-		gl.attachShader(program, s);
-	}
-	gl.linkProgram(program);
-	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-		console.error(gl.getProgramInfoLog(program));
-		return null;
-	}
-	gl.useProgram(program);
-	const buffer = gl.createBuffer();
-	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-	[
-		"at",
-		"uv",
-		"cut"
-	].forEach((n, i) => {
-		const l = gl.getAttribLocation(program, n);
-		gl.enableVertexAttribArray(l);
-		gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 24, i * 8);
-	});
-	const U = (n) => gl.getUniformLocation(program, n), tint = U("tint"), dark = U("dark");
-	gl.uniform1i(U("img"), 0);
-	gl.uniform1i(U("mask"), 1);
-	gl.enable(gl.BLEND);
-	gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-	const made = /* @__PURE__ */ new Map();
-	const smooth = (mips) => {
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-		if (mips) gl.generateMipmap(gl.TEXTURE_2D);
-	};
-	const picture = (i) => {
-		let t = made.get(i);
-		if (!t) {
-			t = gl.createTexture();
-			made.set(i, t);
-			gl.bindTexture(gl.TEXTURE_2D, t);
-			gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-			if (i.naturalWidth) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i);
-			else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, /* @__PURE__ */ new Uint8Array(4));
-			gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-			smooth(true);
-		}
-		return t;
-	};
-	const all = dolls.map((d) => {
-		const pixels = new Uint8Array(960 * MASK);
-		for (let y = 0; y < MASK; y++) for (let x = 0; x < MASK; x++) cut(d.bones, (x + .5) / MASK, (y + .5) / MASK).forEach((v, l) => {
-			pixels[y * MASK * LAYERS + l * MASK + x] = v * 255;
-		});
-		const tex = picture(d.img), armsTex = picture(d.arms), mask = gl.createTexture();
-		gl.bindTexture(gl.TEXTURE_2D, mask);
-		gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-		gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 960, MASK, 0, gl.RED, gl.UNSIGNED_BYTE, pixels);
-		smooth(false);
-		const spots = [], weights = [], parts = [], cx = d.cell % 3, cy = Math.floor(d.cell / 3);
-		for (let layer = 0; layer < LAYERS; layer++) {
-			const from = weights.length;
-			for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
-				let most = 0;
-				for (let y = Math.floor(j / GRID * MASK) - 1; y <= (j + 1) / GRID * MASK; y++) for (let x = Math.floor(i / GRID * MASK) - 1; x <= (i + 1) / GRID * MASK; x++) if (x >= 0 && y >= 0 && x < MASK && y < MASK) most = Math.max(most, pixels[y * MASK * LAYERS + layer * MASK + x]);
-				if (most > 3) for (const [a, b] of [
-					[0, 0],
-					[1, 0],
-					[0, 1],
-					[1, 0],
-					[1, 1],
-					[0, 1]
-				]) {
-					const x = (i + a) / GRID, y = (j + b) / GRID;
-					spots.push(x, y, (cx + x) / 3, (cy + y) / 2, (layer + Math.max(.004, Math.min(.996, x))) / LAYERS, y);
-					weights.push(follow(d.bones, layer, x, y));
-				}
-			}
-			parts.push({
-				layer,
-				from,
-				count: weights.length - from
-			});
-		}
-		return {
-			...d,
-			tex,
-			armsTex,
-			mask,
-			spots: new Float32Array(spots),
-			parts,
-			weights
-		};
-	});
-	const draw = (poses, t) => {
-		gl.viewport(0, 0, canvas.width, canvas.height);
-		gl.clearColor(0, 0, 0, 0);
-		gl.clear(gl.COLOR_BUFFER_BIT);
-		return all.map((d, n) => {
-			const p = poses[n], s = solve(d.bones, p, d.classId), arms = ARMS[d.classId] ?? ARMS.sword, tall = d.bones.foot - d.bones.top[1], put = new Float32Array(d.spots);
-			const view = (x, y) => [(x - VIEW.x) / VIEW.w, (y - VIEW.y) / VIEW.h];
-			d.weights.forEach((l, i) => {
-				const x = d.spots[i * 6], y = d.spots[i * 6 + 1];
-				let px = 0, py = 0;
-				for (const [b, k] of l) if (k) {
-					const q = apply(s.bones[b], x, y);
-					px += q[0] * k;
-					py += q[1] * k;
-				}
-				const loose = l.length === 3 && l[0][0] === 0 ? Math.max(0, seg(x, y, d.bones.neck, d.bones.hip) - .13) : 0;
-				const v = view(px + Math.sin(t * 3.1 + y * 9) * loose * .1 - p.x * loose * .25, py + Math.sin(t * 2.3 + x * 7) * loose * .07);
-				put[i * 6] = v[0];
-				put[i * 6 + 1] = v[1];
-			});
-			const quad = (a, b, half, box, flip = false) => {
-				const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / long * half * (flip ? -1 : 1), ny = (b[0] - a[0]) / long * half * (flip ? -1 : 1);
-				return [
-					[
-						a,
-						-1,
-						0,
-						0
-					],
-					[
-						b,
-						-1,
-						1,
-						0
-					],
-					[
-						a,
-						1,
-						0,
-						1
-					],
-					[
-						b,
-						-1,
-						1,
-						0
-					],
-					[
-						b,
-						1,
-						1,
-						1
-					],
-					[
-						a,
-						1,
-						0,
-						1
-					]
-				].flatMap(([q, k, u, v]) => {
-					const [x, y] = q;
-					return [
-						...view(x + nx * k, y + ny * k),
-						box[0] + u * box[2],
-						box[1] + v * box[3],
-						-1,
-						-1
-					];
-				});
-			};
-			const row = Math.max(0, KINDS.indexOf(d.classId)), bow = !!arms.left, weapon = quad(s.butt, s.tip, arms.long * tall / 4, [
-				0,
-				(row + .004) / 9,
-				1,
-				.992 / 9
-			]), lines = [];
-			if (bow) {
-				const back = arms.long * tall * .32, c = Math.cos(s.aim), i = Math.sin(s.aim), end = (q, k) => [q[0] - c * back + (s.hand[0] - q[0]) * k, q[1] - i * back + (s.hand[1] - q[1]) * k], [u, v] = [end(s.tip, .02), end(s.butt, .02)], rest = [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2], k = Math.min(1, p.pull * 1.4), nock = [rest[0] + (s.other[0] - rest[0]) * k, rest[1] + (s.other[1] - rest[1]) * k];
-				lines.push(...quad(u, nock, .0022, [
-					0,
-					0,
-					0,
-					0
-				]), ...quad(nock, v, .0022, [
-					0,
-					0,
-					0,
-					0
-				]));
-				if (p.pull > .3) lines.push(...quad(nock, [s.hand[0] + c * .1, s.hand[1] + i * .1], .0042, [
-					0,
-					0,
-					0,
-					0
-				]));
-			}
-			for (const [vx, vy, vw, vh, black] of [[
-				n * w,
-				h / 4,
-				w,
-				h,
-				0
-			], [
-				n * w / 4,
-				0,
-				w / 4,
-				h / 4,
-				1
-			]]) {
-				gl.viewport(vx, vy, vw, vh);
-				gl.uniform1f(dark, black);
-				gl.activeTexture(gl.TEXTURE1);
-				gl.bindTexture(gl.TEXTURE_2D, d.mask);
-				gl.activeTexture(gl.TEXTURE0);
-				const body = (...layers) => {
-					gl.bindTexture(gl.TEXTURE_2D, d.tex);
-					gl.uniform4f(tint, 0, 0, 0, 0);
-					gl.bufferData(gl.ARRAY_BUFFER, put, gl.DYNAMIC_DRAW);
-					for (const l of layers) gl.drawArrays(gl.TRIANGLES, d.parts[l].from, d.parts[l].count);
-				};
-				const arm = () => {
-					gl.bindTexture(gl.TEXTURE_2D, d.armsTex);
-					gl.uniform4f(tint, 0, 0, 0, 0);
-					gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(weapon), gl.DYNAMIC_DRAW);
-					gl.drawArrays(gl.TRIANGLES, 0, 6);
-					if (lines.length) {
-						gl.uniform4f(tint, .86, .82, .7, 1);
-						gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.DYNAMIC_DRAW);
-						gl.drawArrays(gl.TRIANGLES, 0, lines.length / 6);
-					}
-				};
-				if (bow) {
-					arm();
-					body(0, 1, 2, 3, 4);
-				} else {
-					body(0, 1, 2, 3);
-					arm();
-					if (p.grip > .5) body(5);
-					body(4);
-				}
-			}
-			return s;
-		});
-	};
-	return {
-		canvas,
-		draw,
-		w,
-		h,
-		close: () => gl.getExtension("WEBGL_lose_context")?.loseContext()
-	};
-}
 // src/ui/rage.ts
 var RAGE = {
 	wolf: ["claw", "#fff1dc"],
@@ -30712,15 +32956,6 @@ var BIG = {
 	boss9: 7.5,
 	boss10: 9
 };
-/** 거친 종족은 검은 쇠 무기를, 나머지는 은빛 무기를 든다 */
-var DARK = [
-	"orc",
-	"beast",
-	"demon",
-	"undead",
-	"dragon",
-	"darkelf"
-];
 var MAGIC = {
 	frost: "#7fc4ff",
 	curse: "#c57bff"
@@ -30732,12 +32967,6 @@ var warp = (s) => {
 	const a = FELL - .2;
 	return s < a ? s : s < a + SLOW / DRAG ? a + (s - a) * DRAG : s - SLOW / DRAG + SLOW;
 };
-var load = (src) => new Promise((done) => {
-	const i = new Image();
-	i.onload = () => done(i);
-	i.onerror = () => done(i);
-	i.src = src;
-});
 var ease = (p) => {
 	p = Math.max(0, Math.min(1, p));
 	return p * p * (3 - 2 * p);
@@ -30746,17 +32975,11 @@ var ease = (p) => {
 async function cast(state, r) {
 	const prey = breed(state, CONTENT, Object.keys(r.enemy)[0] ?? ""), list = [];
 	const hero = async (h, side, i, falls) => {
-		const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === "m" ? 0 : 1] ?? 1.8, cell = h.face ?? 0, held = h.arms ?? h.classId, arms = ARMS[held] ?? ARMS.sword, [img, sheet] = await Promise.all([load(`a-${key}.webp`), load(`arms-${DARK.includes(h.raceId) ? "dark" : "light"}.webp`)]);
+		const tall = TALL[h.raceId]?.[h.sex === "m" ? 0 : 1] ?? 1.8, doll = await dollOf(h), arms = ARMS[doll.classId] ?? ARMS.sword;
 		return {
-			img,
+			img: doll.img,
 			flow: null,
-			doll: {
-				img,
-				cell,
-				bones: (BONES[key] ?? BONES["human-m"])[cell],
-				arms: sheet,
-				classId: held
-			},
+			doll,
 			side,
 			tall,
 			reach: .72 + arms.long * tall * .42,
@@ -30776,7 +32999,7 @@ async function cast(state, r) {
 	(r.heroes.length ? r.heroes : [guard(r.raceId ?? state.factions[r.ownerId].raceId)]).forEach((h, i) => list.push(hero(h, 0, i, r.won ? 1e400 : FELL + i * .12)));
 	if (prey) {
 		const n = Math.min(5, prey.count), tall = BIG[prey.art.slice(2)] ?? 2;
-		for (let i = 0; i < n; i++) list.push(Promise.all([load(`a-${prey.art}.webp`), load(`f-${prey.art}.png`)]).then(([img, flow]) => ({
+		for (let i = 0; i < n; i++) list.push(Promise.all([load$1(`a-${prey.art}.webp`), load$1(`f-${prey.art}.png`)]).then(([img, flow]) => ({
 			img,
 			flow,
 			art: prey.art.slice(2),
@@ -30820,14 +33043,14 @@ function Scene({ state, r, onClose }) {
 			skip: still
 		};
 		Promise.all([
-			load(backdrop(now, r)),
+			load$1(backdrop(now, r)),
 			cast(now, r),
 			Promise.all([
 				"spark",
 				"dust",
 				"frost",
 				"curse"
-			].map(async (n) => [n, await load(`fx-${n}.webp`)]))
+			].map(async (n) => [n, await load$1(`fx-${n}.webp`)]))
 		]).then(([ground, actors, fx]) => {
 			if (!alive) return;
 			dolls = stage(actors.flatMap((a) => a.doll ?? []));
@@ -31279,6 +33502,7 @@ function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, onScene }
 	const [picked, setPicked] = import_react.useState(null);
 	const [sheet, setSheet] = import_react.useState(null);
 	const [error, setError] = import_react.useState("");
+	const [detail, setDetail] = import_react.useState(false);
 	const me = state.playerFactionId;
 	const spot = (id) => position(state, CONTENT, id);
 	const [focus, setFocus] = import_react.useState(() => ({
@@ -31360,7 +33584,7 @@ function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, onScene }
 				className: "primary",
 				onClick: () => {
 					pick(null);
-					setSheet("hero");
+					setDetail(true);
 				},
 				children: "상태 보기"
 			}),
@@ -31428,10 +33652,9 @@ function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, onScene }
 			bubble,
 			onClear: () => pick(null),
 			onOpen: touch,
-			onHero: (h, near) => {
+			onHero: (h) => {
 				setHeroId(h.id);
 				pick("hero");
-				if (!near) look(heroSpot(state, h));
 			},
 			tools: /* @__PURE__ */ import_jsx_runtime.jsxs(import_jsx_runtime.Fragment, { children: [
 				/* @__PURE__ */ import_jsx_runtime.jsxs("button", {
@@ -31441,6 +33664,14 @@ function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, onScene }
 						"aria-hidden": "true",
 						children: "🏰"
 					}), "성"]
+				}),
+				/* @__PURE__ */ import_jsx_runtime.jsx("button", {
+					"aria-label": "영웅",
+					onClick: () => setSheet("heroes"),
+					children: /* @__PURE__ */ import_jsx_runtime.jsx("img", {
+						src: "hero-icon.webp",
+						alt: ""
+					})
 				}),
 				/* @__PURE__ */ import_jsx_runtime.jsx("button", {
 					"aria-label": "찾아가기",
@@ -31602,15 +33833,29 @@ function War({ state, game, busy, aim, cityId, fresh, onRead, onEnter, onScene }
 				}
 			})
 		}),
-		sheet === "hero" && hero && /* @__PURE__ */ import_jsx_runtime.jsx(Sheet, {
-			title: hero.name,
+		sheet === "heroes" && /* @__PURE__ */ import_jsx_runtime.jsx(Sheet, {
+			title: "내 영웅",
 			onClose: close,
-			children: /* @__PURE__ */ import_jsx_runtime.jsx(HeroDetail, {
+			children: /* @__PURE__ */ import_jsx_runtime.jsx(Hall, {
 				state,
-				hero,
-				game
-			}, hero.id)
+				onPick: (h) => {
+					setHeroId(h.id);
+					setDetail(true);
+				}
+			})
 		}),
+		detail && hero && /* @__PURE__ */ import_jsx_runtime.jsx(HeroPage, {
+			state,
+			hero,
+			game,
+			onClose: () => setDetail(false),
+			onFind: () => {
+				setDetail(false);
+				close();
+				pick("hero");
+				look(heroSpot(state, hero));
+			}
+		}, hero.id),
 		site && !target && /* @__PURE__ */ import_jsx_runtime.jsx(Sheet, {
 			title: placeName(state, CONTENT, site.id),
 			onClose: () => setOpen(null),
