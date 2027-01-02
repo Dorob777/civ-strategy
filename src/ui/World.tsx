@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { CONTENT } from '../content/index.ts';
 import type { HeroState } from '../core/hero.ts';
 import { realmAge, realmLevel, realmState } from '../core/realm.ts';
-import { armyAt, foeHome, friendly, garrison, headcount, isNight, lordFace, ownerOf, placeName, position, respawnIn, resting, scenario, scoutAt, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
+import { armyAt, breed, foeHome, friendly, garrison, headcount, isNight, lordFace, monsters as beasts, ownerOf, placeName, position, respawnIn, resting, scenario, scoutAt, siege, siteGone, siteKind, siteLeft, untilTurn, xpNeeded, type GameState } from '../core/sim.ts';
 import { face } from './Heroes.tsx';
 import { survey } from './ground.ts';
 import { Beast, Herd } from './Herd.tsx';
@@ -19,7 +19,7 @@ const GROUND: Record<string, string> = { s: 'snow', i: 'ice', f: 'forest', m: 'm
 export const LANDS: Record<string, string> = { snow: '설원', ice: '빙하 지대', forest: '숲', meadow: '초원', canyon: '협곡', desert: '사막', swamp: '늪지대', lava: '용암 지대' };
 /** 이 자리의 땅. 시작하는 땅은 늘 초원이다 */
 const landOf = (state: GameState, p: Point): string => p.x >= state.origin.x && p.x < state.origin.x + TILE && p.y >= state.origin.y && p.y < state.origin.y + TILE ? 'meadow' : GROUND[LAND[Math.max(0, Math.min(LAND.length - 1, Math.floor(p.y / TILE)))]?.[Math.max(0, Math.floor(p.x / TILE))] ?? 'm']!;
-export const landAt = (state: GameState, id: string): string => landOf(state, position(state, CONTENT, id));
+export const landAt = (state: GameState, id: string): string => { const water = breed(state, CONTENT, id)?.water; return water ? water === 'sea' ? 'sea' : 'lake' : landOf(state, position(state, CONTENT, id)); };
 
 /** 성 이름의 글자색. 동맹은 파랑, 속국은 보라, 나머지는 친밀도 0의 빨강에서 하양으로 옅어지고 100이면 하늘색 */
 const tone = (ally: boolean, favor: number, vassal = false): string => vassal ? '#d3a6ff' : ally ? '#7fb4ff' : favor >= 100 ? '#8fe3ff' : `color-mix(in srgb, #fff ${favor}%, #ff6a5c)`;
@@ -44,13 +44,13 @@ const Ride = ({ src, row, left }: { src: string; row: number; left: boolean }) =
 /** 물 위를 건너는 배. 그림은 가로 8동작, 세로는 종족의 순서다. 돛과 깃발이 나부끼고, 선체가 물결에 오르내리며, 뱃머리에 물보라가 일고 뒤로 물살이 퍼진다. 배로 바뀌는 순간 물이 튄다 */
 const Boat = ({ race, left }: { race: string; left: boolean }) => <span className={`ride boat${left ? ' left' : ''}`} style={{ '--row': `${CONTENT.races.findIndex(r => r.id === race) / (CONTENT.races.length - 1) * 100}%` } as React.CSSProperties}><u /><u /><u /><s /><i /><b /><b /><em /></span>;
 
-/** 영웅이 가는 길을 땅에 누운 두꺼운 화살표로 잇는다. 화살표는 목적지에서부터 재므로 영웅이 움직여도 흔들리지 않고, 보이는 것만 그린다. a: 지금 자리, b: 목적지(px) */
-function Route({ a, b, back, seen }: { a: Point; b: Point; back: boolean; seen: (x: number, y: number) => boolean }) {
+/** 영웅과 다른 성의 부대가 가는 길을 땅에 누운 두꺼운 화살표로 잇는다. 화살표는 목적지에서부터 재므로 영웅이 움직여도 흔들리지 않고, 보이는 것만 그린다. a: 지금 자리, b: 목적지(px) */
+function Route({ a, b, kind, seen }: { a: Point; b: Point; kind: string; seen: (x: number, y: number) => boolean }) {
   const STEP = 30, FLAT = 0.62, far = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / (far || 1), uy = (b.y - a.y) / (far || 1), turn = Math.atan2(uy / FLAT, ux), out: Point[] = [];
   for (let d = 46; d < far - 26; d += STEP) { const p = { x: b.x - ux * d, y: b.y - uy * d }; if (seen(p.x, p.y)) out.push(p); }
   const shape = (x: number, y: number, r: number, dots: number[][]) => dots.map(([u, v]) => `${x + (u! * Math.cos(turn) - v! * Math.sin(turn)) * r},${y + (u! * Math.sin(turn) + v! * Math.cos(turn)) * r * FLAT}`).join(' ');
   const solid = (key: string, x: number, y: number, r: number, dots: number[][]) => <g key={key}><polygon className="cast" points={shape(x + 4, y + 9, r, dots)} />{[5, 4, 3, 2, 1].map(h => <polygon key={h} className="side" points={shape(x, y + h, r, dots)} />)}<polygon className="top" points={shape(x, y, r, dots)} /></g>;
-  return <g className={back ? 'route back' : 'route'}>
+  return <g className={`route ${kind}`}>
     <g className="flow" style={{ '--dx': `${ux * STEP}px`, '--dy': `${uy * STEP}px` } as React.CSSProperties}>{out.map(p => solid(`${Math.round(p.x)},${Math.round(p.y)}`, p.x, p.y, 10, [[1, 0], [-0.1, 1], [-0.9, 1], [0.2, 0], [-0.9, -1], [-0.1, -1]]))}</g>
     {far > 60 && seen(b.x, b.y) && solid('end', b.x - ux * 26, b.y - uy * 26, 17, [[1.1, 0], [-0.3, 1], [-0.3, 0.4], [-1.1, 0.4], [-1.1, -0.4], [-0.3, -0.4], [-0.3, -1]])}
   </g>;
@@ -62,7 +62,7 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
   const pinch = useRef<{ from: Point; zoom: number; wide: number } | null>(null);
   const [view, setView] = useState({ left: 0, top: 0, width: 0, height: 0 });
   const [flash, setFlash] = useState<Record<string, number>>({}); // 방금 레벨이 오른 영웅 → 새 레벨
-  const me = state.playerFactionId, { realms, monsters, sites, world } = scenario(state, CONTENT), size = world!;
+  const me = state.playerFactionId, { realms, sites, world } = scenario(state, CONTENT), monsters = beasts(state, CONTENT), size = world!;
   const ax = X * zoom, ay = Y * zoom, left = (x: number) => EDGE + x * ax, top = (y: number) => EDGE + y * ay;
   const night = isNight(state, CONTENT);
   const heroes = Object.values(state.heroes).filter(h => h.ownerId === me);
@@ -102,9 +102,9 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
   });
 
   const seen = (p: Point, more = 90) => left(p.x) > view.left - more && left(p.x) < view.left + view.width + more && top(p.y) > view.top - more && top(p.y) < view.top + view.height + more;
-  const at = (id: string) => position(state, CONTENT, id);
-  const landXY = (x: number, y: number) => landOf(state, { x, y }), px = (d: { id: string }): [number, number] => { const p = at(d.id); return [p.x * X, p.y * Y]; }, still = [...scenario(state, CONTENT).cities, ...realms, ...monsters].map(px), spots = [...still, ...sites.filter(d => !siteGone(state.sites[d.id]!)).map(px)];
-  const places = () => [...still, ...sites.map(px), ...size.cells.map((p): [number, number] => [p.x * X, p.y * Y])]; // 다 캔 광산은 빈 칸으로 옮겨 가므로 빈 칸도 물에 잠기지 않게 한다
+  const at = (id: string) => position(state, CONTENT, id), near = (x: number, y: number) => x > view.left - 60 && x < view.left + view.width + 60 && y > view.top - 60 && y < view.top + view.height + 60;
+  const landXY = (x: number, y: number) => landOf(state, { x, y }), px = (d: { id: string }): [number, number] => { const p = at(d.id); return [p.x * X, p.y * Y]; }, still = [...scenario(state, CONTENT).cities, ...realms, ...monsters.filter(m => !m.water)].map(px), spots = [...still, ...sites.filter(d => !siteGone(state.sites[d.id]!)).map(px)];
+  const unmoved = { ...state, wilds: {} }, places = () => [...still, ...[...monsters.filter(m => !m.water), ...sites].map((d): [number, number] => { const p = position(unmoved, CONTENT, d.id); return [p.x * X, p.y * Y]; }), ...size.cells.map((p): [number, number] => [p.x * X, p.y * Y])]; // 다 캔 광산과 쓰러진 몬스터는 빈 칸으로 옮겨 가므로 빈 칸도 물에 잠기지 않게 한다
   const land = `${state.origin.x},${state.origin.y}`, make = () => survey(places(), size.width * X, size.height * Y), afloat = (p: Point) => fieldOf(land, make).water(p.x * X, p.y * Y) < -8;
   const spot = (p: Point) => ({ left: left(p.x), top: top(p.y), zIndex: Math.round(p.y) + 1 });
   const shield = (id: string) => siege(state, CONTENT, id).shield ? '🛡️ ' : '';
@@ -124,7 +124,10 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           <Land box={box} id={land} make={make} landAt={(x, y) => landXY(x / X, y / Y)} spots={spots} width={size.width * X} height={size.height * Y} scale={zoom} left={EDGE} top={EDGE} night={night} />
           <svg className="routes" aria-hidden="true">{heroes.map(h => {
             const a = h.cityId === null ? Object.values(state.armies).find(a => a.heroId === h.id) : undefined, p = a && armyAt(state, CONTENT, a), q = a && at(a.toId);
-            return a && p && q && !a.camped && a.arriveAt > state.tick && <Route key={h.id} a={{ x: left(p.x), y: top(p.y) }} b={{ x: left(q.x), y: top(q.y) }} back={a.toId === a.homeId} seen={(x, y) => x > view.left - 60 && x < view.left + view.width + 60 && y > view.top - 60 && y < view.top + view.height + 60} />;
+            return a && p && q && !a.camped && a.arriveAt > state.tick && <Route key={h.id} a={{ x: left(p.x), y: top(p.y) }} b={{ x: left(q.x), y: top(q.y) }} kind={a.toId === a.homeId ? 'back' : ''} seen={near} />;
+          })}{Object.values(state.foes).filter(f => f.goneAt === null && f.arriveAt > state.tick).map(f => {
+            const p = at(f.id), q = at(f.toId);
+            return <Route key={f.id} a={{ x: left(p.x), y: top(p.y) }} b={{ x: left(q.x), y: top(q.y) }} kind={friendly(state, f.realmId) ? 'ally' : 'foe'} seen={near} />;
           })}</svg>
           {realms.filter(r => !state.cities[r.id] && seen(at(r.id))).map(r => {
             const { ally, favor, vassal } = realmState(state, r.id);
@@ -137,8 +140,8 @@ export function World({ state, busy, focus, heroId, bubble, tools, onHero, onOpe
           })}
           <Herd />
           {monsters.map((m, n) => {
-            const left = respawnIn(state, m.id);
-            return button(m.id, `beast${m.boss ? ' boss' : ''}${left ? ' slain' : ''}`, `${m.art}.webp`, m.name, left ? `${duration(left)} 뒤` : m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : 50, undefined, undefined, !left && zoom >= 0.5 && seen(at(m.id)) && <Beast art={m.art} n={n} />);
+            // 쓰러진 것은 다른 곳에 다시 나타날 때까지 보이지 않는다
+            return !respawnIn(state, m.id) && button(m.id, `beast${m.boss ? ' boss' : m.water ? ' water' : ''}`, `${m.art}.webp`, m.name, m.boss ? `${CONTENT.bossTitles[m.boss - 1]}` : `Lv.${m.level}`, m.boss ? 66 + m.boss * 7 : m.water ? 78 : 50, undefined, undefined, zoom >= 0.5 && seen(at(m.id)) && <Beast art={m.art} n={n} />);
           })}
           {Object.values(state.foes).filter(f => f.goneAt === null).map(f => {
             const def = foeHome(state, CONTENT, f), raid = ownerOf(state, f.toId) === me, going = f.arriveAt > state.tick;

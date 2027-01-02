@@ -169,6 +169,12 @@ export const MIGRATIONS: Migrations = {
     scouts: Object.fromEntries(Object.entries<any>(s.scouts).map(([id, x]) => { const { from, time } = scoutStep(s, content, realm(s, content, id)!); return [id, { ...x, from, back: x.at + time }]; })) }),
   // 16: 성마다 종족이 있다. 이미 차지한 성도 원래의 종족으로 돌아간다
   15: (s, content) => { const { realms, cities } = content.scenarios.find(x => x.id === s.scenarioId)!; return { ...s, cities: Object.fromEntries(Object.entries<any>(s.cities).map(([id, c]) => [id, { raceId: realms.find(r => r.id === id)?.raceId ?? s.factions[cities.find(x => x.id === id)?.ownerId ?? '']?.raceId ?? 'human', ...c }])) }; },
+  // 17: 쓰러진 몬스터는 다른 곳에 다른 레벨로 나타난다. 이미 다시 나타난 것은 그대로 둔다. 몬스터를 더한 자리에 옮겨 온 숲이나 광산이 있으면 그 몬스터는 곧 다른 곳에 나타난다
+  16: (s, content) => {
+    const next = { ...s, wilds: {} }, taken = new Set(Object.values<any>(s.sites).filter(x => x.at).map(x => `${x.at.x},${x.at.y}`));
+    const pushed = content.scenarios.find(x => x.id === s.scenarioId)!.monsters.filter(m => { const p = position(next, content, m.id); return taken.has(`${p.x},${p.y}`); });
+    return { ...next, slain: { ...Object.fromEntries(Object.entries<any>(s.slain).filter(([, at]) => at > s.tick)), ...Object.fromEntries(pushed.map(m => [m.id, s.tick])) } };
+  },
 };
 
 const faced = (content: Content, h: any): any => ({ face: Math.floor(luckAt(h.id + h.name, 5) * content.rules.faces), ...h });
@@ -210,6 +216,7 @@ export function decode(raw: string, content: Content, migrations = MIGRATIONS, t
   let state: any = file.state;
   try {
     if (from < 6) state = lonely(state, content);
+    if (from < 17) state = { ...state, wilds: {} }; // 오래된 변환들도 position을 쓰는데, position은 옮겨 간 몬스터의 자리를 읽는다
     for (let v = from; v < target; v++) {
       const step = migrations[v];
       if (!step) return { ok: false, error: `버전 ${v} 저장을 바꿀 방법이 없습니다` };
@@ -381,6 +388,8 @@ export function checkState(s: any, content: Content): string[] {
   for (const c of Object.values<any>(cities))
     if (!Array.isArray(c.shop) || !c.shop.every((x: any) => isItem(x, x?.id) && !('heroId' in x) && !Object.hasOwn(s.items, x.id) && !stocked.has(x.id) && !!stocked.add(x.id))) errors.push(`도시 "${c.id}"의 상점이 잘못됐습니다`);
   if (!Object.entries(s.slain).every(([id, at]) => isMonster(id) && isInt(at))) errors.push('몬스터의 상태가 잘못됐습니다');
+  const kin = (id: unknown) => scenario.monsters.find(m => m.id === id);
+  if (!isObj(s.wilds) || !Object.entries<any>(s.wilds).every(([id, x]) => isObj(x) && isMonster(id) && (kin(id)!.boss ? x.like === id : kin(x.like)?.boss === 0 && kin(x.like)!.water === kin(id)!.water) && isInt(x.x) && isInt(x.y) && !!scenario.world && (x.x as number) <= scenario.world.width && (x.y as number) <= scenario.world.height)) errors.push('몬스터의 자리가 잘못됐습니다');
   for (const [id, a] of Object.entries<any>(s.armies)) {
     const hero: any = isObj(a) && typeof a.heroId === 'string' && Object.hasOwn(s.heroes, a.heroId) ? s.heroes[a.heroId] : null;
     if (!hero || a.id !== id || !numbered('a', id) || hero.ownerId !== a.ownerId || hero.cityId !== null || !amounts(a.troops, isUnit)

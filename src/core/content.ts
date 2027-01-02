@@ -90,6 +90,10 @@ export interface Rules {
   foeMax: number; // 한꺼번에 나와 있을 수 있는 수
   foeSeconds: number; // 나와서 목적지에 닿을 때까지의 시간(초). 그 사이에 막아설 수 있다
   foeRaid: number; // 나온 부대가 내 성을 노릴 확률(%). 나머지는 이웃 성으로 간다
+  hunterMax: number; // 몬스터를 사냥하러 나와 있을 수 있는 다른 성의 부대 수. foeMax와 따로 센다
+  hunterSend: number; // 한 시간마다 나오는 사냥 부대의 수
+  wildCells: number; // 쓰러진 몬스터는 쓰러진 곳에서 가까운 빈자리 이만큼 가운데 한 곳에 다시 나타난다. 아무 곳에나 나타나면 사냥이 잦은 내 성 둘레가 비어 버린다
+  wildLevels: number; // 다시 나타나는 몬스터의 레벨은 1부터 그곳의 본래 레벨보다 이만큼 높은 레벨까지 무작위다
   foeSite: number; // 성을 노리지 않는 부대가 내 숲이나 광산을 빼앗으러 올 확률(%)
   foeTown: number; // 중앙성이 이 레벨이 된 성부터 노린다
   foeShare: number; // 데리고 나오는 병력의 비율
@@ -162,7 +166,9 @@ export interface ItemGradeDef { name: string; power: number; option: number; opt
 export interface OptionDef { id: string; name: string; unit: string; max: number; cap: number }
 /** 월드맵의 몬스터. boss: 0은 일반, 1~10은 보스의 단계. attack, hp: 한 마리의 값. spoils: 자재 전리품의 양. drops: 장비의 수.
     odds: 장비 등급의 비율. relic: 첫 장비가 가장 높은 등급일 확률(%). respawn: 다시 나타나는 시간(초). minHeroes: 함께 가야 하는 영웅 */
-export interface MonsterDef { id: string; name: string; art: string; level: number; boss: number; count: number; attack: number; hp: number; xp: number; gold: number; spoils: number; drops: number; odds: number[]; relic: number; respawn: number; minHeroes: number; x: number; y: number }
+export interface MonsterDef { id: string; name: string; art: string; level: number; boss: number; count: number; attack: number; hp: number; xp: number; gold: number; spoils: number; drops: number; odds: number[]; relic: number; respawn: number; minHeroes: number; x: number; y: number; /** 물에 사는 몬스터. 이런 물에만 나타난다 */ water?: WaterDef['kind'] }
+/** 어디서 시작해도 늘 물인 자리 */
+export interface WaterDef { x: number; y: number; kind: 'sea' | 'lake' | 'river' }
 /** raceId: 플레이어는 새 게임에서 고를 수 있다 */
 export interface FactionDef { id: string; name: string; raceId: string; ageId: string }
 /** x, y: 지도 위치. troops: 처음의 주둔군 */
@@ -170,8 +176,8 @@ export interface CityDef { id: string; name: string; ownerId: string | null; age
 /** 스스로 발전하는 다른 성. level: 처음의 레벨. pace: 발전하는 빠르기(1이 보통) */
 export interface RealmDef { id: string; name: string; raceId: string; level: number; pace: number; x: number; y: number }
 /** 새 게임마다 시작하는 땅의 자리가 달라지는 세계. x, y는 자료에 적힌 시작하는 땅의 왼쪽 위이고 크기는 size x size, margin은 그 둘레의 빈 곳.
-    cells: 나머지가 놓일 수 있는 자리. 자료에는 (x, y)에서 시작할 때의 자리가 적혀 있다(sim.ts의 position) */
-export interface WorldDef { width: number; height: number; x: number; y: number; size: number; margin: number; cells: { x: number; y: number }[] }
+    cells: 나머지가 놓일 수 있는 자리. 자료에는 (x, y)에서 시작할 때의 자리가 적혀 있다(sim.ts의 position). waters: 물에 사는 몬스터의 자리. shore: 시작하는 땅에서 이만큼 안의 물은 시작할 때마다 달라져 쓰지 않는다 */
+export interface WorldDef { width: number; height: number; x: number; y: number; size: number; margin: number; cells: { x: number; y: number }[]; waters: WaterDef[]; shore: number }
 export interface ScenarioDef { id: string; name: string; playerFactionId: string; factions: FactionDef[]; cities: CityDef[]; sites: SiteDef[]; monsters: MonsterDef[]; realms: RealmDef[]; world?: WorldDef }
 /** 돌발 사건. choices: 고를 수 있는 일. cost, gain, people의 양은 가장 높은 중앙성의 레벨을 곱한다. chance: 얻을 확률(%). 없으면 늘 얻는다.
     people: 느는 인구. xp: 모든 영웅의 경험치. favor: 가까운 세 성의 친밀도. item: 장비 하나. 잃기만 하는 선택은 두지 않는다. 저장에 남으므로 ID는 지우지 않는다 */
@@ -292,7 +298,7 @@ export function checkContent(c: Content): string[] {
     if (x.raceId && !c.races.some(r => r.id === x.raceId)) errors.push(`${x.id}: 없는 종족 "${x.raceId}"`);
   }
   const rules = c.rules;
-  for (const [key, min] of [['buildQueue', 1], ['buildPerAge', 0], ['researchQueue', 1], ['startPopulation', 0], ['village', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['faces', 1], ['tavernOffers', 1], ['tavernSeconds', 1], ['rerollFree', 0], ['rerollGold', 1], ['marketSeconds', 1], ['marketSwing', 0], ['marketFee', 0], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['vassalShare', 0], ['vassalAidMax', 0], ['vassalFavor', 0], ['siteBack', 1], ['siteCells', 1], ['upkeepCity', 0], ['upkeepFar', 1], ['upkeepMax', 0], ['eventChance', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeSite', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['scoutMax', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
+  for (const [key, min] of [['buildQueue', 1], ['buildPerAge', 0], ['researchQueue', 1], ['startPopulation', 0], ['village', 1], ['trainQueue', 1], ['castleLevel', 0], ['castleAge', 0], ['heroXp', 1], ['heroMaxLevel', 1], ['heroesPerCity', 2], ['faces', 1], ['tavernOffers', 1], ['tavernSeconds', 1], ['rerollFree', 0], ['rerollGold', 1], ['marketSeconds', 1], ['marketSwing', 0], ['marketFee', 0], ['foreignSpeed', 0], ['pleaChance', 0], ['pleaMax', 0], ['pleaWait', 1], ['pleaRefuse', 0], ['pleaFail', 0], ['tradeFavor', 1], ['tradeSeconds', 0], ['proposeFavor', 1], ['offerFavor', 1], ['refuseFavor', 0], ['offerChance', 0], ['breakFavor', 0], ['breakChance', 0], ['fadeSeconds', 1], ['allyMax', 0], ['leagueMin', 1], ['leagueShare', 0], ['leagueAidMax', 0], ['vassalShare', 0], ['vassalAidMax', 0], ['vassalFavor', 0], ['siteBack', 1], ['siteCells', 1], ['upkeepCity', 0], ['upkeepFar', 1], ['upkeepMax', 0], ['eventChance', 0], ['realmHeal', 0], ['foeChance', 0], ['foeMax', 0], ['foeSeconds', 1], ['foeRaid', 0], ['foeSite', 0], ['hunterMax', 0], ['hunterSend', 0], ['wildCells', 1], ['wildLevels', 0], ['foeTown', 0], ['raidLoss', 0], ['wallBase', 1], ['wallLevel', 0], ['wallHit', 1], ['wallHeal', 0], ['shieldSeconds', 0], ['captiveChance', 0], ['scoutGold', 0], ['scoutSpeed', 1], ['scoutSeconds', 1], ['scoutMax', 1], ['realmWars', 0], ['realmWarChance', 0], ['realmPactChance', 0], ['realmPactMax', 0], ['realmRise', 0], ['daySeconds', 1], ['sunBonus', 0], ['restFrom', 0], ['restTo', 0], ['rallyMax', 1], ['bagMax', 1], ['shopOffers', 1], ['enhanceBonus', 0], ['enhanceSure', 0]] as const)
     if (!integer(rules[key], min)) errors.push(`규칙: 잘못된 ${key}`);
   for (const [name, prices] of [['건설 칸', rules.slotPrices.build], ['연구 칸', rules.slotPrices.research]] as const)
     for (const [i, price] of prices.entries()) for (const [id, n] of Object.entries(price)) if (!resources.has(id) || !integer(n, 1)) errors.push(`규칙: 잘못된 ${name} 값 ${i + 1}`);
@@ -367,6 +373,7 @@ export function checkContent(c: Content): string[] {
     }
     for (const r of s.realms) if (!r.name || !races.has(r.raceId) || !integer(r.level, 1) || !(r.pace > 0) || !integer(r.x, 0) || !integer(r.y, 0) || [...s.cities, ...s.sites].some(y => y.id === r.id)) errors.push(`${s.id} ${r.id}: 잘못된 성`);
     for (const m of s.monsters) {
+      if (m.water && (m.boss || !s.world?.waters.some(p => p.kind === m.water && p.x === m.x && p.y === m.y))) errors.push(`${s.id} ${m.id}: 물이 아닌 곳에 있다`);
       if (([['level', 1], ['boss', 0], ['count', 1], ['attack', 1], ['hp', 1], ['xp', 1], ['gold', 1], ['spoils', 1], ['drops', 1], ['respawn', 1], ['minHeroes', 1], ['x', 0], ['y', 0]] as const).some(([k, min]) => !integer(m[k], min))
         || m.boss > c.bossTitles.length || m.minHeroes > rules.rallyMax || (m.minHeroes > 1 && !m.boss) || m.odds.length !== c.itemGrades.length || !m.odds.some(n => n > 0)) errors.push(`${s.id} ${m.id}: 잘못된 몬스터`);
     }

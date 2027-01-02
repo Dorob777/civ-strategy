@@ -2,7 +2,7 @@
    크기는 실제 키(미터)의 비율이다. 큰 상대일수록 화면이 멀어져 영웅이 작아 보인다 */
 import { useEffect, useRef, useState } from 'react';
 import { CONTENT } from '../content/index.ts';
-import { headcount, isNight, monster, realm, type GameState, type Look, type Report } from '../core/sim.ts';
+import { headcount, breed, isNight, realm, type GameState, type Look, type Report } from '../core/sim.ts';
 import { BEAST, nearest, pack, posed, type Pack } from './beasts.ts';
 import { BONES } from './bones.ts';
 import { CLASH, FINISH, LAST, fight, sample, type Fight, type Frame } from './fight.ts';
@@ -15,7 +15,7 @@ import { landAt } from './World.tsx';
 /** 종족의 키(m): 남, 여 */
 const TALL: Record<string, [number, number]> = { human: [1.8, 1.7], elf: [1.88, 1.76], darkelf: [1.82, 1.74], dwarf: [1.4, 1.32], orc: [2.15, 1.98], beast: [2.05, 1.8], dragon: [2.2, 2], angel: [1.95, 1.84], demon: [2.05, 1.88], undead: [1.88, 1.76] };
 /** 몬스터가 서 있을 때의 높이(m) */
-const BIG: Record<string, number> = { slime: 1.3, wolf: 1.4, boar: 1.5, goblin: 1.3, spider: 1.9, skeleton: 1.8, troll: 3.2, golem: 3.8, salamander: 1.6, minotaur: 3, boss1: 2.2, boss2: 3.2, boss3: 4.2, boss4: 5, boss5: 3.2, boss6: 5.2, boss7: 2.8, boss8: 6.5, boss9: 7.5, boss10: 9 };
+const BIG: Record<string, number> = { shark: 2, kraken: 2.5, serpent: 2.7, turtle: 1.7, croc: 1.7, pike: 1.5, slime: 1.3, wolf: 1.4, boar: 1.5, goblin: 1.3, spider: 1.9, skeleton: 1.8, troll: 3.2, golem: 3.8, salamander: 1.6, minotaur: 3, boss1: 2.2, boss2: 3.2, boss3: 4.2, boss4: 5, boss5: 3.2, boss6: 5.2, boss7: 2.8, boss8: 6.5, boss9: 7.5, boss10: 9 };
 /** 거친 종족은 검은 쇠 무기를, 나머지는 은빛 무기를 든다 */
 const DARK = ['orc', 'beast', 'demon', 'undead', 'dragon', 'darkelf'];
 const MAGIC: Record<string, string> = { frost: '#7fc4ff', curse: '#c57bff' };
@@ -25,14 +25,14 @@ const END = LAST + SLOW / DRAG - SLOW;
 const warp = (s: number) => { const a = FELL - 0.2; return s < a ? s : s < a + SLOW / DRAG ? a + (s - a) * DRAG : s - SLOW / DRAG + SLOW; };
 
 /** doll: 뼈대로 움직이는 영웅, flow: 몬스터 자세 사이의 움직임. reach: 무기가 닿는 거리(m) */
-interface Actor { img: HTMLImageElement; flow: HTMLImageElement | null; doll: Doll | null; side: 0 | 1; tall: number; reach: number; seed: number; falls: number; shot: string | null; name: string; /** 몬스터의 종류 */ art?: string }
+interface Actor { img: HTMLImageElement; flow: HTMLImageElement | null; doll: Doll | null; side: 0 | 1; tall: number; reach: number; seed: number; falls: number; shot: string | null; name: string; /** 몬스터의 종류 */ art?: string; /** 물에 잠긴 몸이라 발밑 그늘이 없다 */ wet?: boolean }
 
 const load = (src: string) => new Promise<HTMLImageElement>(done => { const i = new Image(); i.onload = () => done(i); i.onerror = () => done(i); i.src = src; });
 const ease = (p: number) => { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); };
 
 /** 이 전투에 나오는 영웅과 몬스터. 병사는 그리지 않는다 */
 async function cast(state: GameState, r: Report): Promise<Actor[]> {
-  const prey = monster(state, CONTENT, Object.keys(r.enemy)[0] ?? ''), list: Promise<Actor>[] = [];
+  const prey = breed(state, CONTENT, Object.keys(r.enemy)[0] ?? ''), list: Promise<Actor>[] = [];
   const hero = async (h: Look, side: 0 | 1, i: number, falls: number): Promise<Actor> => {
     const key = `${h.raceId}-${h.sex}`, tall = TALL[h.raceId]?.[h.sex === 'm' ? 0 : 1] ?? 1.8, cell = h.face ?? 0, held = h.arms ?? h.classId, arms = ARMS[held] ?? ARMS.sword!, [img, sheet] = await Promise.all([load(`a-${key}.webp`), load(`arms-${DARK.includes(h.raceId) ? 'dark' : 'light'}.webp`)]);
     return { img, flow: null, doll: { img, cell, bones: (BONES[key] ?? BONES['human-m']!)[cell]!, arms: sheet, classId: held }, side, tall, reach: 0.72 + arms.long * tall * 0.42, seed: i * 0.37 + side * 0.5, falls, shot: arms.shot ?? null, name: h.name };
@@ -42,7 +42,7 @@ async function cast(state: GameState, r: Report): Promise<Actor[]> {
   ours.forEach((h, i) => list.push(hero(h, 0, i, r.won ? Infinity : FELL + i * 0.12)));
   if (prey) {
     const n = Math.min(5, prey.count), tall = BIG[prey.art.slice(2)] ?? 2;
-    for (let i = 0; i < n; i++) list.push(Promise.all([load(`a-${prey.art}.webp`), load(`f-${prey.art}.png`)]).then(([img, flow]) => ({ img, flow, art: prey.art.slice(2), doll: null, side: 1, tall, reach: 0.9 + tall * 0.3, seed: 0.5 + i * 0.37, falls: r.won ? (prey.count > 1 && i ? CLASH + i * 2 : FELL) : Infinity, shot: null, name: i ? '' : prey.name })));
+    for (let i = 0; i < n; i++) list.push(Promise.all([load(`a-${prey.art}.webp`), load(`f-${prey.art}.png`)]).then(([img, flow]) => ({ img, flow, art: prey.art.slice(2), wet: !!prey.water, doll: null, side: 1, tall, reach: 0.9 + tall * 0.3, seed: 0.5 + i * 0.37, falls: r.won ? (prey.count > 1 && i ? CLASH + i * 2 : FELL) : Infinity, shot: null, name: i ? '' : prey.name })));
   } else list.push(hero(r.rival ?? guard('human'), 1, 0, r.won ? FELL : Infinity));
   return Promise.all(list);
 }
@@ -61,7 +61,7 @@ export function Scene({ state, r, onClose }: { state: GameState; r: Report; onCl
   const canvas = useRef<HTMLCanvasElement>(null), clock = useRef({ from: 0, skip: false });
   const [over, setOver] = useState(false);
   const [now] = useState(() => state); // 싸운 곳과 배경은 열 때의 것을 쓴다
-  const prey = monster(now, CONTENT, Object.keys(r.enemy)[0] ?? '');
+  const prey = breed(now, CONTENT, Object.keys(r.enemy)[0] ?? '');
 
   useEffect(() => {
     let alive = true, frame = 0, dolls: Stage | null = null, beasts: Pack | null = null;
@@ -180,7 +180,7 @@ function paint(g: CanvasRenderingContext2D, W: number, H: number, t: number, gro
       const p = spot(i, born); if (Math.abs(p.f.push) < 1) continue;
       g.fillStyle = `rgba(190,172,140,${0.2 * (1 - age)})`; g.beginPath(); g.ellipse(p.x - Math.sign(p.f.push) * age * u * 0.15, p.y - age * u * 0.12, u * (0.1 + age * 0.26) * Math.sqrt(a.tall / 1.8), u * (0.05 + age * 0.13) * Math.sqrt(a.tall / 1.8), 0, 0, 7); g.fill();
     }
-    g.fillStyle = '#0006'; g.beginPath(); g.ellipse(x, y - h * 0.005, h * (a.doll ? 0.24 : 0.38), h * 0.032, 0, 0, 7); g.fill(); // 발밑의 짙은 그늘
+    if (!a.wet) { g.fillStyle = '#0006'; g.beginPath(); g.ellipse(x, y - h * 0.005, h * (a.doll ? 0.24 : 0.38), h * 0.032, 0, 0, 7); g.fill(); } // 발밑의 짙은 그늘
     /** 왼쪽 위의 해가 땅에 눕힌 그림자 */
     const lie = (paint: () => void) => { g.save(); g.translate(x, y); g.transform(1, 0, -0.75, 0.3, 0, 0); g.globalAlpha = (night ? 0.22 : 0.42) * gone; paint(); g.restore(); };
     if (a.doll) {

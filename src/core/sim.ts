@@ -6,7 +6,7 @@ import { baseCap, classOf, gradeOf, heroPower, heroStats, recruit, roleStat, typ
 import { armsKind, enhanceStep, fits, gearSum, itemGrade, itemOdds, kindOf, rollItem, sellPrice, type Item, type OwnedItem } from './item.ts';
 import { bloc, freshWorld, mood, realmAge, realmHero, realmIncome, realmLevel, realmState, realmTroops, type News, type RealmState, type Why, type WorldState } from './realm.ts';
 
-export const SCHEMA = 16;
+export const SCHEMA = 17;
 
 /** techs: 배운 연구의 ID */
 export interface FactionState { id: string; raceId: string; ageId: string; techs: string[] }
@@ -102,6 +102,7 @@ export interface GameState {
   scouts: Record<string, { from: string; at: number; back: number; until: number }>; // 정찰하는 다른 성마다. from의 정찰병이 at에 닿아 확인하고 back에 돌아온다. at부터 until까지 그 성의 병력이 보인다
   sieges: Record<string, Siege>; // 성마다. 공격받은 적이 없으면 없다
   slain: Record<string, number>; // 쓰러진 몬스터 → 다시 나타나는 시각
+  wilds: Record<string, Spot & { like: string }>; // 한 번이라도 쓰러졌던 몬스터가 지금 있는 자리와, 어느 몬스터의 모습과 레벨로 나타났는지. 보스는 자리만 바뀐다
   reports: Report[]; // 최근 것이 앞. REPORTS_MAX개까지
 }
 
@@ -190,6 +191,7 @@ export function newGame(content: Content, scenarioId: string, seed: number, race
     armies: {},
     items: {},
     slain: {},
+    wilds: {},
     pleas: {},
     event: null,
     fallen: [],
@@ -240,12 +242,16 @@ export const citySites = (state: GameState, cityId: string) => Object.values(sta
 export const placeName = (state: GameState, content: Content, id: string): string => own(state.cities, id)?.name ?? realmName(state, content, id) ?? monster(state, content, id)?.name ?? own(state.foes, id)?.name ?? siteDef(state, content, id).name;
 export const realm = (state: GameState, content: Content, id: string): RealmDef | undefined => own(state.cities, id) ? undefined : scenario(state, content).realms.find(r => r.id === id);
 const realmName = (state: GameState, content: Content, id: string) => realmState(state, id).name ?? realm(state, content, id)?.name;
-export const monster = (state: GameState, content: Content, id: string): MonsterDef | undefined => scenario(state, content).monsters.find(m => m.id === id);
+/** 자료에 적힌 본래의 몬스터. 전투 기록과 소식에는 그때의 모습이 이 ID로 남는다 */
+export const breed = (state: GameState, content: Content, id: string): MonsterDef | undefined => scenario(state, content).monsters.find(m => m.id === id);
+/** 지금 월드맵에 있는 몬스터. 쓰러졌다 다시 나타난 것은 다른 종류와 레벨일 수 있다. 자리는 position으로 읽는다 */
+export const monster = (state: GameState, content: Content, id: string): MonsterDef | undefined => { const now = own(state.wilds, id), m = breed(state, content, now?.like ?? id); return m && now ? { ...m, id } : m; };
+export const monsters = (state: GameState, content: Content): MonsterDef[] => scenario(state, content).monsters.map(m => own(state.wilds, m.id) ? monster(state, content, m.id)! : m);
 /** 이곳에서 싸울 몬스터. 숲과 광산은 레벨이 가장 가까운 몬스터가 지킨다 */
 export function preyAt(state: GameState, content: Content, id: string): MonsterDef | undefined {
   const site = own(state.sites, id);
   if (!site) return monster(state, content, id);
-  const all = scenario(state, content).monsters.filter(m => !m.boss), off = Math.min(...all.map(m => Math.abs(m.level - site.level))), like = all.filter(m => Math.abs(m.level - site.level) === off);
+  const all = scenario(state, content).monsters.filter(m => !m.boss && !m.water), off = Math.min(...all.map(m => Math.abs(m.level - site.level))), like = all.filter(m => Math.abs(m.level - site.level) === off);
   return like[Math.floor(luckAt(id, site.level) * like.length)];
 }
 /** 이 부대가 떠나온 성. 그 사이에 점령됐어도 찾는다 */
@@ -279,8 +285,11 @@ export const tribute = (state: GameState, content: Content, ids = vassals(state)
 /** 이 성의 금화 생산에서 빠지는 유지비(%). 성이 많고 첫 성에서 멀수록 크다. 이미 가진 자원은 줄이지 않는다 */
 export function upkeep(state: GameState, content: Content, city: CityState): number {
   if (city.ownerId === null) return 0;
-  const { upkeepCity, upkeepFar, upkeepMax } = content.rules, mine = Object.values(state.cities).filter(c => c.ownerId === city.ownerId), a = position(state, content, mine[0]!.id), b = position(state, content, city.id);
-  return Math.min(upkeepMax, upkeepCity * (mine.length - 1) + Math.floor(Math.hypot(a.x - b.x, a.y - b.y) / upkeepFar));
+  const { upkeepCity, upkeepFar, upkeepMax } = content.rules, b = position(state, content, city.id);
+  let first = '', count = 0; // 성이 많으면 자주 불리므로 목록을 새로 만들지 않는다
+  for (const id in state.cities) if (state.cities[id]!.ownerId === city.ownerId && count++ === 0) first = id;
+  const a = position(state, content, first);
+  return Math.min(upkeepMax, upkeepCity * (count - 1) + Math.floor(Math.hypot(a.x - b.x, a.y - b.y) / upkeepFar));
 }
 /** 종족의 특색과 나라가 배운 연구의 효과를 더한 값. raceId: 그 성이나 병력, 영웅의 종족 */
 export function nationStats(state: GameState, content: Content, factionId: string | null, raceId: string): Amounts {
@@ -586,30 +595,33 @@ export const leagueBlock = (state: GameState, content: Content): string | null =
   !state.league && allied(state).length < content.rules.leagueMin ? `동맹이 ${content.rules.leagueMin}곳 이상이어야 합니다(지금 ${allied(state).length}곳)` : null;
 
 /** o에서 시작하는 땅과 그 둘레의 안인지 */
-const inside = (w: WorldDef, p: Spot, o: Spot): boolean => p.x > o.x - w.margin && p.x < o.x + w.size + w.margin && p.y > o.y - w.margin && p.y < o.y + w.size + w.margin;
+const inside = (w: WorldDef, p: Spot, o: Spot, margin = w.margin): boolean => p.x > o.x - margin && p.x < o.x + w.size + margin && p.y > o.y - margin && p.y < o.y + w.size + margin;
 /** 시작하는 땅의 자리마다 한 번만 계산해 둔다 */
-const layouts = new WeakMap<ScenarioDef, { key: string; spots: Map<string, Spot> }>();
+const layouts = new WeakMap<ScenarioDef, { at: Spot; spots: Map<string, Spot> }>();
 /** 월드맵에서의 자리. 시작하는 땅은 통째로 옮기고, 나머지는 시작하는 곳에서 가까운 순서를 지키며 다시 놓는다. 그래서 어디서 시작해도 가까운 곳이 약하다 */
 export function position(state: GameState, content: Content, id: string): Spot {
-  const s = scenario(state, content), key = `${state.origin.x},${state.origin.y}`;
+  const s = scenario(state, content), { origin } = state;
   let known = layouts.get(s);
-  if (known?.key !== key) {
+  if (known?.at.x !== origin.x || known.at.y !== origin.y) {
     const all: ({ id: string } & Spot)[] = [...s.cities, ...s.sites, ...s.realms, ...s.monsters], w = s.world;
     const spots = new Map<string, Spot>();
     if (!w) for (const p of all) spots.set(p.id, p);
     else {
-      const ranked = (o: Spot) => { const far = (p: Spot) => Math.hypot(p.x - o.x - w.size / 2, p.y - o.y - w.size / 2); return w.cells.filter(p => !inside(w, p, o)).sort((a, b) => far(a) - far(b)); };
-      const before = new Map(ranked(w).map((p, i) => [`${p.x},${p.y}`, i])), after = ranked(state.origin);
+      const ranked = (o: Spot, cells: Spot[], margin: number) => { const far = (p: Spot) => Math.hypot(p.x - o.x - w.size / 2, p.y - o.y - w.size / 2); return cells.filter(p => !inside(w, p, o, margin)).sort((a, b) => far(a) - far(b)); };
+      const before = new Map(ranked(w, w.cells, w.margin).map((p, i) => [`${p.x},${p.y}`, i])), after = ranked(state.origin, w.cells, w.margin);
+      // 물에 사는 것은 가까운 순서대로 적혀 있다. 시작하는 곳에서 먼 물까지 고르게 나눠 놓는다
+      for (const kind of ['sea', 'lake', 'river'] as const) { const mine = s.monsters.filter(m => m.water === kind), free = ranked(state.origin, w.waters.filter(p => p.kind === kind), w.shore); mine.forEach((m, i) => spots.set(m.id, free[Math.floor(i * free.length / mine.length)]!)); }
       for (const p of all) {
+        if (spots.has(p.id)) continue;
         const rank = before.get(`${p.x},${p.y}`);
         spots.set(p.id, inside(w, p, w) ? { x: p.x - w.x + state.origin.x, y: p.y - w.y + state.origin.y } : rank === undefined ? p : after[rank]!);
       }
     }
-    layouts.set(s, known = { key, spots });
+    layouts.set(s, known = { at: { ...origin }, spots });
   }
   const foe = own(state.foes, id);
-  if (!foe) return own(state.sites, id)?.at ?? known.spots.get(id)!;
-  const from = known.spots.get(foe.realmId)!, to = known.spots.get(foe.toId)!, part = Math.min(1, ((foe.goneAt ?? state.tick) - foe.departAt) / (foe.arriveAt - foe.departAt));
+  if (!foe) return own(state.sites, id)?.at ?? own(state.wilds, id) ?? known.spots.get(id)!;
+  const from = known.spots.get(foe.realmId)!, to = position(state, content, foe.toId), part = Math.min(1, ((foe.goneAt ?? state.tick) - foe.departAt) / (foe.arriveAt - foe.departAt));
   return { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
 }
 
@@ -979,17 +991,58 @@ export function bounty(state: GameState, content: Content, foe: FoeState): Monst
 /** 한 시간마다: 가까운 성의 영웅이 부대를 이끌고 들판에 나온다 */
 function sally(state: GameState, content: Content) {
   const { rules } = content, random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]!;
-  if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds) || Object.values(state.foes).filter(f => f.goneAt === null).length >= rules.foeMax || random() * 100 >= rules.foeChance) return;
-  const mine = Object.values(state.cities).filter(c => c.ownerId === state.playerFactionId), near = pick(mine), at = (id: string) => position(state, content, id), home = at(near.id), far = (id: string) => Math.hypot(at(id).x - home.x, at(id).y - home.y);
-  const around = scenario(state, content).realms.filter(r => !own(state.cities, r.id)).sort((a, b) => far(a.id) - far(b.id)).slice(0, 12);
+  if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds) || Object.values(state.foes).filter(f => f.goneAt === null && !breed(state, content, f.toId)).length >= rules.foeMax || random() * 100 >= rules.foeChance) return;
+  const mine = Object.values(state.cities).filter(c => c.ownerId === state.playerFactionId), town = pick(mine);
+  const around = near(state, content, town.id, neutral(state, content)).slice(0, 12);
   const def = pick(around.filter(r => !friendly(state, r.id) && !Object.values(state.foes).some(f => f.realmId === r.id))), others = around.filter(r => r !== def);
   if (!def || !others.length) return;
-  const { name, sex, classId, level } = lord(state, content, def), bold = levelOf(near, 'town') >= rules.foeTown, raid = bold && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
+  const { name, sex, classId, level } = lord(state, content, def), bold = levelOf(town, 'town') >= rules.foeTown, raid = bold && random() * 100 < rules.foeRaid, id = `f${state.nextId++}`;
   const troops = Object.fromEntries(Object.entries(realmTroops(state, content, def)).map(([u, n]) => [u, Math.ceil(n * rules.foeShare)]).filter(([, n]) => n));
-  const prey = scenario(state, content).monsters.filter(m => !m.boss && !respawnIn(state, m.id)).sort((a, b) => far(a.id) - far(b.id)).slice(0, 12);
   // 닿기 전에 다 캘 곳은 노리지 않는다
   const held = bold && !raid ? Object.values(state.sites).filter(x => ownerOf(state, x.id) === state.playerFactionId && x.until! > state.tick + rules.foeSeconds) : [], claim = held.length && random() * 100 < rules.foeSite ? pick(held).id : null;
-  if (headcount(troops)) state.foes[id] = { id, realmId: def.id, name, sex, classId, level, troops, toId: raid ? near.id : claim ?? (prey.length && random() < 0.5 ? pick(prey).id : pick(others).id), departAt: state.tick, arriveAt: state.tick + rules.foeSeconds, goneAt: null };
+  if (headcount(troops)) state.foes[id] = { id, realmId: def.id, name, sex, classId, level, troops, toId: raid ? town.id : claim ?? pick(others).id, departAt: state.tick, arriveAt: state.tick + rules.foeSeconds, goneAt: null };
+}
+/** 사냥 부대가 닿는 때와 그들이 잡은 몬스터가 나타나는 때를 이만큼의 시각(초)에 맞춘다. 앱을 꺼 둔 시간을 적은 걸음으로 계산하려는 것이다 */
+const HUNT_STEP = 1800;
+/** 한 시간마다: 내 성 둘레의 다른 성들이 자기 성에서 가까운, 이길 만한 몬스터를 사냥하러 나온다 */
+function forage(state: GameState, content: Content) {
+  const { rules } = content, random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
+  if (resting(state, content) || resting(state, content, state.tick + rules.foeSeconds)) return;
+  const mine = Object.values(state.cities).filter(c => c.ownerId === state.playerFactionId), { world: w } = scenario(state, content);
+  // 시작하는 땅의 몬스터는 플레이어가 처음 키울 영웅의 몫으로 남겨 둔다
+  const all = monsters(state, content).filter(m => !m.boss && !respawnIn(state, m.id) && !(w && inside(w, position(state, content, m.id), state.origin)));
+  for (let i = 0; i < rules.hunterSend && Object.values(state.foes).filter(f => f.goneAt === null && breed(state, content, f.toId)).length < rules.hunterMax; i++) {
+    const def = pick(near(state, content, pick(mine)!.id, neutral(state, content)).slice(0, 24).filter(r => !friendly(state, r.id) && !Object.values(state.foes).some(f => f.realmId === r.id)));
+    if (!def) return;
+    const { name, sex, classId, level } = lord(state, content, def), id = `f${state.nextId}`, troops = Object.fromEntries(Object.entries(realmTroops(state, content, def)).filter(([, n]) => n));
+    const party = (toId: string): FoeState => ({ id, realmId: def.id, name, sex, classId, level, troops, toId, departAt: state.tick, arriveAt: state.tick + Math.ceil(rules.foeSeconds * (0.5 + random() / 2) / HUNT_STEP) * HUNT_STEP, goneAt: null });
+    const wins = (toId: string) => { const [units, a, d] = sides(state, content, [], toId, party(toId)); return force(units, a) > force(units, [d]) * 1.2; };
+    // 누가 이미 가고 있는 몬스터는 가로채지 않는다
+    const prey = pick(near(state, content, def.id, all.filter(m => m.level <= level && ![...Object.values(state.foes), ...Object.values(state.armies)].some(x => x.toId === m.id))).slice(0, 12).filter(m => wins(m.id)));
+    if (prey) { state.nextId++; state.foes[id] = party(prey.id); }
+  }
+}
+/** 쓰러진 몬스터가 다시 나타난다. 가까운 빈자리 가운데 한 곳에, 1부터 그곳의 본래 레벨보다 조금 높은 레벨까지 무작위로, 약한 것이 더 자주 나온다. 그래서 내 성 둘레에 약한 몬스터가 늘 있다 */
+function rise(state: GameState, content: Content) {
+  for (const [id, at] of Object.entries(state.slain)) {
+    if (at > state.tick) continue;
+    // 이곳으로 가던 부대가 닿을 때까지는 나타나지 않는다. 가던 길이 갑자기 꺾이지 않게 한다
+    const late = Math.max(...Object.values(state.armies).filter(a => a.toId === id || own(state.foes, a.toId)?.toId === id).map(a => a.fightAt), ...Object.values(state.foes).filter(f => f.toId === id && f.goneAt === null).map(f => f.arriveAt));
+    if (late >= state.tick) { state.slain[id] = late + 1; continue; }
+    delete state.slain[id];
+    const { world: w, cities, realms, sites, monsters: all } = scenario(state, content), { rules } = content;
+    if (!w) continue;
+    const random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]!, key = (p: Spot) => `${p.x},${p.y}`, far = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y);
+    const spots = [...cities, ...realms, ...sites, ...all].filter(d => d.id !== id).map(d => position(state, content, d.id)), used = new Set(spots.map(key)), old = position(state, content, id);
+    // 시작하는 땅에는 칸에 맞추지 않고 놓은 것들이 있어 거리를 잰다
+    const def = breed(state, content, id)!, pool: Spot[] = def.water ? w.waters.filter(p => p.kind === def.water && !inside(w, p, state.origin, w.shore)) : w.cells;
+    const free = pool.filter(p => !used.has(key(p)) && key(p) !== key(old) && !(inside(w, p, state.origin) && spots.some(q => far(p, q) < w.margin * 1.5))).sort((a, b) => far(a, old) - far(b, old)).slice(0, rules.wildCells), to = free.length ? pick(free) : old;
+    const still = { ...state, wilds: {} }, common = all.filter(m => !m.boss && m.water === def.water);
+    if (def.boss) { state.wilds[id] = { x: to.x, y: to.y, like: id }; continue; }
+    const here = common.map(m => [far(to, position(still, content, m.id)), m.level] as const).reduce((a, b) => b[0] < a[0] ? b : a)[1], top = Math.max(...common.map(m => m.level)), level = 1 + Math.floor(random() ** 2 * Math.min(top, here + rules.wildLevels));
+    const off = Math.min(...common.map(m => Math.abs(m.level - level)));
+    state.wilds[id] = { x: to.x, y: to.y, like: pick(common.filter(m => Math.abs(m.level - level) === off)).id };
+  }
 }
 /** 다른 성이 부대를 내보내 잃은 만큼 수비군이 줄어든다 */
 function bleed(state: GameState, content: Content, def: RealmDef, sent: Amounts, left: Amounts) {
@@ -1040,7 +1093,7 @@ function raid(state: GameState, content: Content, foe: FoeState) {
   if (other) return clash(state, content, from, other, foe.troops, b.attacker, b.defender, b.won);
   bleed(state, content, from, foe.troops, b.attacker);
   if (prey) {
-    if (b.won) { state.slain[prey.id] = state.tick + prey.respawn; tell(state, 'hunt', foe.realmId, prey.id); }
+    if (b.won) { state.slain[prey.id] = Math.ceil((state.tick + prey.respawn) / HUNT_STEP) * HUNT_STEP; tell(state, 'hunt', foe.realmId, own(state.wilds, prey.id)?.like ?? prey.id); }
     return;
   }
   const mine = city!, xp = headcount(foe.troops) - headcount(b.attacker), levels = guards.reduce((n, h) => n + gainXp(state, content, h, xp), 0), title = mine.name;
@@ -1134,7 +1187,8 @@ function hunt(state: GameState, content: Content, group: ArmyState[], prey: Mons
     if (foe) {
       // 부대를 잃은 성은 한동안 수비가 줄어든다
       foe.goneAt = state.tick;
-      bleed(state, content, foeHome(state, content, foe), enemy, {});
+      // 사냥하러 온 병력은 성 전체의 병력이다. 들판에서 이겼다고 성이 텅 비지는 않게 다른 부대만큼만 줄인다
+      bleed(state, content, foeHome(state, content, foe), breed(state, content, foe.toId) ? Object.fromEntries(Object.entries(enemy).map(([u, n]) => [u, Math.ceil(n * content.rules.foeShare)])) : enemy, {});
     } else if (site) {
       // 부대가 떠나온 성이 자원을 받는다. 남은 매장량을 이어서 캔다
       release(state, content, site);
@@ -1179,11 +1233,11 @@ function hunt(state: GameState, content: Content, group: ArmyState[], prey: Mons
     // 모두 제 성으로 돌아간다. 지키던 부대는 이기면 그대로 머문다
     if (b.won && a.camped) camp(state, content, a, after); else goBack(state, content, a, after);
   }
-  const sent: Amounts = {}, first = parties[0]!.hero;
+  const sent: Amounts = {}, first = parties[0]!.hero, now = own(state.wilds, place)?.like, known = (t: Amounts): Amounts => now ? { [now]: t[place] ?? 0 } : t; // 나중에 다른 모습으로 나타나도 기록은 그대로 남게
   for (const a of group) add(sent, a.troops);
   report(state, {
     raceId: parties[0]!.raceId, ownerId: first.ownerId, heroId: first.id, heroName: crew(parties.map(p => p.hero)), placeId: !foe ? place : group[0]!.camped ? foe.toId : foe.realmId, won: b.won, defend: false, title: site ? placeName(state, content, place) : prey.name, heroes: parties.map(p => armed(state, content, p.hero)), rival: foe ? look({ ...foe, raceId: foeHome(state, content, foe).raceId, face: lordFace(content, foe.realmId) }) : null,
-    sent, left, enemy, enemyLeft: { ...b.defender }, rounds: b.rounds, xp: b.won ? prey.xp : 0, levels, loot, health: Math.ceil(b.health * 100), items, wounded, wall: null,
+    sent, left, enemy: known(enemy), enemyLeft: known({ ...b.defender }), rounds: b.rounds, xp: b.won ? prey.xp : 0, levels, loot, health: Math.ceil(b.health * 100), items, wounded, wall: null,
   });
 }
 /** 보관함에 있는 장비 */
@@ -1202,7 +1256,7 @@ function exhaust(state: GameState, content: Content) {
     if (Object.values(state.armies).some(a => a.toId === x.id)) continue;
     const { levels } = siteKind(state, content, x.id);
     if (w) {
-      const { cities, realms, monsters } = scenario(state, content), key = (p: Spot) => `${p.x},${p.y}`, used = new Set([...cities, ...realms, ...monsters, ...Object.values(state.sites)].map(d => key(position(state, content, d.id))));
+      const { cities, realms, monsters: all } = scenario(state, content), key = (p: Spot) => `${p.x},${p.y}`, used = new Set([...cities, ...realms, ...all, ...Object.values(state.sites)].map(d => key(position(state, content, d.id))));
       const free = w.cells.filter(p => !inside(w, p, state.origin) && !used.has(key(p))), city = pick(Object.values(state.cities).filter(c => c.ownerId === state.playerFactionId)), home = position(state, content, city.id);
       const { x: px, y: py } = pick(free.sort((a, b) => far(a, home) - far(b, home)).slice(0, rules.siteCells));
       const start = { x: state.origin.x + w.size / 2, y: state.origin.y + w.size / 2 }, part = far({ x: px, y: py }, start) / Math.max(...w.cells.map(p => far(p, start)));
@@ -1358,7 +1412,7 @@ function plead(state: GameState, content: Content) {
   if (!def) return;
   const goods = Object.keys(tradeGoods(state, content, home, def));
   const swap = pick(goods.flatMap(give => goods.filter(take => !tradeBlock(state, content, home, def, give, take)).map(take => ({ give, take }))));
-  const prey = pick(near(state, content, def.id, scenario(state, content).monsters.filter(m => !m.boss && m.level <= best && !respawnIn(state, m.id) && !open.some(p => p.targetId === m.id))).slice(0, 3));
+  const prey = pick(near(state, content, def.id, monsters(state, content).filter(m => !m.boss && m.level <= best && !respawnIn(state, m.id) && !open.some(p => p.targetId === m.id))).slice(0, 3));
   const rival = near(state, content, def.id, neutral(state, content).filter(r => r !== def && realmLevel(state, r) <= best && realmState(state, r.id).favor < rules.proposeFavor && !open.some(p => p.realmId === r.id || p.targetId === r.id) && hostile(state, content, def, r)))[0];
   const wish = pick([swap && { kind: 'trade' as const, targetId: swap.give, take: swap.take }, prey && { kind: 'hunt' as const, targetId: prey.id, take: '' }, rival && { kind: 'avenge' as const, targetId: rival.id, take: '' }].filter(x => !!x));
   if (wish) ask(state, content, { realmId: def.id, ...wish });
@@ -1420,7 +1474,7 @@ function settleEvent(state: GameState, content: Content, choice: number): Result
 
 function note(state: GameState, kind: Annal['kind'], a: string) { state.annals.unshift({ tick: state.tick, kind, a }); state.annals.splice(ANNALS_MAX); }
 const NEWS_MAX = 12;
-function tell(state: GameState, kind: News['kind'], a: string, b: string) { state.world.news.unshift({ tick: state.tick, kind, a, b }); state.world.news.splice(NEWS_MAX); }
+function tell(state: GameState, kind: News['kind'], a: string, b: string) { if (kind === 'hunt') state.world.news = state.world.news.filter((n, i, all) => n.kind !== 'hunt' || all.slice(0, i).filter(x => x.kind === 'hunt').length < 2); /* 잦은 사냥 소식이 다른 소식을 밀어내지 않게 한다 */ state.world.news.unshift({ tick: state.tick, kind, a, b }); state.world.news.splice(NEWS_MAX); }
 /** 한 시간마다: 다른 성끼리 이웃을 점령하고 동맹을 맺는다. 플레이어의 성과 동맹은 건드리지 않는다 */
 function rivalry(state: GameState, content: Content) {
   const { rules } = content, w = state.world, random = () => { const [v, rng] = nextRandom(state.rng); state.rng = rng; return v; }, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
@@ -1464,7 +1518,8 @@ function advance(state: GameState, content: Content, seconds: number) {
   finishTasks(state, content);
   exhaust(state, content);
   visit(state, content);
-  if (state.tick % HOUR === 0) { diplomacy(state, content); rivalry(state, content); sally(state, content); plead(state, content); happen(state, content); }
+  if (state.tick % HOUR === 0) { diplomacy(state, content); rivalry(state, content); sally(state, content); forage(state, content); plead(state, content); happen(state, content); }
+  rise(state, content);
   // 먼저 도착한 부대의 전투와 점령을 끝까지 마친 뒤 다음 부대로 간다
   for (const a of Object.values(state.armies)) if (!a.camped && a.fightAt <= state.tick && state.armies[a.id] === a) arrive(state, content, a);
   for (const f of Object.values(state.foes)) {
@@ -1485,7 +1540,7 @@ export function runClosed(state: GameState, content: Content, seconds: number): 
     const events = [
       ...Object.values(state.tasks).map(t => t.finishAt ?? Infinity), ...Object.values(state.armies).filter(a => !a.camped).map(a => a.fightAt),
       ...Object.values(state.cities).filter(c => c.ownerId !== null && levelOf(c, 'tavern')).map(c => c.tavern?.until ?? 0),
-      ...Object.values(state.foes).map(f => f.arriveAt), ...Object.values(state.sites).map(x => x.until ?? Infinity), ...Object.values(state.pleas).filter(p => p.state === 'asked' || p.state === 'taken').map(p => p.until), state.event && !state.event.done ? state.event.until : Infinity, (Math.floor(state.tick / HOUR) + 1) * HOUR,
+      ...Object.values(state.foes).map(f => f.arriveAt), ...Object.values(state.slain), ...Object.values(state.sites).map(x => x.until ?? Infinity), ...Object.values(state.pleas).filter(p => p.state === 'asked' || p.state === 'taken').map(p => p.until), state.event && !state.event.done ? state.event.until : Infinity, (Math.floor(state.tick / HOUR) + 1) * HOUR,
     ];
     const step = Math.max(1, Math.min(left, ...events.map(at => at - state.tick)));
     advance(state, content, step);

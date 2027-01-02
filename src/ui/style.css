@@ -264,7 +264,6 @@ summary { padding: 6px 0; font-weight: 700; cursor: pointer; }
 .world .boss span { color: #ff7d4d; }
 .world .spot .live { position: absolute; left: 0; top: 0; filter: drop-shadow(3px 5px 3px #0007); pointer-events: none; }
 .world .pic:has(+ .live[data-on]) { visibility: hidden; }
-.world .slain .pic { filter: grayscale(1) opacity(.4); }
 .world.small .spot span { padding: 0 5px; }
 .world.small .spot small { display: none; }
 .world.small .pic { width: calc(var(--w) * .8); height: calc(var(--w) * .76); }
@@ -273,6 +272,8 @@ summary { padding: 6px 0; font-weight: 700; cursor: pointer; }
 .routes { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .route { --top: #ffd75e; --edge: #fff6cf; --side: #9a5f12; }
 .route.back { --top: #7fd3ff; --edge: #e6f8ff; --side: #1d5f8c; }
+.route.foe { --top: #ff6a55; --edge: #ffd9d0; --side: #7c1d14; }
+.route.ally { --top: #86e08a; --edge: #e6ffe2; --side: #24662c; }
 .route .top { fill: var(--top); stroke: var(--edge); stroke-width: 1.2; stroke-linejoin: round; }
 .route .side { fill: var(--side); }
 .route .cast { fill: #0005; }

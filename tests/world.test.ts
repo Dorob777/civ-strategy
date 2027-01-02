@@ -602,7 +602,7 @@ test('다른 성의 영웅이 들판에 나오고, 앱을 꺼 두어도 켜 둔 
     assert(now.every(f => !Object.hasOwn(s.cities, f.realmId) && f.arriveAt >= s.tick));
     assert.deepEqual(checkState(s, WILD), []);
   }
-  assert(most > 1 && most <= WILD.rules.foeMax, String(most));
+  assert(most > 1 && most <= WILD.rules.foeMax + WILD.rules.hunterMax, String(most));
   assert(s.reports.length > 3 && s.reports.every(r => r.defend && r.rival && r.title === s.cities.home!.name));
   const slow = structuredClone(s);
   runClosed(s, WILD, 5 * 3600 + 7);
@@ -743,10 +743,10 @@ test('다른 성끼리 점령하고 동맹을 맺지만, 한국시간 밤 11시�
   const busy: number[] = [];
   let quiet = '';
   for (let h = 7; h < 7 + 48; h++) {
-    const before = JSON.stringify([s.world, s.reports, Object.keys(s.slain)]);
+    const before = JSON.stringify([s.world, s.reports]), dead = Object.keys(s.slain);
     runClosed(s, BUSY, 3600);
     assert.deepEqual(checkState(s, BUSY), []);
-    if (resting(s, BUSY)) { assert.equal(JSON.stringify([s.world, s.reports, Object.keys(s.slain)]), before, String(h)); assert(Object.values(s.foes).every(f => f.goneAt !== null)); quiet += `${(h + 1) % 24} `; }
+    if (resting(s, BUSY)) { assert.equal(JSON.stringify([s.world, s.reports]), before, String(h)); assert(Object.keys(s.slain).every(id => dead.includes(id))); assert(Object.values(s.foes).every(f => f.goneAt !== null)); quiet += `${(h + 1) % 24} `; }
     else busy.push(Object.keys(s.world.lords).length);
   }
   assert.equal(quiet, '23 0 1 2 3 4 5 6 23 0 1 2 3 4 5 6 ');

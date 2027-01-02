@@ -6,6 +6,7 @@ type G = CanvasRenderingContext2D;
 export type Rage = [how: 'claw' | 'swing' | 'slam' | 'breath', hue: string];
 export const RAGE: Record<string, Rage> = {
   wolf: ['claw', '#fff1dc'], boar: ['slam', '#d9c19a'], goblin: ['swing', '#eef2f5'], skeleton: ['swing', '#dfe8ff'], spider: ['claw', '#c9f08a'], slime: ['breath', '#8fe23c'], troll: ['slam', '#cfe6ff'], golem: ['slam', '#e0cfa0'], salamander: ['breath', '#ff8a2e'], minotaur: ['swing', '#ffe0b8'],
+  shark: ['claw', '#e6f4ff'], kraken: ['slam', '#bfe6ff'], serpent: ['breath', '#7fd8ff'], turtle: ['slam', '#cfe9d8'], croc: ['claw', '#eaf3d8'], pike: ['claw', '#d8f0ff'],
   boss1: ['swing', '#ffd9c2'], boss2: ['claw', '#d8b8ff'], boss3: ['breath', '#a5e04a'], boss4: ['slam', '#c8e08a'], boss5: ['claw', '#ffd873'], boss6: ['swing', '#a5e6ff'], boss7: ['claw', '#ff5a5a'], boss8: ['slam', '#ff8a2e'], boss9: ['breath', '#8fd6ff'], boss10: ['breath', '#c65bff'],
 };
 
